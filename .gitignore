@@ -1,0 +1,6 @@
+.env
+harnesses/.env
+harnesses/data/
+harnesses/*/data/
+*.sqlite
+*.log

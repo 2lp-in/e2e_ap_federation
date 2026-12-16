@@ -1,0 +1,22 @@
+url: https://${MISSKEY_DOMAIN}
+port: 3000
+
+db:
+  host: federation-db
+  port: 5432
+  db: misskey
+  user: misskey
+  pass: ${MISSKEY_DB_PASSWORD}
+
+redis:
+  host: federation-redis
+  port: 6379
+  db: 1
+  
+id: 'aidx'
+
+allowedPrivateNetworks:
+  - '127.0.0.0/8'
+  - '10.0.0.0/8'
+  - '172.16.0.0/12'
+  - '192.168.0.0/16'
