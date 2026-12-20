@@ -1,0 +1,71 @@
+name: CI
+
+# Esteira de forma do repositório — NÃO é o ambiente das rodadas.
+# As rodadas reais de federação executam no obizero bare
+# (provisionamento no tulipa-infra#188); aqui só se confere a
+# conformidade normativa do repo e a sanidade dos scripts.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: "Conformidade GOST, sintaxe e formatação shell"
+    runs-on: ubuntu-latest
+    container:
+      # Imagem hermética da fábrica (cccp + lunokhod + shellcheck +
+      # shfmt dentro): nenhum passo de instalação ou download é
+      # permitido neste workflow.
+      image: gambi.2lp.in/lumen/gost-ci-shell:latest
+    env:
+      no_proxy: "localhost,127.0.0.1,gambi.2lp.in"
+      NO_PROXY: "localhost,127.0.0.1,gambi.2lp.in"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # No runner não há quem instale os hooks à mão, como há no clone
+      # de desenvolvimento — sem este passo a KOLLONTAI-018 falha no
+      # ambiente da CI (lição do esporo, 2026-12-14).
+      - name: "Instalar hooks do Maestro (KOLLONTAI-018)"
+        run: cccp hook --install
+
+      - name: "Auditoria de conformidade GOST"
+        run: cccp check --strict
+
+      - name: "Sintaxe de todos os scripts shell (bash -n)"
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            bash -n "$f" || fail=1
+          done < <(find . -name '*.sh' -not -path './.git/*')
+          exit "$fail"
+
+      - name: "Formatação determinística — shfmt (o fmt --check da stack shell)"
+        run: |
+          # A stack shell formata com shfmt (módulo de linguagem shell
+          # da GOST: `shfmt -d -i 2 -ci -bn`). O portão cobre a árvore
+          # própria do instrumento; o material herdado em harnesses/
+          # entra no portão quando a higiene do ticket #2 pousar. Sem
+          # scripts próprios ainda, o passo se abstém — ele ativa
+          # sozinho quando o primeiro script do instrumento nascer
+          # (tickets #3/#4), como no precedente do esporo.
+          files=$(find . -name '*.sh' -not -path './.git/*' -not -path './harnesses/*')
+          if [ -z "$files" ]; then
+            echo "Nenhum script próprio fora de harnesses/ — passo em espera."
+            exit 0
+          fi
+          echo "$files"
+          shfmt -d -i 2 -ci -bn $files
