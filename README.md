@@ -1,13 +1,33 @@
 # e2e_ap_federation
 
-Repositório dedicado aos testes E2E e harnesses de interoperabilidade ActivityPub / IndieWeb originalmente prototipados no repositório `indieinabox` (`tests/federation/`).
+Instrumento E2E de federação ActivityPub: um protocolo de
+teste que valida software real de federação em ambiente
+controlado, previsível e auditável — coreografia numerada,
+usuárias e corpus padronizados, rede selada sem vazamento e
+pacote de auditoria por rodada.
+
+O desenho vigente é a
+[SPEC-001](docs/spec/SPEC-001-protocolo-e2e-federacao.md):
+projeto separado, dois estágios (P valida protocolo com um
+agente validador nosso; R roda contra implementações de
+verdade e caça idiossincrasias), v1 com GoToSocial pinado de
+test server e o Trama como primeiro tested server.
 
 ## Estrutura
 
-- `harnesses/` — Cópia integral (sem `data/` e `.env` locais) de `tests/federation/` do `indieinabox`:
-  - Stack integrada na raiz de `harnesses/` (`docker-compose.yml`, `Caddyfile`, `setup-federation.sh`, `init-dbs.sql`, scripts auxiliares).
-  - Harnesses isolados por plataforma (`mastodon/`, `misskey/`, `pixelfed/`, `pleroma/`, `lemmy/`, `bookwyrm/`, `wordpress/`, `yarns/`, `bridgy/`, `aperture/`, `indigenous/`).
-- `docs/tickets/` — Transcrição dos tickets `#17`–`#19` (camadas de compatibilidade) e `#25`–`#35` (harnesses Docker de interoperabilidade) exportados do Codeberg (`indieinabox/indieinabox`).
-- `docs/sessions/` — Transcrições e artefatos em Markdown das sessões anteriores:
-  - `2026-09-08_aa7c2997/` — Setup e depuração da stack integrada (Mastodon, Misskey, Pixelfed).
-  - `2026-09-22_e59cd98c/` — Criação dos harnesses isolados (`#25`–`#35`).
+- `docs/spec/` — especificações permanentes do instrumento.
+- `docs/tickets/` — transcrição dos tickets `#17`–`#19` e
+  `#25`–`#35` do Codeberg (`indieinabox/indieinabox`):
+  arquivo de referência.
+- `docs/sessions/` — sessões de setembro/2026 (stack integrada
+  e harnesses isolados): arquivo de referência, incluindo o
+  caderno de defeitos que a SPEC incorpora.
+- `harnesses/` — material herdado do `indieinabox`
+  (`tests/federation/`): referência de topologia e receitas de
+  provisionamento, não o desenho vigente. Higiene dele é o
+  ticket #2.
+
+Trabalho corrente é guiado pelos tickets deste repo na forja
+(#1 fundação, #2 higiene, #3 agente validador, #4 driver,
+#5 GoToSocial v1, #6 rodada inaugural, #7 Mastodon, #8
+Pixelfed, #9 Misskey, #10 variações, #11 condicional).
