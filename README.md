@@ -24,8 +24,9 @@ test server e o Trama como primeiro tested server.
   caderno de defeitos que a SPEC incorpora.
 - `harnesses/` — material herdado do `indieinabox`
   (`tests/federation/`): referência de topologia e receitas de
-  provisionamento, não o desenho vigente. Higiene dele é o
-  ticket #2.
+  provisionamento, não o desenho vigente. Higiene feita no
+  ticket #2: imagens pinadas por versão e digest, segredos
+  fora dos arquivos, inventário na SPEC-001.
 
 Trabalho corrente é guiado pelos tickets deste repo na forja
 (#1 fundação, #2 higiene, #3 agente validador, #4 driver,
