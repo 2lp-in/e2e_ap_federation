@@ -91,7 +91,7 @@ if [ "$COMMAND" == "--fresh-start" ]; then
         local url=$2
         local method=${3:-GET}
         echo -n "Waiting for $name..."
-        until docker run --rm --network federation_default curlimages/curl -sk -X $method $url > /dev/null; do
+        until docker run --rm --network federation_default curlimages/curl:8.9.1@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4 -sk -X $method $url > /dev/null; do
             echo -n "."
             sleep 2
         done
@@ -140,14 +140,14 @@ if [ "$COMMAND" == "--seed" ]; then
     mkdir -p data/media
     chmod 777 data/media
 
-    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick -size 200x200 canvas:"#86b300" -pointsize 80 -fill white -gravity center -draw "text 0,0 'MK'" /data/avatar_misskey.png || true
-    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick -size 800x400 canvas:"#86b300" -pointsize 80 -fill white -gravity center -draw "text 0,0 'Aaron Misskey'" /data/header_misskey.png || true
+    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick:7.1.0-1@sha256:7320e07950fefbdf82c8bed294c9f1706ec4b575070ce3ba270e03a8c867fac2 -size 200x200 canvas:"#86b300" -pointsize 80 -fill white -gravity center -draw "text 0,0 'MK'" /data/avatar_misskey.png || true
+    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick:7.1.0-1@sha256:7320e07950fefbdf82c8bed294c9f1706ec4b575070ce3ba270e03a8c867fac2 -size 800x400 canvas:"#86b300" -pointsize 80 -fill white -gravity center -draw "text 0,0 'Aaron Misskey'" /data/header_misskey.png || true
 
-    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick -size 200x200 canvas:"#6364ff" -pointsize 80 -fill white -gravity center -draw "text 0,0 'MD'" /data/avatar_mastodon.png || true
-    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick -size 800x400 canvas:"#6364ff" -pointsize 80 -fill white -gravity center -draw "text 0,0 'Aaron Mastodon'" /data/header_mastodon.png || true
+    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick:7.1.0-1@sha256:7320e07950fefbdf82c8bed294c9f1706ec4b575070ce3ba270e03a8c867fac2 -size 200x200 canvas:"#6364ff" -pointsize 80 -fill white -gravity center -draw "text 0,0 'MD'" /data/avatar_mastodon.png || true
+    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick:7.1.0-1@sha256:7320e07950fefbdf82c8bed294c9f1706ec4b575070ce3ba270e03a8c867fac2 -size 800x400 canvas:"#6364ff" -pointsize 80 -fill white -gravity center -draw "text 0,0 'Aaron Mastodon'" /data/header_mastodon.png || true
 
-    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick -size 200x200 canvas:"#ff0055" -pointsize 80 -fill white -gravity center -draw "text 0,0 'PX'" /data/avatar_pixelfed.png || true
-    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick -size 800x400 canvas:"#ff0055" -pointsize 80 -fill white -gravity center -draw "text 0,0 'Aaron Pixelfed'" /data/header_pixelfed.png || true
+    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick:7.1.0-1@sha256:7320e07950fefbdf82c8bed294c9f1706ec4b575070ce3ba270e03a8c867fac2 -size 200x200 canvas:"#ff0055" -pointsize 80 -fill white -gravity center -draw "text 0,0 'PX'" /data/avatar_pixelfed.png || true
+    docker run --rm -v "$(pwd)/data/media:/data" dpokidov/imagemagick:7.1.0-1@sha256:7320e07950fefbdf82c8bed294c9f1706ec4b575070ce3ba270e03a8c867fac2 -size 800x400 canvas:"#ff0055" -pointsize 80 -fill white -gravity center -draw "text 0,0 'Aaron Pixelfed'" /data/header_pixelfed.png || true
 
     if [ ! -f data/media/dummy.mp4 ]; then
         docker run --rm -v "$(pwd)/data/media:/data" jrottenberg/ffmpeg:4.4-alpine -y -f lavfi -i testsrc=duration=1:size=320x240:rate=30 -f lavfi -i sine=frequency=1000:duration=1 -c:v libx264 -c:a aac -pix_fmt yuv420p /data/dummy.mp4 || true
@@ -155,7 +155,7 @@ if [ "$COMMAND" == "--seed" ]; then
     if [ ! -f data/media/dummy.mp3 ]; then
         docker run --rm -v "$(pwd)/data/media:/data" jrottenberg/ffmpeg:4.4-alpine -y -f lavfi -i sine=frequency=1000:duration=1 -i /data/avatar_mastodon.png -map 0:a -map 1:v -c:a libmp3lame -c:v mjpeg -id3v2_version 3 -metadata:s:v title="Album cover" -metadata:s:v comment="Cover (front)" /data/dummy.mp3 || true
     fi
-    docker run --rm -v "$(pwd)/data/media:/data" alpine chmod -R 777 /data || true
+    docker run --rm -v "$(pwd)/data/media:/data" alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f chmod -R 777 /data || true
     
     # 1. Initialize Mastodon Profile
     echo ">> Initializing Mastodon User Profile..."
@@ -164,7 +164,7 @@ if [ "$COMMAND" == "--seed" ]; then
     docker exec --user root mastodon_web chown -R mastodon:mastodon /tmp/media || true
     docker exec mastodon_web bash -c "RAILS_ENV=production bin/tootctl accounts create aaron --email aaron@hero.com --confirmed --role Admin" || true
     
-    cat << 'EOF' > data/mastodon_init.rb
+    cat << EOF > data/mastodon_init.rb
 # encoding: utf-8
 account = Account.find_by(username: 'aaron')
 if account && account.user
@@ -186,7 +186,7 @@ EOF
     echo ">> Initializing Pixelfed DB and User Profile..."
     docker exec pixelfed_web php artisan migrate --force
     docker exec pixelfed_web php artisan storage:link || true
-    docker exec pixelfed_web php artisan user:create --name "Aaron Pixelfed" --email aaron@hero.com --username aaron --password ${TEST_USER_PASSWORD} --is_admin || true
+    docker exec pixelfed_web php artisan user:create --name "Aaron Pixelfed" --email aaron@hero.com --username aaron --password "$TEST_USER_PASSWORD" --is_admin || true
     docker exec pixelfed_web php artisan passport:keys --force
     docker exec pixelfed_web php artisan passport:client --personal --no-interaction || true
     
@@ -221,13 +221,13 @@ EOF
 
     # 3. Initialize Misskey Profile
     echo ">> Initializing Misskey Admin User via API..."
-    MISSKEY_CREATE_RESP=$(docker exec misskey_web curl -s -X POST http://127.0.0.1:3000/api/admin/accounts/create -H "Content-Type: application/json" -d '{"username":"aaron", "password":"${TEST_USER_PASSWORD}"}')
+    MISSKEY_CREATE_RESP=$(docker exec misskey_web curl -s -X POST http://127.0.0.1:3000/api/admin/accounts/create -H "Content-Type: application/json" -d "{\"username\":\"aaron\", \"password\":\"$TEST_USER_PASSWORD\"}")
     echo ">> Misskey user creation response: $MISSKEY_CREATE_RESP"
     
     # Always inject a permanent API token via DB so it survives the restart
     echo ">> Injecting permanent Misskey API token via DB..."
     MISSKEY_USER_ID=$(docker exec federation_db psql -U misskey -d misskey -t -c "SELECT id FROM \"user\" WHERE username='aaron';" | tr -d ' \n\r')
-    MISSKEY_TOKEN=$(openssl rand -hex 32)
+    MISSKEY_TOKEN="${MISSKEY_SEED_TOKEN}"
     TOKEN_HASH=$(echo -n "$MISSKEY_TOKEN" | sha256sum | cut -d' ' -f1)
     TOKEN_ID=$(openssl rand -hex 16 | head -c 32)
     docker exec federation_db psql -U misskey -d misskey -c "
@@ -257,7 +257,7 @@ EOF
         echo ">> Restarting Misskey to apply federation setting..."
         docker compose restart misskey-web
         echo -n "Waiting for Misskey..."
-        until docker run --rm --network federation_default curlimages/curl -sk -X POST "https://${MISSKEY_DOMAIN}/api/meta" -H 'Content-Type: application/json' -d '{}' > /dev/null; do
+        until docker run --rm --network federation_default curlimages/curl:8.9.1@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4 -sk -X POST "https://${MISSKEY_DOMAIN}/api/meta" -H 'Content-Type: application/json' -d '{}' > /dev/null; do
             echo -n "."
             sleep 2
         done
@@ -393,12 +393,12 @@ EOF
         AUD_ID=$(docker exec misskey_web curl -s -X POST http://127.0.0.1:3000/api/drive/files/create -H "Content-Type: multipart/form-data" -F "i=$MISSKEY_TOKEN" -F "file=@/tmp/media/dummy.mp3" | grep -o '"id":"[^"]*"' | head -n1 | cut -d'"' -f4)
         VID_ID=$(docker exec misskey_web curl -s -X POST http://127.0.0.1:3000/api/drive/files/create -H "Content-Type: multipart/form-data" -F "i=$MISSKEY_TOKEN" -F "file=@/tmp/media/dummy.mp4" | grep -o '"id":"[^"]*"' | head -n1 | cut -d'"' -f4)
         
-        NOTE_RESP=$(docker run --rm --network federation_default curlimages/curl -s -X POST http://misskey_web:3000/api/notes/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"text\":\"Hello from Misskey 🦊\"}")
+        NOTE_RESP=$(docker run --rm --network federation_default curlimages/curl:8.9.1@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4 -s -X POST http://misskey_web:3000/api/notes/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"text\":\"Hello from Misskey 🦊\"}")
         MISSKEY_NOTE_ID=$(echo "$NOTE_RESP" | grep -o '"id":"[^"]*"' | head -n1 | cut -d'"' -f4)
         MISSKEY_POST_URL="https://${MISSKEY_DOMAIN}/notes/${MISSKEY_NOTE_ID}"
-        docker run --rm --network federation_default curlimages/curl -s -X POST http://misskey_web:3000/api/notes/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"text\":\"Uma foto no Misskey\", \"fileIds\":[\"$IMG_ID\"]}" > /dev/null
-        docker run --rm --network federation_default curlimages/curl -s -X POST http://misskey_web:3000/api/notes/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"text\":\"Um audio no Misskey\", \"fileIds\":[\"$AUD_ID\"]}" > /dev/null
-        docker run --rm --network federation_default curlimages/curl -s -X POST http://misskey_web:3000/api/notes/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"text\":\"Um video no Misskey\", \"fileIds\":[\"$VID_ID\"]}" > /dev/null
+        docker run --rm --network federation_default curlimages/curl:8.9.1@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4 -s -X POST http://misskey_web:3000/api/notes/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"text\":\"Uma foto no Misskey\", \"fileIds\":[\"$IMG_ID\"]}" > /dev/null
+        docker run --rm --network federation_default curlimages/curl:8.9.1@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4 -s -X POST http://misskey_web:3000/api/notes/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"text\":\"Um audio no Misskey\", \"fileIds\":[\"$AUD_ID\"]}" > /dev/null
+        docker run --rm --network federation_default curlimages/curl:8.9.1@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4 -s -X POST http://misskey_web:3000/api/notes/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"text\":\"Um video no Misskey\", \"fileIds\":[\"$VID_ID\"]}" > /dev/null
     fi
     
     # IndieInABox Posts
@@ -422,8 +422,8 @@ EOF
     if [ -n "$MISSKEY_TOKEN" ]; then
         MD_POST_ID=$(docker exec misskey_web curl -s -X POST http://127.0.0.1:3000/api/ap/show -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"uri\":\"$MASTODON_POST_URL\"}" | grep -o '"id":"[^"]*"' | head -n1 | cut -d'"' -f4)
         if [ -n "$MD_POST_ID" ]; then
-            docker run --rm --network federation_default curlimages/curl -s -X POST http://misskey_web:3000/api/notes/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"text\":\"Belo post do Mastodon! 🦊\", \"replyId\":\"$MD_POST_ID\"}" > /dev/null
-            docker run --rm --network federation_default curlimages/curl -s -X POST http://misskey_web:3000/api/notes/reactions/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"noteId\":\"$MD_POST_ID\", \"reaction\":\"👍\"}" > /dev/null
+            docker run --rm --network federation_default curlimages/curl:8.9.1@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4 -s -X POST http://misskey_web:3000/api/notes/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"text\":\"Belo post do Mastodon! 🦊\", \"replyId\":\"$MD_POST_ID\"}" > /dev/null
+            docker run --rm --network federation_default curlimages/curl:8.9.1@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4 -s -X POST http://misskey_web:3000/api/notes/reactions/create -H "Content-Type: application/json" -d "{\"i\":\"$MISSKEY_TOKEN\", \"noteId\":\"$MD_POST_ID\", \"reaction\":\"👍\"}" > /dev/null
         fi
     fi
     

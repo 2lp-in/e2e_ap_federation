@@ -2,6 +2,7 @@ import hashlib
 import requests
 import re
 import html
+import os
 import sys
 
 BASE_URL = "http://localhost:1380"
@@ -32,7 +33,7 @@ def register():
     data = {
         "csrf_token": csrf,
         "username": "tester",
-        "password": "${TEST_USER_PASSWORD}",
+        "password": os.environ["YARND_TEST_PASSWORD"],
         "email": "test@test.local",
         "pow_challenge": challenge,
         "pow_timestamp": timestamp,

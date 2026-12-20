@@ -16,7 +16,7 @@ services:
           - indieinabox.local
 
   indieinabox:
-    image: lumenpink/indieinabox:latest
+    image: lumenpink/indieinabox:v1.0.0@sha256:1e34a85b33b05536783586783f6302b3757c92a4dac7391f3096a8a58313029c
     container_name: wp_indieinabox
     restart: unless-stopped
     environment:
@@ -51,7 +51,7 @@ services:
       - ./data/wp-content:/var/www/html/wp-content
 
   wp-cli:
-    image: wordpress:cli
+    image: wordpress:cli@sha256:763ed3990dea52127095dd77d94affa910569eb1840992887dcd9bc0e7145d0e
     container_name: wp_cli
     depends_on:
       - db

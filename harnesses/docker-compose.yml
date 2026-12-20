@@ -30,7 +30,7 @@ services:
       - WEBMENTION_BLOG_DOMAIN=${WEBMENTION_BLOG_DOMAIN}
 
   indieinabox-app:
-    image: lumenpink/indieinabox:latest
+    image: lumenpink/indieinabox:v1.0.0@sha256:1e34a85b33b05536783586783f6302b3757c92a4dac7391f3096a8a58313029c
     container_name: federation_indieinabox
     environment:
       - APP_DOMAIN=https://${INDIEINABOX_DOMAIN}
@@ -46,9 +46,12 @@ services:
     container_name: federation_db
     environment:
       - POSTGRES_PASSWORD=${FEDERATION_DB_PASSWORD}
+      - MASTODON_DB_PASSWORD=${MASTODON_DB_PASSWORD}
+      - MISSKEY_DB_PASSWORD=${MISSKEY_DB_PASSWORD}
+      - PIXELFED_DB_PASSWORD=${PIXELFED_DB_PASSWORD}
     volumes:
       - ../../data/federation_db:/var/lib/postgresql/data
-      - ./init-dbs.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./init-dbs.sh:/docker-entrypoint-initdb.d/init.sh
 
   federation-redis:
     image: redis:7-alpine
@@ -118,8 +121,9 @@ services:
       - federation-redis
     environment:
       - MISSKEY_DOMAIN=${MISSKEY_DOMAIN}
+      - MISSKEY_DB_PASSWORD=${MISSKEY_DB_PASSWORD}
       - NODE_EXTRA_CA_CERTS=/caddy-data/caddy/pki/authorities/local/root.crt
-    command: sh -c "mkdir -p /misskey/.config && sed \"s/\\$${MISSKEY_DOMAIN}/$MISSKEY_DOMAIN/g\" /misskey/template.yml > /misskey/.config/default.yml && pnpm run migrate && pnpm run start"
+    command: sh -c "mkdir -p /misskey/.config && sed -e \"s/\$${MISSKEY_DOMAIN}/$MISSKEY_DOMAIN/g\" -e \"s/__MISSKEY_DB_PASSWORD__/$MISSKEY_DB_PASSWORD/g\" /misskey/template.yml > /misskey/.config/default.yml && pnpm run migrate && pnpm run start"
     volumes:
       - ./misskey/template.yml:/misskey/template.yml
       - ../../data/misskey_files:/misskey/files
@@ -129,7 +133,7 @@ services:
   # PIXELFED (Usa Postgres DB 'pixelfed' e Redis DB 2)
   # ==========================================
   pixelfed-web:
-    image: ghcr.io/pixelfed/pixelfed:latest
+    image: ghcr.io/pixelfed/pixelfed:v0.15.2@sha256:e95f23f061d48b5c1d1df57fe7516d05a763679822445ef4b0623f3d9d92447e
     container_name: pixelfed_web
     depends_on:
       - federation-db
@@ -154,7 +158,7 @@ services:
       - DB_PASSWORD=${PIXELFED_DB_PASSWORD}
       - REDIS_HOST=federation-redis
       - REDIS_DATABASE=2
-      - REDIS_PASSWORD=null
+      - REDIS_PASSWORD=${PIXELFED_REDIS_PASSWORD}
       - REDIS_PORT=6379
       - BROADCAST_DRIVER=redis
       - CACHE_DRIVER=redis
@@ -165,7 +169,7 @@ services:
       - caddy_data:/caddy-data
 
   pixelfed-worker:
-    image: ghcr.io/pixelfed/pixelfed:latest
+    image: ghcr.io/pixelfed/pixelfed:v0.15.2@sha256:e95f23f061d48b5c1d1df57fe7516d05a763679822445ef4b0623f3d9d92447e
     container_name: pixelfed_worker
     depends_on:
       - federation-db
@@ -190,7 +194,7 @@ services:
       - DB_PASSWORD=${PIXELFED_DB_PASSWORD}
       - REDIS_HOST=federation-redis
       - REDIS_DATABASE=2
-      - REDIS_PASSWORD=null
+      - REDIS_PASSWORD=${PIXELFED_REDIS_PASSWORD}
       - REDIS_PORT=6379
       - BROADCAST_DRIVER=redis
       - CACHE_DRIVER=redis
@@ -205,7 +209,7 @@ services:
   # YARNS / TWTXT (Yarn.social)
   # ==========================================
   yarnd-web:
-    image: prologic/yarnd
+    image: prologic/yarnd:0.16.0@sha256:2c98cad518f53babf8ba12e7c8640d3225bf1b857c22878098bd8c8ddf8a10b2
     container_name: yarnd-web
     restart: unless-stopped
     command: yarnd --skip-setup
@@ -215,7 +219,7 @@ services:
       - DOMAIN=${YARND_DOMAIN}
     
   twtd-web:
-    image: prologic/twtd
+    image: prologic/twtd@sha256:a355ff5b333dcba59218e6909bd3a215ad200e5ad1a9e31a329b4c11f562064e
     container_name: twtd_web
     restart: unless-stopped
     volumes:
@@ -226,7 +230,7 @@ services:
   # WEBMENTION BLOG & RECEIVER
   # ==========================================
   mailpit:
-    image: axllent/mailpit
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     container_name: webmention_mailpit
     restart: unless-stopped
     # Expose if needed for debugging emails:
@@ -235,7 +239,7 @@ services:
     #   - "1025:1025"
 
   webmentiond-receiver:
-    image: zerok/webmentiond:latest
+    image: zerok/webmentiond:v1.4.3@sha256:d04b04b9b2f505ec40e452f3960d13e383a8877101c5c0a64b4a101c04f421ca
     container_name: webmention_receiver
     restart: unless-stopped
     environment:

@@ -1,3 +1,6 @@
+# Exemplo renderizado de referência (a stack integrada usa o
+# template.yml, gerando o default.yml da rodada; a senha entra
+# pelo token __MISSKEY_DB_PASSWORD__ — higiene do ticket #2).
 url: https://misskey.test.meudominio.com
 port: 3000
 
@@ -6,7 +9,7 @@ db:
   port: 5432
   db: misskey
   user: misskey
-  pass: ${MISSKEY_DB_PASSWORD}
+  pass: __MISSKEY_DB_PASSWORD__
 
 redis:
   host: federation-redis

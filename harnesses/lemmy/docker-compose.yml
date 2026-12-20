@@ -16,7 +16,7 @@ services:
           - indieinabox.local
 
   indieinabox:
-    image: lumenpink/indieinabox:latest
+    image: lumenpink/indieinabox:v1.0.0@sha256:1e34a85b33b05536783586783f6302b3757c92a4dac7391f3096a8a58313029c
     container_name: lemmy_indieinabox
     restart: unless-stopped
     environment:
@@ -36,7 +36,7 @@ services:
       - ./data/postgres:/var/lib/postgresql/data
 
   lemmy:
-    image: dessalines/lemmy:latest
+    image: dessalines/lemmy:0.19.22@sha256:313babf09eff312200e5e21db77a80e090adacb9a34cbb478b53fff558f95716
     container_name: lemmy_backend
     restart: unless-stopped
     depends_on:
@@ -47,7 +47,7 @@ services:
       - ./lemmy.hjson:/config/config.hjson
 
   lemmy-ui:
-    image: dessalines/lemmy-ui:latest
+    image: dessalines/lemmy-ui:0.19.22@sha256:3ea6fa8a9d7ef552fb7e315a73f45fb65b7d4ba0ece0789c0b50b4116c753a6c
     container_name: lemmy_ui
     restart: unless-stopped
     depends_on:
