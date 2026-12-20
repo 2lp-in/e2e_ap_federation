@@ -1,0 +1,85 @@
+# Workflow único de CI de forma do repositório — roda no GitHub
+# Actions. Contrato: decisão da Lumen de 2026-12-20 (a CI de forma
+# dos repos da fábrica roda no GitHub; em casa é só delivery) e o
+# molde do mocambo (mocambo#99). O workflow da forja
+# (.forgejo/workflows/ci.yml) foi removido: nenhum job roda na
+# Gambi, cujo runner de casa está desligado.
+#
+# Esta é a esteira de forma do repo — NÃO é o ambiente das
+# rodadas. As rodadas reais de federação executam no obizero bare
+# (provisionamento no tulipa-infra#188); aqui só se confere a
+# conformidade normativa do repo e a sanidade dos scripts.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: "Conformidade GOST, sintaxe e formatação shell"
+    # Guarda: se a Forgejo ler este arquivo pelo fallback, o job é pulado.
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    container:
+      # Imagem hermética da fábrica (cccp + lunokhod + shellcheck +
+      # shfmt dentro), publicada no GHCR: nenhum passo de instalação
+      # ou download é permitido neste workflow.
+      image: ghcr.io/lumenpink/gost-ci-shell:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Em job de contêiner o safe.directory que o checkout registra
+      # vale só pra HOME temporária dele; sem registrar de novo, o
+      # git do contêiner recusa o workspace por dubious ownership.
+      - name: "Registrar workspace como safe.directory"
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # No runner não há quem instale os hooks à mão, como há no
+      # clone de desenvolvimento — sem este passo a KOLLONTAI-018
+      # falha no ambiente da CI (lição do esporo, 2026-12-14).
+      - name: "Instalar hooks do Maestro (KOLLONTAI-018)"
+        run: cccp hook --install
+
+      - name: "Auditoria de conformidade GOST"
+        run: cccp check --strict
+
+      - name: "Sintaxe de todos os scripts shell (bash -n)"
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            bash -n "$f" || fail=1
+          done < <(find . -name '*.sh' -not -path './.git/*')
+          exit "$fail"
+
+      - name: "Formatação determinística — shfmt (o fmt --check da stack shell)"
+        run: |
+          # A stack shell formata com shfmt (módulo de linguagem
+          # shell da GOST: `shfmt -d -i 2 -ci -bn`). O portão cobre
+          # a árvore própria do instrumento; o material herdado em
+          # harnesses/ fica fora do portão de formatação por
+          # decisão da higiene do ticket #2: é arquivo de
+          # referência, e reformatá-lo destruiria a comparabilidade
+          # com as sessões de setembro/2026 que o registraram. Sem
+          # scripts próprios ainda, o passo se abstém — ele ativa
+          # sozinho quando o primeiro script do instrumento nascer
+          # (tickets #3/#4), como no precedente do esporo.
+          files=$(find . -name '*.sh' -not -path './.git/*' -not -path './harnesses/*')
+          if [ -z "$files" ]; then
+            echo "Nenhum script próprio fora de harnesses/ — passo em espera."
+            exit 0
+          fi
+          echo "$files"
+          shfmt -d -i 2 -ci -bn $files
