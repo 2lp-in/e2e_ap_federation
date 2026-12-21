@@ -14,7 +14,7 @@ if (file_exists(__DIR__ . '/vendor/autoload.php')) {
     $user = \App\Models\User::firstOrNew(['username' => 'photographer']);
     $user->email = 'photographer@pixelfed.local';
     $user->email_verified_at = now();
-    $user->password = ${PIXELFED_TEST_USER_PASSWORD};
+    $user->password = bcrypt(getenv('PIXELFED_TEST_USER_PASSWORD'));
     $user->save();
 
     $profile = $user->profile ?? new \App\Models\Profile(['user_id' => $user->id]);

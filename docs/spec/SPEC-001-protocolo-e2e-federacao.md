@@ -273,6 +273,54 @@ atual. Falha com dono fora daqui vira ticket no repo do
 software (defeito do Trama, no lumen/trama; defeito do
 instrumento, aqui).
 
+## Inventário do material herdado (ticket #2)
+
+Em 2026-12-20, a higiene do ticket #2 passou o material de
+setembro/2026 pelo inventário testado do tulipa-infra#203 e
+por varredura própria do repo. Vereditos:
+
+- **Aproveitado como conhecimento** — é aqui que o material
+  vale: a topologia Caddy `tls internal` com injeção da CA nos
+  clientes (os `Caddyfile` de `harnesses/`); as receitas de
+  provisionamento por alvo; o wait trigger com confirmação
+  real em vez de `sleep` (já é desenho nesta SPEC); e o
+  caderno de defeitos das sessões (`docs/sessions/`: hotfixes
+  do Pixelfed, reply do Mastodon via ResolveURLService,
+  bypass do Misskey em `registry_item`), com os tickets
+  transcritos do Codeberg em `docs/tickets/`.
+- **Corrigido e mantido como referência**: os
+  `docker-compose.yml` herdados e os scripts de apoio. Toda
+  imagem está pinada por versão e digest (nenhum `:latest`,
+  nenhuma referência sem tag); todo segredo saiu dos arquivos
+  — os valores vivem no `.env` não versionado da rodada, e o
+  versionado é só o `.env.example` de cada stack, com as
+  chaves e nenhum valor; o `init-dbs.sql` com senhas virou
+  `init-dbs.sh` dirigido por ambiente. Uma correção de
+  referência: o BookWyrm não publica imagem no Docker Hub (a
+  referência herdada estava morta); a imagem oficial é
+  `ghcr.io/bookwyrm-social/bookwyrm`, e o compose foi
+  corrigido pra ela, pinada.
+- **Descartado**: `setup-federation.sh.orig` (duplicado do
+  script); `harnesses/pleroma/` (a imagem
+  `badgateway/pleroma` não existe mais no Docker Hub, o
+  harness era stub e o Pleroma não está no mapa de tickets
+  deste instrumento); `init-dbs.sql` (substituído, acima).
+- **Estado real do que fica** (testado no #203, não
+  presumido): a stack integrada é referência **não
+  executável** — depende de artefatos do indieinabox que não
+  estão neste repo e sobe tudo de uma vez, contra o desenho
+  de um alvo por vez; os harnesses isolados são **stubs** —
+  o `test.sh` deles valida a sintaxe do compose e fixtures
+  em memória, sem subir contêiner nem criar usuária ou post.
+  Nada disso é a bancada: a bancada nasce nos tickets #3–#6,
+  do zero, reusando o conhecimento acima.
+- **Nota de histórico**: os valores removidos dos arquivos
+  seguem no histórico git anterior a esta higiene. São
+  senhas de teste de contas descartáveis da bancada (achado
+  do #203); qualquer espelho deste repo carrega esse
+  histórico inteiro. A decisão sobre isso é da dona do repo
+  e está registrada no ticket #2.
+
 ## Decisões recusadas
 
 - **Agente validador como único juiz**: ele codifica o nosso

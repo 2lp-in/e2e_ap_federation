@@ -17,7 +17,7 @@ services:
           - indieinabox.local
 
   indieinabox:
-    image: lumenpink/indieinabox:latest
+    image: lumenpink/indieinabox:v1.0.0@sha256:1e34a85b33b05536783586783f6302b3757c92a4dac7391f3096a8a58313029c
     container_name: yarns_indieinabox
     restart: unless-stopped
     environment:
@@ -26,7 +26,7 @@ services:
       - ./data/indieinabox:/app
 
   yarnd-web:
-    image: prologic/yarnd:latest
+    image: prologic/yarnd:0.16.0@sha256:2c98cad518f53babf8ba12e7c8640d3225bf1b857c22878098bd8c8ddf8a10b2
     container_name: yarnd_backend
     restart: unless-stopped
     command: yarnd --skip-setup
@@ -36,7 +36,7 @@ services:
       - DOMAIN=yarnd.local
 
   twtd-web:
-    image: prologic/twtd:latest
+    image: prologic/twtd@sha256:a355ff5b333dcba59218e6909bd3a215ad200e5ad1a9e31a329b4c11f562064e
     container_name: twtd_backend
     restart: unless-stopped
     volumes:

@@ -2,6 +2,7 @@ import hashlib
 import requests
 import re
 import html
+import os
 import sys
 
 BASE_URL = "http://localhost:1380"
@@ -76,8 +77,8 @@ def post_twt(session, text):
 def main():
     print("Seeding Yarnd...")
     users = [
-        {"username": "alice", "password": "${TEST_USER_PASSWORD}", "email": "alice@yarn.local", "posts": ["Hello Yarn.social! This is Alice.", "Testing some #federation features."]},
-        {"username": "bob", "password": "${TEST_USER_PASSWORD}", "email": "bob@yarn.local", "posts": ["Hey @<alice yarndtest.2lp.in>! Welcome to the network.", "Having a great day testing the new pod."]}
+        {"username": "alice", "password": os.environ["YARND_TEST_PASSWORD"], "email": "alice@yarn.local", "posts": ["Hello Yarn.social! This is Alice.", "Testing some #federation features."]},
+        {"username": "bob", "password": os.environ["YARND_TEST_PASSWORD"], "email": "bob@yarn.local", "posts": ["Hey @<alice yarndtest.2lp.in>! Welcome to the network.", "Having a great day testing the new pod."]}
     ]
 
     for u in users:

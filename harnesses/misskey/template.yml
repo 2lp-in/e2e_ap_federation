@@ -6,7 +6,7 @@ db:
   port: 5432
   db: misskey
   user: misskey
-  pass: ${MISSKEY_DB_PASSWORD}
+  pass: __MISSKEY_DB_PASSWORD__
 
 redis:
   host: federation-redis

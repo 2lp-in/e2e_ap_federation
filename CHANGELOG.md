@@ -28,3 +28,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   do instrumento, em `docs/spec/SPEC-001-protocolo-e2e-federacao.md`.
 - Importação inicial: harnesses de federação herdados, tickets
   transcritos do Codeberg e sessões de setembro/2026 em `docs/`.
+
+### Changed
+- Higiene do material herdado (#2): toda imagem de `harnesses/`
+  pinada por versão e digest (nenhum `:latest`, nenhuma
+  referência sem tag); a referência do BookWyrm, morta no Docker
+  Hub, corrigida pra imagem oficial no GHCR. Inventário do
+  material registrado na SPEC-001.
+
+### Removed
+- Segredos literais de `harnesses/` (#2): senhas, chaves e
+  tokens de teste saíram dos arquivos versionados e vivem no
+  `.env` não versionado de cada stack (versionados só os
+  `.env.example`, com as chaves). `init-dbs.sql` substituído
+  por `init-dbs.sh` dirigido por ambiente.
+- `harnesses/setup-federation.sh.orig` (duplicado) e
+  `harnesses/pleroma/` (imagem extinta no registro, harness
+  stub, fora do mapa do instrumento) (#2).

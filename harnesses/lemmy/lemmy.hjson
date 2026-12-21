@@ -3,7 +3,7 @@
     host: "postgres"
     port: 5432
     user: "lemmy"
-    password: "${LEMMY_DB_PASSWORD}"
+    password: "__LEMMY_DB_PASSWORD__"
     database: "lemmy"
     pool_size: 5
   }

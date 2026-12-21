@@ -10,7 +10,7 @@ if docker compose ps wp-cli >/dev/null 2>&1; then
         --url="https://wordpress.local" \
         --title="IndieWeb WordPress Testbed" \
         --admin_user="admin" \
-        --admin_password="${WORDPRESS_ADMIN_PASSWORD}" \
+        --admin_password="$WORDPRESS_ADMIN_PASSWORD" \
         --admin_email="admin@wordpress.local" --skip-email || true
 
     docker compose run --rm wp-cli wp plugin install webmention semantic-linkbacks indieauth micropub --activate || true
