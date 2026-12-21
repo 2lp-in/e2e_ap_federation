@@ -1,0 +1,1 @@
+Post de abertura da rodada {{run_id}}: a bancada subiu, o café passou e esta é a nota que todo software sob teste tem que enxergar primeiro, sem tirar nem pôr.

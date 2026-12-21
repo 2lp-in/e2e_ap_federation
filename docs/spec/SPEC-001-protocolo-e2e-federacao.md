@@ -271,7 +271,29 @@ formas, e o driver aceita as duas:
 
 Referência ou corpus sem post correspondente observável é
 erro nomeado (`ERR_DRIVER_ALVO`), nunca "zero" nem "não
-achou": contagem de post inexistente não é 0, é erro.
+achou": contagem de post inexistente não é 0, é erro. Alvo
+que não é nem corpus_id nem URL é malformado
+(`ERR_DRIVER_INTERFACE`); URL que não corresponde a post
+nenhum é referência sem post correspondente
+(`ERR_DRIVER_ALVO`).
+
+Duas precisões das observações booleanas, que sustentam o
+wait trigger:
+
+- `recebeu?` sobre post que **existe** mas ainda não
+  chegou a este lado — ou cujo autor este lado bloqueou —
+  é saída **1** ("não achou"), nunca erro: a sonda em
+  polling não pode abortar a espera por um fato que ainda
+  vai acontecer. Na forma corpus_id, corpus sem post do
+  par também é 1 (o post pode ainda não ter sido
+  publicado). Só a referência canônica sem post
+  correspondente é `ERR_DRIVER_ALVO`, como acima.
+- `sumiu?` sobre post **desconhecido** — corpus sem post
+  do par nem próprio, ou referência sem post
+  correspondente — é `ERR_DRIVER_ALVO`: `sumiu` confirma
+  o desaparecimento de um post conhecido (0 quando virou
+  tombstone, 1 enquanto ele segue presente), e "nunca
+  ouvi falar" não é desaparecimento.
 
 ### Erros nomeados
 
@@ -333,8 +355,9 @@ concordarem.
 O corpus que as operações resolvem é o versionado em
 `corpus/`: `P1.txt` e `P2.txt` (texto), `P3.txt` (legenda)
 + `P3.alt.txt` (texto alternativo) + `P3.png` (a foto) e
-`P4.txt` (com CW: a primeira linha é o aviso de conteúdo;
-depois de uma linha em branco, o corpo). O marcador
+`P4.txt` (com CW: a primeira linha é o aviso de conteúdo
+com o prefixo literal `CW: ` — `CW: <aviso>`; depois de
+uma linha em branco, o corpo). O marcador
 `{{run_id}}` é substituído pelo driver na publicação, e a
 comparação normaliza como a seção de identidades define.
 
