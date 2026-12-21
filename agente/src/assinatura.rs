@@ -223,8 +223,8 @@ pub fn verificar_assinatura_rsa(
     let bytes = BASE64
         .decode(assinatura_b64.trim())
         .map_err(|_| ErroVerificacao::AssinaturaInvalida)?;
-    let assinatura = Signature::try_from(bytes.as_slice())
-        .map_err(|_| ErroVerificacao::AssinaturaInvalida)?;
+    let assinatura =
+        Signature::try_from(bytes.as_slice()).map_err(|_| ErroVerificacao::AssinaturaInvalida)?;
     let publica = RsaPublicKey::from_public_key_pem(chave_publica_pem)
         .ok()
         .or_else(|| RsaPublicKey::from_pkcs1_pem(chave_publica_pem).ok())
@@ -294,7 +294,9 @@ pub fn verificar_entrega(
         Some(d) if digest_confere(d, &pedido.corpo) => {}
         _ => return Err(ErroVerificacao::DigestDivergente),
     }
-    let data_bruta = pedido.cabecalho("date").ok_or(ErroVerificacao::DataAusente)?;
+    let data_bruta = pedido
+        .cabecalho("date")
+        .ok_or(ErroVerificacao::DataAusente)?;
     let data = tempo::analisar_data_http(data_bruta)
         .ok_or_else(|| ErroVerificacao::DataMalformada(data_bruta.to_string()))?;
     if (agora - data).abs() > JANELA_DATA_SEGUNDOS {
@@ -306,8 +308,7 @@ pub fn verificar_entrega(
         &pedido.cabecalhos,
         &analisado.cabecalhos,
     )?;
-    let pem = resolver(key_id)
-        .ok_or_else(|| ErroVerificacao::AtorDesconhecido(key_id.clone()))?;
+    let pem = resolver(key_id).ok_or_else(|| ErroVerificacao::AtorDesconhecido(key_id.clone()))?;
     verificar_assinatura_rsa(&texto, assinatura_b64, &pem)?;
     Ok(key_id.split('#').next().unwrap_or(key_id).to_string())
 }
@@ -322,9 +323,8 @@ pub fn cabecalhos_de_entrega(
     corpo: &[u8],
     agora: i64,
 ) -> Result<Vec<(String, String)>, ErroVerificacao> {
-    let (host, caminho) = dividir_url(url).ok_or_else(|| {
-        ErroVerificacao::AssinaturaMalformada(format!("URL ilegível: {}", url))
-    })?;
+    let (host, caminho) = dividir_url(url)
+        .ok_or_else(|| ErroVerificacao::AssinaturaMalformada(format!("URL ilegível: {}", url)))?;
     let digest = digest_sha256(corpo);
     let data = tempo::formatar_data_http(agora);
     let base: Vec<(String, String)> = vec![

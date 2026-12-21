@@ -5,7 +5,7 @@
 mod comum;
 
 use agente::corpus::Corpus;
-use agente::servidor::{self, Config};
+use agente::servidor::{self, Config, Resolvedor};
 use comum::*;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -23,7 +23,7 @@ fn subir(nome: &str) -> (String, PathBuf) {
     };
     let ouvinte = TcpListener::bind("127.0.0.1:0").unwrap();
     let endereco = format!("127.0.0.1:{}", ouvinte.local_addr().unwrap().port());
-    let resolver: Arc<dyn Fn(&str) -> Option<String> + Send + Sync> = Arc::new(resolver_bia);
+    let resolver: Resolvedor = Arc::new(resolver_bia);
     std::thread::spawn(move || {
         let _ = servidor::servir(cfg, ouvinte, resolver);
     });
@@ -46,7 +46,11 @@ fn webfinger_e_ator_por_http() {
         "GET /.well-known/webfinger?resource=acct:alice@probe.local HTTP/1.1\r\nhost: probe.local\r\n\r\n",
     );
     assert!(wf.starts_with("HTTP/1.1 200"), "webfinger: {}", wf);
-    assert!(wf.contains("\"rel\":\"self\"") || wf.contains("self"), "{}", wf);
+    assert!(
+        wf.contains("\"rel\":\"self\"") || wf.contains("self"),
+        "{}",
+        wf
+    );
 
     let ator = http(
         &endereco,
@@ -77,7 +81,11 @@ fn post_assinado_no_inbox_responde_202_e_grava() {
     bruto.push_str("\r\n");
     bruto.push_str(CORPO_VETOR);
     let resposta = http(&endereco, &bruto);
-    assert!(resposta.starts_with("HTTP/1.1 202"), "resposta: {}", resposta);
+    assert!(
+        resposta.starts_with("HTTP/1.1 202"),
+        "resposta: {}",
+        resposta
+    );
 
     let reg = agente::inbox::RegistroInbox::novo(estado.join("inbox.jsonl"));
     let entradas = reg.ler().unwrap();
@@ -106,7 +114,11 @@ fn post_com_assinatura_ruim_responde_401_e_grava() {
     bruto.push_str("\r\n");
     bruto.push_str(CORPO_VETOR);
     let resposta = http(&endereco, &bruto);
-    assert!(resposta.starts_with("HTTP/1.1 401"), "resposta: {}", resposta);
+    assert!(
+        resposta.starts_with("HTTP/1.1 401"),
+        "resposta: {}",
+        resposta
+    );
     assert!(resposta.contains("ASSINATURA_INVALIDA"), "{}", resposta);
 
     let reg = agente::inbox::RegistroInbox::novo(estado.join("inbox.jsonl"));

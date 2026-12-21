@@ -42,8 +42,8 @@ fn documento_ator_tem_chave_e_rotas() {
         chave_publica_alice().trim()
     );
     assert_eq!(ator["publicKey"]["owner"], ATOR_ALICE);
-    assert!(ator["name"].as_str().unwrap().len() > 0);
-    assert!(ator["summary"].as_str().unwrap().len() > 0);
+    assert!(!ator["name"].as_str().unwrap().is_empty());
+    assert!(!ator["summary"].as_str().unwrap().is_empty());
     assert_eq!(ator["icon"]["type"], "Image");
     assert_eq!(ator["icon"]["url"], "https://probe.local/avatar.png");
 }

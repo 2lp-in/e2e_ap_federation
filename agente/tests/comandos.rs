@@ -54,7 +54,10 @@ fn create_do_p2_tem_mencao_hashtag_e_a_nota_certa() {
     assert!(conteudo.contains("@bia@tested.local"));
     assert!(conteudo.contains("#bancada"));
     assert!(conteudo.contains("rodada-42"));
-    assert!(nota["to"].to_string().contains(ATOR_BIA), "endereçada à bia");
+    assert!(
+        nota["to"].to_string().contains(ATOR_BIA),
+        "endereçada à bia"
+    );
 
     let create = comandos::atividade_create(&id, &nota);
     assert_eq!(create["type"], "Create");

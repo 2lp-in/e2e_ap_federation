@@ -37,17 +37,13 @@ pub fn chave_privada_bia() -> String {
 }
 
 pub fn chave_privada_alice() -> String {
-    std::fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("chaves/alice.priv.pem"),
-    )
-    .unwrap()
+    std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("chaves/alice.priv.pem"))
+        .unwrap()
 }
 
 pub fn chave_publica_alice() -> String {
-    std::fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("chaves/alice.pub.pem"),
-    )
-    .unwrap()
+    std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("chaves/alice.pub.pem"))
+        .unwrap()
 }
 
 pub fn identidade_teste() -> Identidade {
@@ -118,8 +114,9 @@ pub fn pedido_assinado(
         ("date".to_string(), data.clone()),
         ("digest".to_string(), digest.clone()),
     ];
-    let texto = assinatura::texto_para_assinar("POST", "/users/alice/inbox", &cabecalhos_base, &nomes)
-        .unwrap();
+    let texto =
+        assinatura::texto_para_assinar("POST", "/users/alice/inbox", &cabecalhos_base, &nomes)
+            .unwrap();
     let assinatura_b64 = assinatura::assinar_texto(&texto, chave_privada_pem).unwrap();
     let mut cabecalhos = cabecalhos_base;
     cabecalhos.push((
@@ -139,11 +136,7 @@ pub fn pedido_assinado(
 
 /// Diretório temporário único por teste.
 pub fn dir_temporario(nome: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "agente-teste-{}-{}",
-        std::process::id(),
-        nome
-    ));
+    let dir = std::env::temp_dir().join(format!("agente-teste-{}-{}", std::process::id(), nome));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

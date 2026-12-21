@@ -278,14 +278,11 @@ fn atender(
         ("GET", c) if c.starts_with(&format!("{}/statuses/", prefixo_usuaria)) => {
             let slug = c.rsplit('/').next().unwrap_or("");
             let alvo = format!("{}/statuses/{}", id.ator_url(), slug);
-            let nota = cfg
-                .creates_do_outbox()
-                .iter()
-                .find_map(|create| {
-                    let objeto = create.get("object")?;
-                    (objeto.get("id").and_then(|i| i.as_str()) == Some(alvo.as_str()))
-                        .then(|| objeto.clone())
-                });
+            let nota = cfg.creates_do_outbox().iter().find_map(|create| {
+                let objeto = create.get("object")?;
+                (objeto.get("id").and_then(|i| i.as_str()) == Some(alvo.as_str()))
+                    .then(|| objeto.clone())
+            });
             match nota {
                 Some(nota) => responder_json(&mut fluxo, 200, "OK", &nota),
                 None => responder_json(
@@ -313,22 +310,22 @@ fn atender(
                 ),
             }
         }
-        ("GET", "/avatar.png") => {
-            match std::fs::read(&cfg.avatar) {
-                Ok(bytes) => responder(&mut fluxo, 200, "OK", "image/png", &bytes),
-                Err(_) => responder_json(
-                    &mut fluxo,
-                    404,
-                    "Not Found",
-                    &json!({"erro": "avatar ausente"}),
-                ),
-            }
-        }
+        ("GET", "/avatar.png") => match std::fs::read(&cfg.avatar) {
+            Ok(bytes) => responder(&mut fluxo, 200, "OK", "image/png", &bytes),
+            Err(_) => responder_json(
+                &mut fluxo,
+                404,
+                "Not Found",
+                &json!({"erro": "avatar ausente"}),
+            ),
+        },
         ("GET", c) if c.starts_with("/media/") && c.ends_with(".png") => {
             let nome = c.trim_start_matches("/media/");
             let arquivo = format!(
                 "{}.png",
-                nome.strip_suffix(".png").unwrap_or(nome).to_ascii_uppercase()
+                nome.strip_suffix(".png")
+                    .unwrap_or(nome)
+                    .to_ascii_uppercase()
             );
             match std::fs::read(cfg.corpus.diretorio().join(arquivo)) {
                 Ok(bytes) => responder(&mut fluxo, 200, "OK", "image/png", &bytes),
@@ -349,7 +346,12 @@ fn atender(
             };
             // Grava cru e verifica ANTES de responder: é o
             // contrato do inbox estrito.
-            let veredito = inbox::receber(&cru, tempo::agora_epoch(), resolvedor.as_ref(), &cfg.registro());
+            let veredito = inbox::receber(
+                &cru,
+                tempo::agora_epoch(),
+                resolvedor.as_ref(),
+                &cfg.registro(),
+            );
             if veredito.valida {
                 responder_json(&mut fluxo, 202, "Accepted", &json!({"veredito": "valida"}))
             } else {

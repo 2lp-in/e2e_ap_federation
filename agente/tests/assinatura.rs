@@ -114,7 +114,10 @@ fn signature_ilegivel_e_malformada() {
 
 #[test]
 fn digest_header_casa_com_corpo() {
-    assert!(assinatura::digest_confere(DIGEST_VETOR, CORPO_VETOR.as_bytes()));
+    assert!(assinatura::digest_confere(
+        DIGEST_VETOR,
+        CORPO_VETOR.as_bytes()
+    ));
     assert!(!assinatura::digest_confere(DIGEST_VETOR, b"{}"));
     assert_eq!(
         assinatura::digest_sha256(CORPO_VETOR.as_bytes()),

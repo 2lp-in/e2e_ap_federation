@@ -88,16 +88,10 @@ fn like_e_delete_confirmam() {
     .to_string()
     .into_bytes();
     let reg = registro_com(&[&like, &delete], "like-delete");
-    assert!(
-        consultas::consultar(&reg, &Consulta::LikeA(NOTA_P1_BIA.to_string())).unwrap()
-    );
-    assert!(
-        consultas::consultar(&reg, &Consulta::DeleteDe(NOTA_P1_BIA.to_string())).unwrap()
-    );
+    assert!(consultas::consultar(&reg, &Consulta::LikeA(NOTA_P1_BIA.to_string())).unwrap());
+    assert!(consultas::consultar(&reg, &Consulta::DeleteDe(NOTA_P1_BIA.to_string())).unwrap());
     // E o que não chegou, não confirma:
-    assert!(
-        !consultas::consultar(&reg, &Consulta::AnuncioDe(NOTA_P1_BIA.to_string())).unwrap()
-    );
+    assert!(!consultas::consultar(&reg, &Consulta::AnuncioDe(NOTA_P1_BIA.to_string())).unwrap());
 }
 
 #[test]

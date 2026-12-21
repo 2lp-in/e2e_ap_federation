@@ -30,9 +30,8 @@ struct Ambiente {
 
 impl Ambiente {
     fn ler() -> Ambiente {
-        let var = |nome: &str, padrao: &str| {
-            std::env::var(nome).unwrap_or_else(|_| padrao.to_string())
-        };
+        let var =
+            |nome: &str, padrao: &str| std::env::var(nome).unwrap_or_else(|_| padrao.to_string());
         Ambiente {
             base: var("AGENTE_BASE", "https://probe.local"),
             usuaria: var("AGENTE_USUARIA", "alice"),
@@ -105,9 +104,7 @@ fn servir(ambiente: &Ambiente, args: &[String]) {
         }
         i += 1;
     }
-    let (identidade, _) = ambiente
-        .identidade()
-        .unwrap_or_else(|e| erro_interface(&e));
+    let (identidade, _) = ambiente.identidade().unwrap_or_else(|e| erro_interface(&e));
     let corpus = Corpus::carregar(&ambiente.corpus_dir)
         .unwrap_or_else(|e| erro_interface(&format!("corpus: {}", e)));
     let cliente = ambiente.cliente().unwrap_or_else(|e| erro_remoto(e));
@@ -137,8 +134,7 @@ fn servir(ambiente: &Ambiente, args: &[String]) {
 /// do `keyId` uma vez e cacheia o PEM da chave pública.
 fn resolvedor_com_cache(cliente: Cliente) -> servidor::Resolvedor {
     let cliente = Arc::new(cliente);
-    let cache: Arc<Mutex<HashMap<String, Option<String>>>> =
-        Arc::new(Mutex::new(HashMap::new()));
+    let cache: Arc<Mutex<HashMap<String, Option<String>>>> = Arc::new(Mutex::new(HashMap::new()));
     Arc::new(move |key_id: &str| {
         if let Some(cached) = cache.lock().unwrap().get(key_id) {
             return cached.clone();
@@ -153,7 +149,10 @@ fn resolvedor_com_cache(cliente: Cliente) -> servidor::Resolvedor {
             }
             chave["publicKeyPem"].as_str().map(|s| s.to_string())
         });
-        cache.lock().unwrap().insert(key_id.to_string(), pem.clone());
+        cache
+            .lock()
+            .unwrap()
+            .insert(key_id.to_string(), pem.clone());
         pem
     })
 }
@@ -195,9 +194,7 @@ fn id_unico(ambiente: &Ambiente) -> String {
 }
 
 fn comando(ambiente: &Ambiente, args: &[String]) {
-    let (identidade, privada) = ambiente
-        .identidade()
-        .unwrap_or_else(|e| erro_interface(&e));
+    let (identidade, privada) = ambiente.identidade().unwrap_or_else(|e| erro_interface(&e));
     let cliente = ambiente.cliente().unwrap_or_else(|e| erro_remoto(e));
     let agora = tempo::agora_epoch();
     let acao = args.first().map(|s| s.as_str());

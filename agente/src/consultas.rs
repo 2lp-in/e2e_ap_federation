@@ -49,7 +49,10 @@ pub fn consultar(registro: &RegistroInbox, consulta: &Consulta) -> std::io::Resu
             continue;
         };
         let tipo = atividade.get("type").and_then(|t| t.as_str()).unwrap_or("");
-        let ator = atividade.get("actor").and_then(|a| a.as_str()).unwrap_or("");
+        let ator = atividade
+            .get("actor")
+            .and_then(|a| a.as_str())
+            .unwrap_or("");
         let objeto = atividade.get("object").cloned().unwrap_or(Value::Null);
         let achou = match consulta {
             Consulta::FollowDe(ator_esperado) => tipo == "Follow" && ator == ator_esperado,
