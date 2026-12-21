@@ -153,3 +153,18 @@ corpo adulterado, digest errado, chave errada e data velha
 rejeitados, cada um com seu erro nomeado), forma do WebFinger
 e do documento de ator, gravação crua do inbox e normalização
 do marcador do corpus.
+
+## Validação da entrega
+
+- Suíte offline: 68 testes verdes (vetor known-answer de
+  assinatura gerado com openssl, fora da implementação; cada
+  erro nomeado isolado; servidor em processo; entrega capturada
+  em ouvinte local).
+- Mutação sobre o núcleo: 325 mutantes, 314 mortos, 10
+  inviáveis, 0 escapados vivos ao fim da fase (os escapados da
+  rodada foram mortos um a um por testes dirigidos, com o diff
+  de cada mutante aplicado sobre a árvore nova; um escapado
+  era código morto, removido).
+- `cccp check --strict` local: 33/35 — as duas falhas são as
+  conhecidas do repo (GOSPLAN-009, tensão decidida da CI no
+  GitHub; KOLLONTAI-018, hook ausente fora do runner).
