@@ -252,15 +252,16 @@ fn chave_publica_da_privada_e_a_do_par_versionado() {
 
 #[test]
 fn analisar_cabecalho_com_virgula_dentro_de_aspas() {
-    // Vírgula dentro de aspas não separa parâmetro, e parâmetro
-    // desconhecido não atrapalha os conhecidos.
+    // Vírgula dentro de aspas não separa parâmetro: a da
+    // signature faz parte do valor, e o parâmetro seguinte
+    // (algorithm) continua legível depois dela.
     let analisado = assinatura::analisar_cabecalho_assinatura(
-        "keyId=\"https://x/ator#main-key\",note=\"a,b\",algorithm=\"rsa-sha256\",headers=\"(request-target) host\",signature=\"QUJD\"",
+        "keyId=\"https://x/ator#main-key\",signature=\"QUJD,REVG\",algorithm=\"rsa-sha256\",headers=\"(request-target) host\"",
     );
     assert_eq!(analisado.key_id.as_deref(), Some("https://x/ator#main-key"));
+    assert_eq!(analisado.assinatura.as_deref(), Some("QUJD,REVG"));
     assert_eq!(analisado.algoritmo.as_deref(), Some("rsa-sha256"));
     assert_eq!(analisado.cabecalhos, vec!["(request-target)", "host"]);
-    assert_eq!(analisado.assinatura.as_deref(), Some("QUJD"));
 }
 
 #[test]
