@@ -91,13 +91,11 @@ sonda_ator() {
   grep -q 'publicKey' "$CORPO"
 }
 
+# a régua de comparação é a da lib do instrumento
+# shellcheck source=../../lib/texto.sh
+. "$RAIZ_DRV/lib/texto.sh"
 normaliza() {
-  sed -e 's/<[^>]*>//g' \
-    -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' \
-    -e "s/&#39;/'/g" -e "s/&apos;/'/g" -e 's/&amp;/\&/g' \
-    | sed -E 's/@([A-Za-z0-9_]+)@[A-Za-z0-9.-]+/@\1/g' \
-    | tr '\n\t' '  ' \
-    | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//'
+  normaliza_texto
 }
 
 TOKEN=""

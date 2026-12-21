@@ -249,18 +249,11 @@ corpus_partes() {
   CORPUS_CORPO=${CORPUS_CORPO//\{\{run_id\}\}/$RUN_ID}
 }
 
-normaliza_texto() {
-  # normaliza_texto: o texto comparável de um conteúdo —
-  # sem tags, entidades desescapadas, menção sem domínio,
-  # espaços colapsados. Trata o observado (HTML da API) e o
-  # esperado (corpus) com a mesma régua.
-  sed -e 's/<[^>]*>//g' \
-    -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' \
-    -e "s/&#39;/'/g" -e "s/&apos;/'/g" -e 's/&amp;/\&/g' \
-    | sed -E 's/@([A-Za-z0-9_]+)@[A-Za-z0-9.-]+/@\1/g' \
-    | tr '\n\t' '  ' \
-    | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//'
-}
+# A régua de comparação de conteúdo é da lib do
+# instrumento (uma só, pra driver e provisionamento não
+# divergirem).
+# shellcheck source=../../lib/texto.sh
+. "$RAIZ/lib/texto.sh"
 
 # ----------------------------------------------------------------
 # Contas e resolução de posts
