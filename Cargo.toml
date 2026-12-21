@@ -1,0 +1,7 @@
+# Workspace virtual: agrega o crate do agente validador (agente/).
+# A guarda de prova de vermelho do cccp (spec-207) roda `cargo test`
+# na raiz do repo; o workspace na raiz é o que deixa a suíte do
+# agente, que mora em agente/, passar pela porta da frente.
+[workspace]
+members = ["agente"]
+resolver = "2"
