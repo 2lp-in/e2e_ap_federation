@@ -23,10 +23,14 @@ test server e o Trama como primeiro tested server.
   e harnesses isolados): arquivo de referência, incluindo o
   caderno de defeitos que a SPEC incorpora.
 - `lib/` — peças compartilhadas do instrumento (o wait
-  trigger, `esperar.sh`).
+  trigger, `esperar.sh`, e a régua de conteúdo, `texto.sh`).
 - `drivers/` — a interface única de driver da SPEC-001: a
-  suíte de contrato (`contrato/`) e o driver falso
-  (`falso/`), implementação de referência do contrato.
+  suíte de contrato (`contrato/`), o driver falso
+  (`falso/`), implementação de referência do contrato, e o
+  driver do GoToSocial (`gotosocial/`).
+- `servidores/` — os servidores da bancada como harness
+  próprio do instrumento: o GoToSocial pinado
+  (`gotosocial/`, com provisionamento determinístico).
 - `corpus/` — corpus versionado P1–P4 das rodadas.
 - `tests/` — testes do próprio instrumento.
 - `harnesses/` — material herdado do `indieinabox`
