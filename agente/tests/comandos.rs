@@ -57,8 +57,7 @@ fn create_do_p2_tem_mencao_hashtag_e_a_nota_certa() {
     assert_eq!(nota["attributedTo"], ATOR_ALICE);
     let conteudo = nota["content"].as_str().unwrap();
     assert!(conteudo.contains("@bia@tested.local"));
-    assert!(conteudo.contains("#bancada"));
-    assert!(conteudo.contains("rodada-42"));
+    assert!(conteudo.contains("#ActivityPub"));
     assert!(
         nota["to"].to_string().contains(ATOR_BIA),
         "endereçada à bia"

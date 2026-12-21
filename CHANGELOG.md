@@ -37,6 +37,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CI.
 - SPEC-001 (#1): protocolo E2E de federação ActivityPub — fundação
   do instrumento, em `docs/spec/SPEC-001-protocolo-e2e-federacao.md`.
+- Contrato de driver (#4): a seção «Contrato de driver» da
+  SPEC-001 com a interface única de ações e observações (13
+  operações + a meta-operação `capacidades`), referências de
+  post nas duas formas (corpus_id e referência canônica),
+  vocabulário fechado de erros `ERR_DRIVER_*` e as precisões
+  de `recebeu?`/`sumiu?`; o wait trigger em `lib/esperar.sh`
+  (polling com timeout nomeado `ERR_ESPERA_<NOME>`, `sleep`
+  só como intervalo); a suíte de contrato em
+  `drivers/contrato/suite.sh` como aceite mecânico de driver
+  novo; o driver falso em `drivers/falso/` como
+  implementação de referência (rede por arquivos: entrega
+  por follow, tombstone, corte por bloqueio); o corpus
+  versionado P1–P4 em `corpus/`; e os testes do instrumento
+  em `tests/` (auto-teste falso × falso, wait trigger e
+  conteúdo do driver falso).
 - Importação inicial: harnesses de federação herdados, tickets
   transcritos do Codeberg e sessões de setembro/2026 em `docs/`.
 

@@ -1,1 +1,1 @@
-Post P1 da rodada {{run_id}}: texto puro de bancada, sem menção, sem hashtag e sem mídia. Serve de referência de conteúdo na coreografia.
+Post de abertura da rodada {{run_id}}: a bancada subiu, o café passou e esta é a nota que todo software sob teste tem que enxergar primeiro, sem tirar nem pôr.

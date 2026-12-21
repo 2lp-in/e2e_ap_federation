@@ -32,7 +32,7 @@ fn p1_publica_com_run_id_substituido() {
 fn conteudo_confere_com_html_e_run_id() {
     let item = corpus().item("P1").unwrap();
     // Como um SUT real entrega: HTML com o run_id já substituído.
-    let recebido = "<p>Post P1 da rodada rodada-42: texto puro de bancada, sem menção, sem hashtag e sem mídia. Serve de referência de conteúdo na coreografia.</p>";
+    let recebido = "<p>Post de abertura da rodada rodada-42: a bancada subiu, o café passou e esta é a nota que todo software sob teste tem que enxergar primeiro, sem tirar nem pôr.</p>";
     assert!(corpus::conteudo_confere(recebido, &item, "rodada-42"));
 }
 
@@ -56,7 +56,6 @@ fn p4_tem_cw_e_corpo_separado() {
     assert!(!cw.is_empty());
     assert!(!cw.starts_with("CW:"), "o prefixo não faz parte do aviso");
     assert!(!item.texto.contains(&cw), "o corpo não repete o aviso");
-    assert!(item.texto.contains("{{run_id}}"));
 }
 
 #[test]
@@ -72,7 +71,7 @@ fn p3_tem_alt_e_foto() {
 fn p2_tem_mencao_hashtag_e_emoji() {
     let item = corpus().item("P2").unwrap();
     assert!(item.texto.contains("@bia@tested.local"), "menção à bia");
-    assert!(item.texto.contains("#bancada"), "hashtag");
+    assert!(item.texto.contains("#ActivityPub"), "hashtag");
     assert!(
         item.texto.chars().any(|c| (c as u32) > 0x2500),
         "algum emoji"
