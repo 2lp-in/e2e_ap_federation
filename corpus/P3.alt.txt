@@ -1,0 +1,1 @@
+Quadrado verde sólido de 8 por 8 pixels, imagem sintética gerada para a bancada.

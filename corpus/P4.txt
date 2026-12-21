@@ -1,0 +1,3 @@
+CW: aviso de conteúdo da bancada (P4)
+
+Post P4 da rodada {{run_id}}: corpo que fica atrás do aviso de conteúdo.

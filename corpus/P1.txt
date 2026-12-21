@@ -1,0 +1,1 @@
+Post P1 da rodada {{run_id}}: texto puro de bancada, sem menção, sem hashtag e sem mídia. Serve de referência de conteúdo na coreografia.
