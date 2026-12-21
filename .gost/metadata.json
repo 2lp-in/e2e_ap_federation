@@ -1,0 +1,17 @@
+{
+  "abstract": "Instrumento E2E de federação ActivityPub governado conforme a norma técnica GOST v3.0.",
+  "schema_version": "1.0.0",
+  "site_type": "doc",
+  "slug": "e2e_ap_federation",
+  "summary": "Protocolo E2E de federação ActivityPub: coreografia numerada, usuárias e corpus padronizados, rede selada e pacote de auditoria por rodada.",
+  "tagline": "Bancada E2E de federação ActivityPub",
+  "tags": [
+    "gost",
+    "tulipa",
+    "activitypub",
+    "federation",
+    "e2e",
+    "transfeminist"
+  ],
+  "title": "e2e_ap_federation"
+}

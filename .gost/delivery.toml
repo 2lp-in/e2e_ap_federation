@@ -1,0 +1,7 @@
+# Manifesto Declarativo de Entrega Contínua (CD) — e2e_ap_federation
+#
+# Instrumento de teste: sem binários, sem pacotes, sem serviço publicado.
+# A vitrine em site/ é institucional (GOSPLAN-007) e não é deployada por
+# este manifesto. As rodadas reais do instrumento executam no obizero
+# bare (provisionamento no tulipa-infra#188), fora da CI e fora deste
+# manifesto: a entrega deste repo é o próprio repositório na forja.

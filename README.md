@@ -31,3 +31,5 @@ Trabalho corrente é guiado pelos tickets deste repo na forja
 (#1 fundação, #2 higiene, #3 agente validador, #4 driver,
 #5 GoToSocial v1, #6 rodada inaugural, #7 Mastodon, #8
 Pixelfed, #9 Misskey, #10 variações, #11 condicional).
+
+Desenvolvido com carinho travesti e rigor de engenharia no ecossistema [lumen.pink](https://lumen.pink).

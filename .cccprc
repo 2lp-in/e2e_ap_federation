@@ -1,0 +1,6 @@
+agent_var_lang = portuguese
+primary_forge_type = forgejo
+primary_forge_domain = gambi.2lp.in
+primary_owner = lumen
+primary_repo = e2e_ap_federation
+primary_ssh_url = ssh://git@gambi.2lp.in/lumen/e2e_ap_federation.git
