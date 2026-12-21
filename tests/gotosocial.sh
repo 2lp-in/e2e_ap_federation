@@ -41,6 +41,15 @@ roda() {
   mkdir -p "$tmp/rede/tokens"
   printf 'alice@probe.local\n' >"$tmp/rede/tokens/token-alice"
   printf 'bia@tested.local\n' >"$tmp/rede/tokens/token-bia"
+  # as usuárias padrão já existem nas duas instâncias —
+  # é a premissa da bancada (o provisionamento as cria);
+  # sem o registro, o lado que não fala com o stub (o
+  # driver falso) seria uma conta inexistente pro outro
+  mkdir -p "$tmp/rede/contas"
+  printf 'username=alice\ndomain=probe.local\n' \
+    >"$tmp/rede/contas/alice@probe.local"
+  printf 'username=bia\ndomain=tested.local\n' \
+    >"$tmp/rede/contas/bia@tested.local"
   # wrappers: a configuração própria de cada lado do driver
   # gotosocial (URL, token, estado, curl stub), como a suíte
   # pede — via executável que ela recebe como driver

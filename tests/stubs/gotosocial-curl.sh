@@ -349,12 +349,16 @@ case $CAMINHO in
     for c in "$REDE/contas"/*; do
       [ -f "$c" ] || continue
       h=$(basename "$c")
-      if [ "${h%@*}" = "$user" ]; then achou=$h; break; fi
+      if [ "${h%@*}" = "$user" ]; then
+        achou=$h
+        break
+      fi
     done
     if [ -n "$achou" ]; then
       dom=${achou#*@}
       responde 200 "$(jq -n \
         --arg id "https://$dom/users/$user" \
+        --arg user "$user" \
         --arg pk "https://$dom/users/$user#main-key" \
         '{id: $id, type: "Person", preferredUsername: $user,
           publicKey: {id: $pk, type: "Key",

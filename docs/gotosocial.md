@@ -36,6 +36,9 @@ obizero (tulipa-infra#188):
 | `gotosocial` | o test server, HTTP puro na porta 8080 interna | 512 MiB / 1 CPU |
 | `caddy` | borda TLS única da bancada (`tls internal`), alias de rede `probe.local` | 128 MiB / 0,25 CPU |
 
+O Caddy também é pinado, pelo mesmo caminho (registro,
+2026-12-21): `caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0`.
+
 - **Rede selada**: rede `bancada` com `internal: true` e
   sub-rede própria; o Caddy é o único serviço com porta
   publicada, e só em `127.0.0.1` (loopback do host da
