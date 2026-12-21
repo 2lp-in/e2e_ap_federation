@@ -244,6 +244,19 @@ resolve_alvo() {
   erro ERR_DRIVER_INTERFACE "alvo malformado (nem corpus_id nem referência): $alvo"
 }
 
+# conta_marcas <pasta> <id>: quantos handles marcaram o
+# post — curtidas e reposts contam assim, um arquivo por
+# handle na pasta da marca (é o que faz a ação repetida não
+# duplicar a contagem).
+conta_marcas() {
+  local n=0 f
+  for f in "$REDE/$1/$2"/*; do
+    [ -e "$f" ] || continue
+    n=$((n + 1))
+  done
+  printf '%s\n' "$n"
+}
+
 # publica <corpus_id> <resposta_a>: cria o post na rede e
 # imprime a referência. O item do corpus já foi conferido.
 publica() {
@@ -425,22 +438,12 @@ case $OP in
   curtidas)
     exige_args "$#" 1 "$OP"
     ALVO_ID=$(resolve_alvo "$1" contagem) || exit $?
-    n=0
-    for f in "$REDE/curtidas/$ALVO_ID"/*; do
-      [ -e "$f" ] || continue
-      n=$((n + 1))
-    done
-    printf '%s\n' "$n"
+    conta_marcas curtidas "$ALVO_ID"
     ;;
   reposts)
     exige_args "$#" 1 "$OP"
     ALVO_ID=$(resolve_alvo "$1" contagem) || exit $?
-    n=0
-    for f in "$REDE/reposts/$ALVO_ID"/*; do
-      [ -e "$f" ] || continue
-      n=$((n + 1))
-    done
-    printf '%s\n' "$n"
+    conta_marcas reposts "$ALVO_ID"
     ;;
   *)
     erro ERR_DRIVER_INTERFACE "operação desconhecida: $OP"

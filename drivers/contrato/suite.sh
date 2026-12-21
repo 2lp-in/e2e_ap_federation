@@ -227,7 +227,7 @@ declara() {
 PASSOS_PASSAM=0
 PASSOS_FALHAM=0
 PASSOS_NS=0
-BLOQUEIO=""   # "", "falha" ou "suporte"
+BLOQUEIO="" # "", "falha" ou "suporte"
 BLOQUEIO_CAUSA=""
 
 veredito() {
