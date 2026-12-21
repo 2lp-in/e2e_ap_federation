@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Agente validador do estágio P (#3): ator ActivityPub mínimo e
+  estrito em Rust (`agente/`, alice@probe.local) — WebFinger e
+  documento de ator com par RSA fixo versionado, inbox que grava
+  cru antes de responder com verificação de HTTP Signatures e
+  erro nomeado por causa, outbox sob comando (Accept/Follow,
+  Like, postar, Announce, Block) e superfície de observação pro
+  wait trigger. Corpus P1–P4 versionado em `corpus/`. Suíte
+  offline de 68 testes na CI (job Rust na imagem gost-ci-rust);
+  o perfil do repo ganha `rust` ao lado de `shell`. Desenho em
+  `docs/agente-validador.md`. A sanidade ao vivo contra o
+  conhecido-bom é do #5/#6 (desvio nomeado no ticket).
 - Adoção da norma GOST v3 (perfil Lilya) (#13): anatomia `.gost/`
   (`profile.toml` como SSOT), `VERSION`, este `CHANGELOG.md`,
   `LICENSE` GPL-3.0, `.editorconfig`, `.cccprc` e a vitrine `site/`.
