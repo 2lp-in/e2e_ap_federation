@@ -22,6 +22,13 @@ test server e o Trama como primeiro tested server.
 - `docs/sessions/` — sessões de setembro/2026 (stack integrada
   e harnesses isolados): arquivo de referência, incluindo o
   caderno de defeitos que a SPEC incorpora.
+- `lib/` — peças compartilhadas do instrumento (o wait
+  trigger, `esperar.sh`).
+- `drivers/` — a interface única de driver da SPEC-001: a
+  suíte de contrato (`contrato/`) e o driver falso
+  (`falso/`), implementação de referência do contrato.
+- `corpus/` — corpus versionado P1–P4 das rodadas.
+- `tests/` — testes do próprio instrumento.
 - `harnesses/` — material herdado do `indieinabox`
   (`tests/federation/`): referência de topologia e receitas de
   provisionamento, não o desenho vigente. Higiene feita no
