@@ -4,3 +4,6 @@ harnesses/data/
 harnesses/*/data/
 *.sqlite
 *.log
+/target/
+estado-agente/
+mutants.out/

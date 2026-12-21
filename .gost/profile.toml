@@ -1,4 +1,4 @@
 url = "https://lilya.2lp.in"
 version = "2.4.0"
-languages = ["shell"]
+languages = ["shell", "rust"]
 locales = ["pt-br"]
