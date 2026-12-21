@@ -1,0 +1,637 @@
+#!/usr/bin/env bash
+# gotosocial-curl.sh — stub do curl que simula a API do
+# GoToSocial pros testes offline do driver (drivers/gotosocial)
+# e do provisionamento (servidores/gotosocial). NÃO é o
+# GoToSocial: é um duplo da superfície da API, no mesmo
+# padrão de prova do driver falso (ticket #4) — a federação
+# de verdade só a prova viva mede (docs/gotosocial.md).
+#
+# O stub fala a forma de chamada que o driver e o
+# provisionamento usam:
+#
+#   curl -sS -X <METODO> <URL> [-H 'Authorization: Bearer T']
+#        [-H 'Content-Type: application/json' --data <json>]
+#        [-F campo=valor | -F file=@<arq>] [-o <arq>]
+#        [-w '<formato com %{http_code}>'] [-b/-c <jar>]
+#
+# e responde como o curl: corpo no stdout (ou no -o) e o
+# formato do -w expandido no stdout, depois do corpo.
+#
+# Mundo do stub: o diretório E2E_GTS_STUB_REDE, com EXATAMENTE
+# o formato da rede do driver falso (posts/<id>.meta|.txt|.alt,
+# seguidos/, curtidas/, reposts/, bloqueios/, contador) — é
+# isso que deixa a suíte de contrato rodar pares mistos
+# (falso × gotosocial): os dois lados enxergam a mesma rede.
+# Por cima dela, o stub guarda o que é só da API: contas/
+# (handle → registro), senhas/ (pro login web do
+# provisionamento), apps/, codigos/ e tokens/ (do fluxo
+# OAuth), midias/.
+#
+# Convenções do mundo simulado:
+# - A referência canônica de um post é a da rede falsa
+#   (https://falso.local/posts/<id>): é a forma que o driver
+#   falso, do outro lado da suíte, resolve — a suíte repassa
+#   referências entre os lados sem traduzir.
+# - O conteúdo sai renderizado como a API real devolve:
+#   HTML em <p>, menção remota como link com o domínio FORA
+#   do texto visível (@bia, não @bia@tested.local), hashtag
+#   como link. É contra esta renderização que a normalização
+#   do driver é testada.
+# - Token vale pelo arquivo tokens/<token> com o handle
+#   dentro; os testes semeiam os arquivos, o fluxo OAuth do
+#   provisionamento os cria.
+# - Conta nasce no primeiro uso autenticado do handle (e
+#   pelo admin account create do stub do docker).
+
+set -u
+
+REDE=${E2E_GTS_STUB_REDE:?E2E_GTS_STUB_REDE é obrigatório}
+mkdir -p "$REDE/posts" "$REDE/seguidos" "$REDE/curtidas" \
+  "$REDE/reposts" "$REDE/bloqueios" "$REDE/contas" \
+  "$REDE/senhas" "$REDE/apps" "$REDE/codigos" "$REDE/tokens" \
+  "$REDE/midias"
+
+# ----------------------------------------------------------------
+# Argumentos (a forma de chamada documentada acima)
+# ----------------------------------------------------------------
+
+METODO=GET
+URL=""
+TOKEN=""
+DADOS=""
+SAIDA=""
+FORMATO=""
+JAR_B=""
+JAR_C=""
+FORM_FILE=""
+FORM_DESC=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    -X)
+      METODO=$2
+      shift 2
+      ;;
+    -H)
+      case $2 in
+        "Authorization: Bearer "*) TOKEN=${2#Authorization: Bearer } ;;
+      esac
+      shift 2
+      ;;
+    --data | --data-urlencode | -d)
+      # chamadas repetidas acumulam como campos de formulário
+      DADOS=${DADOS:+$DADOS&}$2
+      shift 2
+      ;;
+    -F)
+      case $2 in
+        file=@*) FORM_FILE=${2#file=@} ;;
+        description=*) FORM_DESC=${2#description=} ;;
+      esac
+      shift 2
+      ;;
+    -o)
+      SAIDA=$2
+      shift 2
+      ;;
+    -w)
+      FORMATO=$2
+      shift 2
+      ;;
+    -b)
+      JAR_B=$2
+      shift 2
+      ;;
+    -c)
+      JAR_C=$2
+      shift 2
+      ;;
+    --max-time | --connect-timeout)
+      shift 2
+      ;;
+    http://* | https://*)
+      URL=$1
+      shift
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+
+HOST=${URL#*://}
+HOST=${HOST%%/*}
+CAMINHO=/${URL#*://*/}
+CAMINHO=${CAMINHO%%\?*}
+QUERY=""
+case $URL in
+  *\?*) QUERY=${URL#*\?} ;;
+esac
+
+responde() {
+  # responde <codigo> <corpo>
+  if [ -n "$SAIDA" ]; then
+    printf '%s' "$2" >"$SAIDA"
+  else
+    printf '%s' "$2"
+  fi
+  if [ -n "$FORMATO" ]; then
+    printf '%s' "${FORMATO//'%{http_code}'/$1}"
+  fi
+}
+
+erro_json() {
+  # erro_json <codigo> <mensagem>
+  responde "$1" "$(jq -n --arg e "$2" '{error: $e}')"
+  exit 0
+}
+
+# ----------------------------------------------------------------
+# Contas e autenticação
+# ----------------------------------------------------------------
+
+registra_conta() {
+  # registra_conta <handle>: cria o registro se não existe.
+  local handle=$1
+  if [ ! -f "$REDE/contas/$handle" ]; then
+    printf 'username=%s\ndomain=%s\n' "${handle%@*}" "${handle#*@}" \
+      >"$REDE/contas/$handle"
+  fi
+}
+
+handle_do_token() {
+  if [ -n "$TOKEN" ] && [ -f "$REDE/tokens/$TOKEN" ]; then
+    cat "$REDE/tokens/$TOKEN"
+    return 0
+  fi
+  return 1
+}
+
+# Autentica a chamada de API: sai com o handle em QUEM.
+QUEM=""
+autentica() {
+  QUEM=$(handle_do_token) \
+    || erro_json 401 "The access token is invalid."
+  registra_conta "$QUEM"
+}
+
+conta_json() {
+  # conta_json <handle> <host-de-quem-ve>: o acct sai sem
+  # domínio pra conta local de quem vê, completo pra remota.
+  local handle=$1 host=$2 user=${1%@*} dom=${1#*@} acct
+  if [ "$host" = "$dom" ]; then acct=$user; else acct=$handle; fi
+  jq -n \
+    --arg id "acct-$handle" \
+    --arg username "$user" \
+    --arg acct "$acct" \
+    --arg uri "https://$dom/users/$user" \
+    --arg url "https://$dom/@$user" \
+    '{id: $id, username: $username, acct: $acct, uri: $uri,
+      url: $url, display_name: $username, note: "",
+      followers_count: 0, following_count: 0, statuses_count: 0}'
+}
+
+# ----------------------------------------------------------------
+# Posts (a rede compartilhada com o driver falso)
+# ----------------------------------------------------------------
+
+meta() {
+  sed -n "s/^$2=//p" "$REDE/posts/$1.meta" | head -n 1
+}
+
+renderiza() {
+  # renderiza <texto>: o HTML que a API devolveria — escapa,
+  # linka menção (domínio fora do texto) e hashtag, paragrupa.
+  local texto=$1
+  texto=$(printf '%s' "$texto" \
+    | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
+  texto=$(printf '%s' "$texto" | sed -E \
+    's|@([A-Za-z0-9_]+)@([A-Za-z0-9.-]+)|<a href="https://\2/@\1" class="u-url mention">@<span>\1</span></a>|g')
+  texto=$(printf '%s' "$texto" | sed -E \
+    's|#([A-Za-z0-9_]+)|<a href="https://tags.local/tags/\1" class="mention hashtag">#<span>\1</span></a>|g')
+  texto=$(printf '%s' "$texto" | sed ':a;N;$!ba;s/\n/<br \/>/g')
+  printf '<p>%s</p>' "$texto"
+}
+
+status_json() {
+  # status_json <id> <host>: objeto de status da API, ou
+  # nada (sai 1) se o post não existe ou está apagado.
+  local id=$1 host=$2
+  [ -f "$REDE/posts/$id.meta" ] || return 1
+  [ "$(meta "$id" apagado)" = "1" ] && return 1
+  local autor corpus resp cw midia texto conta ncur nrep resp_id
+  autor=$(meta "$id" autor)
+  corpus=$(meta "$id" corpus)
+  resp=$(meta "$id" resposta_a)
+  cw=$(meta "$id" cw)
+  midia=$(meta "$id" midia)
+  texto=$(cat "$REDE/posts/$id.txt")
+  conta=$(conta_json "$autor" "$host")
+  ncur=0
+  nrep=0
+  local f
+  for f in "$REDE/curtidas/$id"/*; do
+    [ -e "$f" ] && ncur=$((ncur + 1))
+  done
+  for f in "$REDE/reposts/$id"/*; do
+    [ -e "$f" ] && nrep=$((nrep + 1))
+  done
+  resp_id=null
+  case $resp in
+    https://falso.local/posts/*) resp_id="\"${resp##*/}\"" ;;
+  esac
+  local midias='[]'
+  if [ -n "$midia" ]; then
+    local alt=""
+    [ -f "$REDE/posts/$id.alt" ] && alt=$(cat "$REDE/posts/$id.alt")
+    midias=$(jq -n --arg id "midia-$id" --arg alt "$alt" \
+      --arg url "https://$host/files/$midia" \
+      '[{id: $id, type: "image", url: $url, description: $alt}]')
+  fi
+  jq -n \
+    --arg id "$id" \
+    --arg uri "https://falso.local/posts/$id" \
+    --arg url "https://falso.local/posts/$id" \
+    --arg content "$(renderiza "$texto")" \
+    --arg spoiler "$cw" \
+    --argjson conta "$conta" \
+    --argjson midias "$midias" \
+    --argjson ncur "$ncur" \
+    --argjson nrep "$nrep" \
+    --argjson resp_id "$resp_id" \
+    '{id: $id, uri: $uri, url: $url, content: $content,
+      spoiler_text: $spoiler, visibility: "public",
+      favourites_count: $ncur, reblogs_count: $nrep,
+      replies_count: 0, in_reply_to_id: $resp_id,
+      account: $conta, media_attachments: $midias,
+      mentions: [], tags: [], emojis: []}'
+}
+
+observavel_por() {
+  # observavel_por <id> <handle>: o corte de bloqueio dos
+  # dois sentidos, como na rede falsa.
+  local id=$1 quem=$2 autor
+  autor=$(meta "$id" autor)
+  [ "$autor" = "$quem" ] && return 0
+  [ -f "$REDE/bloqueios/$quem/$autor" ] && return 1
+  [ -f "$REDE/bloqueios/$autor/$quem" ] && return 1
+  return 0
+}
+
+proximo_id() {
+  local n=0
+  [ -f "$REDE/contador" ] && n=$(cat "$REDE/contador")
+  n=$((n + 1))
+  printf '%s\n' "$n" >"$REDE/contador"
+  printf 'p%s' "$n"
+}
+
+inferir_corpus() {
+  # inferir_corpus <texto> <spoiler>: casa o texto publicado
+  # com o corpus da rodada (marcador já substituído) e
+  # devolve o corpus_id — é o que a rede falsa grava na
+  # meta, pra os dois lados resolverem pelo mesmo nome.
+  local texto=$1 spoiler=$2 dir=${E2E_CORPUS_DIR:-} run=${E2E_RUN_ID:-}
+  [ -n "$dir" ] || return 1
+  local arq id primeira corpo esperado
+  for arq in "$dir"/P*.txt; do
+    [ -f "$arq" ] || continue
+    id=$(basename "$arq" .txt)
+    primeira=$(head -n 1 "$arq")
+    case $primeira in
+      "CW: "*)
+        [ "$spoiler" = "${primeira#CW: }" ] || continue
+        if [ -z "$(sed -n '2p' "$arq")" ]; then
+          corpo=$(tail -n +3 "$arq")
+        else
+          corpo=$(tail -n +2 "$arq")
+        fi
+        ;;
+      *)
+        [ -z "$spoiler" ] || continue
+        corpo=$(cat "$arq")
+        ;;
+    esac
+    esperado=$(printf '%s' "$corpo" | sed "s/{{run_id}}/$run/g")
+    if [ "$esperado" = "$texto" ]; then
+      printf '%s\n' "$id"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# ----------------------------------------------------------------
+# Superfície pública (sem token)
+# ----------------------------------------------------------------
+
+case $CAMINHO in
+  /api/v1/instance)
+    responde 200 '{}'
+    exit 0
+    ;;
+  /.well-known/webfinger)
+    handle=${QUERY#*resource=acct:}
+    handle=${handle%%&*}
+    # decodifica o %40 do acct, se veio codificado
+    handle=${handle//\%40/@}
+    if [ -f "$REDE/contas/$handle" ]; then
+      responde 200 "$(jq -n --arg s "acct:$handle" \
+        '{subject: $s, links: []}')"
+    else
+      erro_json 404 "Record not found"
+    fi
+    exit 0
+    ;;
+  /users/*)
+    user=${CAMINHO#/users/}
+    # acha a conta pelo username em qualquer domínio do mundo
+    achou=""
+    for c in "$REDE/contas"/*; do
+      [ -f "$c" ] || continue
+      h=$(basename "$c")
+      if [ "${h%@*}" = "$user" ]; then
+        achou=$h
+        break
+      fi
+    done
+    if [ -n "$achou" ]; then
+      dom=${achou#*@}
+      responde 200 "$(jq -n \
+        --arg id "https://$dom/users/$user" \
+        --arg user "$user" \
+        --arg pk "https://$dom/users/$user#main-key" \
+        '{id: $id, type: "Person", preferredUsername: $user,
+          publicKey: {id: $pk, type: "Key",
+            publicKeyPem: "-----BEGIN PUBLIC KEY-----\nSTUB\n-----END PUBLIC KEY-----"}}')"
+    else
+      erro_json 404 "Record not found"
+    fi
+    exit 0
+    ;;
+  /api/v1/apps)
+    if [ "$METODO" = "POST" ]; then
+      n=$(proximo_id)
+      cid="app-$n"
+      printf 'segredo\n' >"$REDE/apps/$cid"
+      responde 200 "$(jq -n --arg id "$n" --arg cid "$cid" \
+        '{id: $id, name: "bancada-e2e", client_id: $cid,
+          client_secret: "segredo", redirect_uri: "urn:ietf:wg:oauth:2.0:oob",
+          vapid_key: ""}')"
+      exit 0
+    fi
+    ;;
+  /auth/sign_in)
+    if [ "$METODO" = "GET" ]; then
+      responde 200 '<html><body><form method="post" action="/auth/sign_in"><input name="username"><input name="password" type="password"></form></body></html>'
+      exit 0
+    fi
+    # POST: username é o email, que nesta bancada é o handle
+    email=$(printf '%s' "$DADOS" | tr '&' '\n' | sed -n 's/^username=//p')
+    senha=$(printf '%s' "$DADOS" | tr '&' '\n' | sed -n 's/^password=//p')
+    if [ -f "$REDE/senhas/$email" ] \
+      && [ "$(cat "$REDE/senhas/$email")" = "$senha" ]; then
+      if [ -n "$JAR_C" ]; then
+        printf '# stub\n\tsessao\tgts_session=sess-%s\n' "$email" >"$JAR_C"
+      fi
+      responde 200 '<html><body>login ok</body></html>'
+    else
+      responde 401 '<html><body>credencial recusada</body></html>'
+    fi
+    exit 0
+    ;;
+  /oauth/authorize)
+    sessao=""
+    if [ -n "$JAR_B" ] && [ -f "$JAR_B" ]; then
+      sessao=$(sed -n 's/.*gts_session=sess-//p' "$JAR_B" | head -n 1)
+    fi
+    if [ -z "$sessao" ]; then
+      responde 401 '<html><body>sem sessão</body></html>'
+      exit 0
+    fi
+    if [ "$METODO" = "GET" ]; then
+      cid=$(printf '%s' "$QUERY" | tr '&' '\n' | sed -n 's/^client_id=//p')
+      responde 200 "$(printf '<html><body><form method="post" action="/oauth/authorize"><input type="hidden" name="client_id" value="%s"><input type="hidden" name="redirect_uri" value="urn:ietf:wg:oauth:2.0:oob"><input type="hidden" name="scope" value="read write"><input type="hidden" name="response_type" value="code"><input type="submit" name="decision" value="Allow"></form></body></html>' "$cid")"
+      exit 0
+    fi
+    # POST do consentimento: emite o código out-of-band
+    codigo="codigo-$(proximo_id)"
+    printf '%s\n' "$sessao" >"$REDE/codigos/$codigo"
+    responde 200 "$(printf '<html><body><p>Here is your out-of-band token</p><code>%s</code></body></html>' "$codigo")"
+    exit 0
+    ;;
+  /oauth/token)
+    codigo=$(printf '%s' "$DADOS" | tr '&' '\n' | sed -n 's/^code=//p')
+    if [ -n "$codigo" ] && [ -f "$REDE/codigos/$codigo" ]; then
+      dono=$(cat "$REDE/codigos/$codigo")
+      token="token-$(proximo_id)"
+      printf '%s\n' "$dono" >"$REDE/tokens/$token"
+      responde 200 "$(jq -n --arg t "$token" \
+        '{access_token: $t, token_type: "Bearer",
+          scope: "read write", created_at: 0}')"
+    else
+      erro_json 400 "invalid_grant"
+    fi
+    exit 0
+    ;;
+esac
+
+# ----------------------------------------------------------------
+# API autenticada
+# ----------------------------------------------------------------
+
+autentica
+
+case $CAMINHO in
+  /api/v1/accounts/verify_credentials)
+    responde 200 "$(conta_json "$QUEM" "$HOST")"
+    ;;
+  /api/v1/accounts/lookup)
+    handle=${QUERY#*acct=}
+    handle=${handle%%&*}
+    handle=${handle//\%40/@}
+    if [ -f "$REDE/contas/$handle" ]; then
+      responde 200 "$(conta_json "$handle" "$HOST")"
+    else
+      erro_json 404 "Record not found"
+    fi
+    ;;
+  /api/v1/accounts/update_credentials)
+    responde 200 "$(conta_json "$QUEM" "$HOST")"
+    ;;
+  /api/v1/accounts/*/follow | /api/v1/accounts/*/block)
+    alvo_id=${CAMINHO#/api/v1/accounts/}
+    alvo_id=${alvo_id%/*}
+    alvo=${alvo_id#acct-}
+    [ -f "$REDE/contas/$alvo" ] || erro_json 404 "Record not found"
+    if [ "${CAMINHO%/follow}" != "$CAMINHO" ]; then
+      mkdir -p "$REDE/seguidos/$QUEM"
+      : >"$REDE/seguidos/$QUEM/$alvo"
+      responde 200 "$(jq -n --arg id "$alvo_id" \
+        '{id: $id, following: true, requested: false,
+          followed_by: false, blocking: false}')"
+    else
+      mkdir -p "$REDE/bloqueios/$QUEM"
+      : >"$REDE/bloqueios/$QUEM/$alvo"
+      responde 200 "$(jq -n --arg id "$alvo_id" \
+        '{id: $id, following: false, requested: false,
+          followed_by: false, blocking: true}')"
+    fi
+    ;;
+  /api/v1/accounts/*/followers | /api/v1/accounts/*/following)
+    alvo_id=${CAMINHO#/api/v1/accounts/}
+    alvo_id=${alvo_id%/*}
+    alvo=${alvo_id#acct-}
+    [ -f "$REDE/contas/$alvo" ] || erro_json 404 "Record not found"
+    lista='[]'
+    if [ "${CAMINHO%/followers}" != "$CAMINHO" ]; then
+      for d in "$REDE"/seguidos/*/; do
+        [ -d "$d" ] || continue
+        if [ -f "$d$alvo" ]; then
+          h=$(basename "${d%/}")
+          lista=$(printf '%s' "$lista" | jq \
+            --argjson c "$(conta_json "$h" "$HOST")" '. + [$c]')
+        fi
+      done
+    else
+      for f in "$REDE/seguidos/$alvo"/*; do
+        [ -e "$f" ] || continue
+        h=$(basename "$f")
+        lista=$(printf '%s' "$lista" | jq \
+          --argjson c "$(conta_json "$h" "$HOST")" '. + [$c]')
+      done
+    fi
+    responde 200 "$lista"
+    ;;
+  /api/v1/accounts/*/statuses)
+    alvo_id=${CAMINHO#/api/v1/accounts/}
+    alvo_id=${alvo_id%/*}
+    alvo=${alvo_id#acct-}
+    [ -f "$REDE/contas/$alvo" ] || erro_json 404 "Record not found"
+    lista='[]'
+    for m in "$REDE/posts"/*.meta; do
+      [ -e "$m" ] || continue
+      id=${m##*/}
+      id=${id%.meta}
+      [ "$(meta "$id" autor)" = "$alvo" ] || continue
+      [ "$(meta "$id" apagado)" = "1" ] && continue
+      observavel_por "$id" "$QUEM" || continue
+      sj=$(status_json "$id" "$HOST") || continue
+      lista=$(printf '%s' "$lista" | jq --argjson s "$sj" '. + [$s]')
+    done
+    responde 200 "$lista"
+    ;;
+  /api/v1/statuses)
+    # POST: publica como a usuária do token
+    texto=$(printf '%s' "$DADOS" | jq -r '.status // ""')
+    spoiler=$(printf '%s' "$DADOS" | jq -r '.spoiler_text // ""')
+    resp_api=$(printf '%s' "$DADOS" | jq -r '.in_reply_to_id // ""')
+    resp_ref=""
+    if [ -n "$resp_api" ]; then
+      resp_ref="https://falso.local/posts/$resp_api"
+    fi
+    corpus=$(inferir_corpus "$texto" "$spoiler" || true)
+    id=$(proximo_id)
+    midia=""
+    alt=""
+    tem_midia=$(printf '%s' "$DADOS" | jq -r \
+      'if (.media_ids // []) | length > 0 then .media_ids[0] else "" end')
+    if [ -n "$tem_midia" ]; then
+      midia=${corpus:-post}.png
+      [ -f "$REDE/midias/$tem_midia" ] && alt=$(cat "$REDE/midias/$tem_midia")
+    fi
+    {
+      printf 'autor=%s\n' "$QUEM"
+      printf 'corpus=%s\n' "$corpus"
+      printf 'resposta_a=%s\n' "$resp_ref"
+      printf 'apagado=0\n'
+      printf 'cw=%s\n' "$spoiler"
+      printf 'midia=%s\n' "$midia"
+    } >"$REDE/posts/$id.meta"
+    printf '%s\n' "$texto" >"$REDE/posts/$id.txt"
+    [ -n "$alt" ] && printf '%s\n' "$alt" >"$REDE/posts/$id.alt"
+    responde 200 "$(status_json "$id" "$HOST")"
+    ;;
+  /api/v1/statuses/*)
+    resto=${CAMINHO#/api/v1/statuses/}
+    id=${resto%%/*}
+    acao=${resto#"$id"}
+    case $acao in
+      "")
+        if [ "$METODO" = "DELETE" ]; then
+          if [ -f "$REDE/posts/$id.meta" ] \
+            && [ "$(meta "$id" apagado)" != "1" ]; then
+            sj=$(status_json "$id" "$HOST")
+            sed -i 's/^apagado=.*/apagado=1/' "$REDE/posts/$id.meta"
+            responde 200 "$sj"
+          else
+            erro_json 404 "Record not found"
+          fi
+        else
+          if sj=$(status_json "$id" "$HOST"); then
+            responde 200 "$sj"
+          else
+            erro_json 404 "Record not found"
+          fi
+        fi
+        ;;
+      /favourite | /reblog)
+        [ -f "$REDE/posts/$id.meta" ] \
+          || erro_json 404 "Record not found"
+        [ "$(meta "$id" apagado)" = "1" ] \
+          && erro_json 404 "Record not found"
+        if [ "$acao" = "/favourite" ]; then
+          mkdir -p "$REDE/curtidas/$id"
+          : >"$REDE/curtidas/$id/$QUEM"
+        else
+          mkdir -p "$REDE/reposts/$id"
+          : >"$REDE/reposts/$id/$QUEM"
+        fi
+        responde 200 "$(status_json "$id" "$HOST")"
+        ;;
+      *)
+        erro_json 404 "Record not found"
+        ;;
+    esac
+    ;;
+  /api/v2/media)
+    id="midia-$(proximo_id)"
+    printf '%s\n' "$FORM_DESC" >"$REDE/midias/$id"
+    responde 200 "$(jq -n --arg id "$id" \
+      --arg url "https://$HOST/files/$id.png" \
+      --arg desc "$FORM_DESC" \
+      '{id: $id, type: "image", url: $url, description: $desc}')"
+    ;;
+  /api/v1/media/*)
+    id=${CAMINHO#/api/v1/media/}
+    if [ -f "$REDE/midias/$id" ]; then
+      responde 200 "$(jq -n --arg id "$id" \
+        --arg url "https://$HOST/files/$id.png" \
+        --arg desc "$(cat "$REDE/midias/$id")" \
+        '{id: $id, type: "image", url: $url, description: $desc}')"
+    else
+      erro_json 404 "Record not found"
+    fi
+    ;;
+  /api/v2/search)
+    q=$(printf '%s' "$QUERY" | tr '&' '\n' | sed -n 's/^q=//p')
+    q=${q//\%3A/:}
+    q=${q//\%2F//}
+    achou='[]'
+    case $q in
+      https://falso.local/posts/*)
+        id=${q##*/}
+        if [ -f "$REDE/posts/$id.meta" ] \
+          && observavel_por "$id" "$QUEM" \
+          && sj=$(status_json "$id" "$HOST"); then
+          achou=$(jq -n --argjson s "$sj" '[$s]')
+        fi
+        ;;
+    esac
+    responde 200 "$(jq -n --argjson st "$achou" \
+      '{accounts: [], statuses: $st, hashtags: []}')"
+    ;;
+  *)
+    erro_json 404 "Record not found"
+    ;;
+esac
+exit 0

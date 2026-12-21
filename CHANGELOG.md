@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Test server GoToSocial da v1 (#5): `servidores/gotosocial/`
+  com a imagem pinada por versão e digest (0.22.6) atrás do
+  Caddy da bancada na rede selada, tetos de 512 MiB/1 CPU, e
+  `provisionar.sh` determinístico e idempotente — a usuária
+  padrão alice nasce pela CLI do próprio GoToSocial, o token
+  vem do fluxo OAuth scriptado e o post P1 do corpus sai
+  publicado, com o passo 1 verificado na subida. Driver
+  `gotosocial` (`drivers/gotosocial/driver.sh`) implementando
+  o contrato do #4 sobre a API do GoToSocial: suíte de
+  contrato verde nas três combinações (falso × gotosocial,
+  gotosocial × falso, gotosocial × gotosocial) contra o stub
+  da API, testes diretos do vocabulário de erros, mutação
+  manual do diff sem escapados e a régua de conteúdo
+  compartilhada em `lib/texto.sh`. Desenho em
+  `docs/gotosocial.md`; a prova viva no obizero é pendência
+  nomeada pós-merge, com roteiro na mesma doc.
 - Agente validador do estágio P (#3): ator ActivityPub mínimo e
   estrito em Rust (`agente/`, alice@probe.local) — WebFinger e
   documento de ator com par RSA fixo versionado, inbox que grava

@@ -1,0 +1,12 @@
+# Borda TLS do test server da bancada (ticket #5).
+# Certificado da CA interna do Caddy (tls internal): a CA
+# (volume caddy_data) é injetada na loja de confiança dos
+# contêineres que federam com este lado — o consumo é do
+# harness de cada SUT e do runner, na rodada (ticket #6).
+# O GtS fala HTTP puro na rede interna; o HTTPS existe só
+# aqui, como no fediverso real (SPEC-001: sem atalho HTTP).
+
+probe.local {
+	tls internal
+	reverse_proxy gotosocial:8080
+}

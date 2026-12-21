@@ -1,0 +1,83 @@
+# Harness do test server GoToSocial (ticket #5) — desenho
+# em docs/gotosocial.md. Sobe na área da bancada do obizero
+# (tulipa-infra#188): um alvo por vez, rede selada, tetos
+# explícitos, `down -v` no fim da rodada.
+#
+# Pinos (versão + digest, obtidos da API do registro do
+# Docker Hub em 2026-12-21 — trocar pino é emendar este
+# arquivo e docs/gotosocial.md no mesmo commit):
+#   gotosocial 0.22.6  (estável; `latest` aponta pro mesmo
+#                       digest; 0.23.0 é release candidate)
+#   caddy 2.11.9-alpine
+#
+# Segredos: só do .env não versionado ao lado deste arquivo
+# (as chaves estão no env.example). Nada de valor aqui.
+
+name: bancada-gotosocial
+
+services:
+  gotosocial:
+    image: superseriousbusiness/gotosocial:0.22.6@sha256:6bf55df3624400b791f33a18eceb4aa6405cefc1f2fdadd1b0092653fdc55aea
+    environment:
+      GTS_HOST: probe.local
+      GTS_ACCOUNT_DOMAIN: probe.local
+      GTS_BIND_ADDRESS: 0.0.0.0
+      GTS_PORT: "8080"
+      # quem fala com o GtS é o Caddy da bancada, da
+      # sub-rede própria abaixo
+      GTS_TRUSTED_PROXIES: 172.30.10.0/24
+      GTS_DB_TYPE: sqlite
+      GTS_DB_ADDRESS: /gotosocial/storage/gotosocial.db
+      GTS_STORAGE_LOCAL_BASE_PATH: /gotosocial/storage
+      # o TLS termina no Caddy (tls internal); o GtS não
+      # pede certificado público nenhum
+      GTS_LETSENCRYPT_ENABLED: "false"
+      # a usuária nasce pelo provisionamento, nunca por
+      # cadastro aberto
+      GTS_ACCOUNTS_REGISTRATION_OPEN: "false"
+    volumes:
+      - gts_data:/gotosocial/storage
+    networks:
+      - bancada
+    # teto do alvo (SPEC-001): 512 MiB / 1 CPU
+    mem_limit: 512m
+    cpus: 1.0
+    restart: "no"
+
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      # a borda da bancada só existe no loopback do host
+      # (padrão do tulipa-infra#188); o runner e o driver
+      # resolvem probe.local pro loopback na configuração
+      # do host da área
+      - "127.0.0.1:443:443"
+    networks:
+      bancada:
+        aliases:
+          # é por este nome que a rede inteira resolve o
+          # domínio do test server
+          - probe.local
+    mem_limit: 128m
+    cpus: 0.25
+    restart: "no"
+    depends_on:
+      - gotosocial
+
+networks:
+  bancada:
+    # rede selada da bancada: sem saída, DNS só dos nomes
+    # da própria rede (SPEC-001, passo 0 da coreografia)
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+volumes:
+  gts_data:
+  caddy_data:
+  caddy_config:
