@@ -32,7 +32,7 @@ Toda rodada tem os mesmos papéis, com os mesmos nomes:
   pacote de auditoria e derrubada. É o único que conhece a
   coreografia.
 - **Driver** — adaptador de um software concreto à interface
-  única do instrumento (contrato no ticket #4). Cada software
+  única do instrumento (contrato nesta SPEC, ticket #4). Cada software
   que entra numa rodada, como test server ou como SUT, ganha
   um driver implementado uma vez, sempre pela CLI/API do
   próprio software, nunca por clique em UI. Trocar o software
@@ -146,21 +146,197 @@ Regras da coreografia:
   omite os seguintes do pacote: dependente de passo falho
   recebe `falha` com a dependência nomeada.
 
-## Contrato de driver (resumo; detalhe no #4)
+## Contrato de driver (ticket #4)
 
 Interface única que todo driver implementa, via CLI/API do
-software:
-
-- Ações: `seguir`, `postar(corpus_id)`, `responder`, `curtir`,
-  `repostar`, `bloquear`, `deletar`.
-- Observações: `recebeu?(corpus_id)`, `seguidoras`, `seguindo`,
-  `curtidas(post)`, `reposts(post)`, `sumiu?(corpus_id)`.
-
-O runner fala só com essa interface e com a coreografia. No
+próprio software, nunca por clique em UI. O runner fala só
+com esta interface e com a coreografia; trocar o software
+sob teste é trocar o driver, sem tocar na coreografia. No
 estágio P, as confirmações do lado do test server vêm do
 inbox cru do agente; no estágio R, das observações do driver
 do software real. Driver novo só entra em rodada depois de
-passar na suíte de contrato do #4.
+passar na suíte de contrato deste ticket.
+
+### Forma e invocação
+
+Um driver é um **executável** — nos drivers deste repo, um
+script em `drivers/<nome>/driver.sh`. O runner invoca uma
+operação por vez, sem guardar estado entre chamadas:
+
+```text
+driver <operação> [argumentos]
+```
+
+Antes de invocar, o runner garante no ambiente:
+
+- `E2E_RUN_ID` — id da rodada (é o valor que substitui o
+  marcador `{{run_id}}` do corpus);
+- `E2E_USUARIA` — handle da usuária padrão do lado deste
+  driver (`alice@probe.local` ou `bia@tested.local`);
+- `E2E_PAR` — handle da usuária padrão do outro lado;
+- `E2E_CORPUS_DIR` — caminho do corpus versionado do repo.
+
+O que mais um driver precisar (URL do software, credencial
+da usuária padrão, caminho do CLI dele) é configuração
+**dele**: documentada no cabeçalho do próprio script e no
+`env.example` ao lado dele, sempre vinda do `.env` não
+versionado da rodada — nunca valor em arquivo versionado.
+O driver não depende do diretório corrente: resolve os
+próprios caminhos a partir do ambiente e da própria
+localização. As usuárias padrão são provisionadas com
+aceite automático de seguidores; o `Accept` de um `Follow`
+entre as duas é fluxo interno do software, não operação do
+contrato.
+
+### Operações
+
+Ações mudam estado; observações nunca mudam estado e são
+as sondas do wait trigger (seção própria): baratas,
+repetíveis em polling, sem cache além do que o próprio
+software já tem.
+
+| Operação | Argumentos | stdout | Saída |
+| --- | --- | --- | --- |
+| `seguir` | `<handle>` | — | 0 |
+| `postar` | `<corpus_id>` | referência do post | 0 |
+| `responder` | `<post> <corpus_id>` | referência da reply | 0 |
+| `curtir` | `<post>` | — | 0 |
+| `repostar` | `<post>` | — | 0 |
+| `bloquear` | `<handle>` | — | 0 |
+| `deletar` | `<post>` | — | 0 |
+| `recebeu?` | `<post>` | referência, se achado | 0 achou; 1 não achou |
+| `seguidoras` | — | um handle por linha | 0 |
+| `seguindo` | — | um handle por linha | 0 |
+| `curtidas` | `<post>` | um inteiro ≥ 0 | 0 |
+| `reposts` | `<post>` | um inteiro ≥ 0 | 0 |
+| `sumiu?` | `<post>` | — | 0 sumiu; 1 ainda presente |
+| `capacidades` | — | uma operação por linha | 0 |
+
+Semântica das operações:
+
+- `seguir <handle>` — a usuária padrão passa a seguir o
+  handle. Ação de driver expressa **estado final desejado**:
+  seguir quem já segue é sucesso, e o mesmo vale pra
+  `curtir` o já curtido, `repostar` o já repostado,
+  `bloquear` o já bloqueado e `deletar` o já deletado.
+  `postar` e `responder` criam um fato novo a cada chamada.
+- `postar <corpus_id>` — publica o item do corpus como a
+  usuária padrão e imprime a **referência** do post criado.
+- `responder <post> <corpus_id>` — publica o item do corpus
+  como reply ao post alvo (`inReplyTo`) e imprime a
+  referência da reply.
+- `curtir` / `repostar <post>` — reage ao post alvo.
+- `bloquear <handle>` — a usuária padrão bloqueia o handle.
+- `deletar <post>` — deleta post **próprio**.
+- `recebeu? <post>` — o post é observável por este lado:
+  consta na visão que o software dá à usuária padrão
+  (timeline, busca ou objeto resolvido pela API). Na forma
+  corpus_id, com o conteúdo normalizado igual ao do corpus.
+- `seguidoras` / `seguindo` — os handles que seguem a
+  usuária padrão / que ela segue, um por linha, sem ordem
+  garantida (a comparação é de conjunto).
+- `curtidas` / `reposts <post>` — a contagem corrente do
+  post, como inteiro.
+- `sumiu? <post>` — o post **não é mais observável**: o
+  objeto some, responde 404 ou vira Tombstone. Ausência em
+  timeline não basta: sumiu é confirmação pela superfície
+  do software, não "não achei".
+- `capacidades` — meta-operação: imprime o subconjunto das
+  13 operações (7 ações + 6 observações) que o driver
+  declara suportar, uma por linha. É contra esta declaração
+  que o runner pode dar o veredito `não suportado` num
+  passo da coreografia — nunca por chute.
+
+### Referências de post
+
+Onde uma operação mira um post (`<post>`), valem duas
+formas, e o driver aceita as duas:
+
+1. **corpus_id** (`P1`–`P4`) — o post único da rodada cujo
+   conteúdo normalizado casa com o item do corpus. A
+   resolução depende da operação: em `deletar`, `curtidas`
+   e `reposts`, é o post **próprio** com aquele corpus; em
+   `curtir`, `repostar` e `responder`, é o post **do par**
+   recebido com aquele corpus; em `recebeu?`, é o post do
+   par; em `sumiu?`, o post do par — ou o próprio, quando
+   quem confirma é quem deletou.
+2. **referência** — a URL/URI canônica do post, devolvida
+   por `postar`, `responder` ou `recebeu?`. É a forma
+   exata: o runner guarda as referências que recebe e as
+   passa às operações seguintes (é assim que o passo 7
+   reposta a reply da bia: pela referência que o
+   `responder` dela devolveu). Um driver resolve as
+   referências do próprio software e, quando o software
+   expõe o objeto remoto pela URL dele, também as do par.
+
+Referência ou corpus sem post correspondente observável é
+erro nomeado (`ERR_DRIVER_ALVO`), nunca "zero" nem "não
+achou": contagem de post inexistente não é 0, é erro.
+
+### Erros nomeados
+
+Sair diferente de 0/1 é sempre erro nomeado: código de
+saída **2** e a primeira linha do stderr no formato
+`ERR_<NOME>: <detalhe>`. O vocabulário é fechado:
+
+| Erro | Quando |
+| --- | --- |
+| `ERR_DRIVER_INTERFACE` | operação desconhecida, argumento faltando ou corpus_id malformado — erro de quem chamou, ou driver malformado |
+| `ERR_DRIVER_CORPUS` | corpus_id bem-formado que não existe no corpus, ou item ilegível |
+| `ERR_DRIVER_NAO_SUPORTADO` | a operação não é modelada pelo software; só é legítimo fora da declaração de `capacidades` |
+| `ERR_DRIVER_ALVO` | referência ou corpus sem post correspondente observável |
+| `ERR_DRIVER_AUTENTICACAO` | a credencial da usuária padrão foi recusada pelo software |
+| `ERR_DRIVER_SEM_RESPOSTA` | o software não respondeu (inacessível ou timeout da chamada) |
+| `ERR_DRIVER_ESTADO` | o software respondeu, mas o estado contradiz a ação (ex.: `postar` sem referência devolvida) |
+
+A ordem de verificação é a da tabela: interface, suporte,
+corpus, alvo, execução. A distinção que sustenta o wait
+trigger: observação booleana que **não sabe** responder sai
+2 com erro nomeado — nunca 1. Sonda que erra não é sonda que
+não achou; no passo 9 da coreografia (confirmação
+negativa), é esta distinção que impede um driver quebrado
+de "provar" que o P3 não chegou.
+
+### Suíte de contrato e driver falso
+
+A suíte em `drivers/contrato/suite.sh` é o aceite mecânico
+deste contrato. Ela recebe dois executáveis de driver —
+lado A no papel de test server, lado B no de SUT — e roda,
+só pela interface:
+
+1. **Forma**: `capacidades` declara subconjunto das 13, sem
+   extras; operação desconhecida, argumento faltando e
+   corpus malformado dão `ERR_DRIVER_INTERFACE`; corpus
+   inexistente dá `ERR_DRIVER_CORPUS`; operação declarada
+   não suportada, invocada com argumentos bem-formados, dá
+   `ERR_DRIVER_NAO_SUPORTADO`.
+2. **Cenário**: a coreografia da seção própria, nos passos
+   que são de driver (1–9), com toda confirmação por
+   `esperar` sobre observações — incluindo a confirmação
+   negativa do passo 9, com timeout curto.
+3. **Veredito por verificação**, nomeado; a suíte sai 0 só
+   com tudo verde.
+
+Certificar um driver novo é rodar a suíte duas vezes: com
+o driver novo no lado B contra o driver falso no lado A, e
+vice-versa. O **driver falso** (`drivers/falso/driver.sh`)
+é a implementação de referência do contrato: simula uma
+instância por arquivos, com uma "rede" compartilhada entre
+as duas instâncias que modela entrega por follow, like e
+announce de volta ao autor, deleção com tombstone e corte
+por bloqueio. Ele existe pra suíte ter contra o que rodar
+sem software real — a suíte passa falso × falso como
+auto-teste — e como leitura executável do contrato: na
+dúvida entre o texto e o código, os dois estão errados até
+concordarem.
+
+O corpus que as operações resolvem é o versionado em
+`corpus/`: `P1.txt` e `P2.txt` (texto), `P3.txt` (legenda)
++ `P3.alt.txt` (texto alternativo) + `P3.png` (a foto) e
+`P4.txt` (com CW: a primeira linha é o aviso de conteúdo;
+depois de uma linha em branco, o corpo). O marcador
+`{{run_id}}` é substituído pelo driver na publicação, e a
+comparação normaliza como a seção de identidades define.
 
 ## Wait trigger com confirmação (proibido `sleep` fixo)
 
