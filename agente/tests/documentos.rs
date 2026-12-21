@@ -36,6 +36,7 @@ fn documento_ator_tem_chave_e_rotas() {
     assert_eq!(ator["preferredUsername"], "alice");
     assert_eq!(ator["inbox"], format!("{}/inbox", ATOR_ALICE));
     assert_eq!(ator["outbox"], format!("{}/outbox", ATOR_ALICE));
+    assert_eq!(ator["followers"], format!("{}/followers", ATOR_ALICE));
     assert_eq!(ator["publicKey"]["id"], format!("{}#main-key", ATOR_ALICE));
     assert_eq!(
         ator["publicKey"]["publicKeyPem"],

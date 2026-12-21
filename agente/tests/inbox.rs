@@ -56,6 +56,21 @@ fn entrega_invalida_tambem_e_gravada() {
 }
 
 #[test]
+fn ler_registro_inexistente_e_log_vazio() {
+    let reg = RegistroInbox::novo(dir_temporario("sem-log").join("nada/inbox.jsonl"));
+    assert!(reg.ler().unwrap().is_empty());
+}
+
+#[test]
+fn ler_registro_com_erro_real_e_erro_nao_vazio() {
+    // O caminho é um diretório: a leitura falha com erro que NÃO
+    // é "não encontrado" — e erro de leitura não vira log vazio.
+    let dir = dir_temporario("log-diretorio");
+    let reg = RegistroInbox::novo(dir);
+    assert!(reg.ler().is_err());
+}
+
+#[test]
 fn corpo_nao_json_com_assinatura_valida_e_corpo_invalido() {
     let reg = registro("corpo-invalido");
     let corpo = b"isto nao e json";

@@ -90,4 +90,21 @@ fn id_malformado_e_erro_nomeado() {
         c.item("P9").unwrap_err(),
         ErroCorpus::Inexistente("P9".to_string())
     );
+    // As duas metades da validação: sem número é malformado, e
+    // número com letra também — nenhum dos dois vira "inexistente".
+    assert_eq!(
+        c.item("P").unwrap_err(),
+        ErroCorpus::IdMalformado("P".to_string())
+    );
+    assert_eq!(
+        c.item("P1a").unwrap_err(),
+        ErroCorpus::IdMalformado("P1a".to_string())
+    );
+}
+
+#[test]
+fn erros_se_descrevem_com_o_id() {
+    assert!(format!("{}", ErroCorpus::Inexistente("P9".to_string())).contains("P9"));
+    assert!(format!("{}", ErroCorpus::IdMalformado("XX".to_string())).contains("XX"));
+    assert!(!format!("{}", ErroCorpus::Leitura("disco".to_string())).is_empty());
 }

@@ -16,6 +16,11 @@ fn accept_embute_o_follow_original() {
     assert_eq!(accept["type"], "Accept");
     assert_eq!(accept["actor"], ATOR_ALICE);
     assert_eq!(accept["object"], follow);
+    // O id do Accept carrega o segmento final do id do Follow:
+    assert_eq!(
+        accept["id"],
+        "https://probe.local/users/alice/activities/accept-follow-1"
+    );
 }
 
 #[test]
@@ -63,6 +68,116 @@ fn create_do_p2_tem_mencao_hashtag_e_a_nota_certa() {
     assert_eq!(create["type"], "Create");
     assert_eq!(create["actor"], ATOR_ALICE);
     assert_eq!(create["object"]["id"], nota["id"]);
+    // O id do Create carrega o segmento final do id da nota:
+    assert_eq!(
+        create["id"],
+        "https://probe.local/users/alice/activities/create-p2-rodada-42"
+    );
+}
+
+/// A entrega de verdade, contra um ouvinte local que captura o
+/// pedido: sai POST assinado com o corpo da atividade — e porta
+/// fechada é erro nomeado, não sucesso silencioso.
+#[test]
+fn entregar_atividade_posta_assinado_e_reconhece_porta_fechada() {
+    use std::io::{Read, Write};
+    let ouvinte = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let porta = ouvinte.local_addr().unwrap().port();
+    let capturado = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let copia = capturado.clone();
+    std::thread::spawn(move || {
+        let (mut fluxo, _) = ouvinte.accept().unwrap();
+        let mut bruto = Vec::new();
+        let mut tampao = [0u8; 4096];
+        // Lê até o fim dos cabeçalhos + o corpo do content-length.
+        let cabecalho_fim = loop {
+            let n = fluxo.read(&mut tampao).unwrap();
+            bruto.extend_from_slice(&tampao[..n]);
+            if let Some(pos) = bruto.windows(4).position(|j| j == b"\r\n\r\n") {
+                break pos + 4;
+            }
+        };
+        let texto = String::from_utf8_lossy(&bruto[..cabecalho_fim]).to_string();
+        let tamanho: usize = texto
+            .lines()
+            .find_map(|l| {
+                l.to_ascii_lowercase()
+                    .strip_prefix("content-length:")
+                    .map(|v| v.trim().parse().unwrap())
+            })
+            .unwrap_or(0);
+        while bruto.len() < cabecalho_fim + tamanho {
+            let n = fluxo.read(&mut tampao).unwrap();
+            if n == 0 {
+                break;
+            }
+            bruto.extend_from_slice(&tampao[..n]);
+        }
+        *copia.lock().unwrap() = String::from_utf8_lossy(&bruto).to_string();
+        fluxo
+            .write_all(b"HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\n\r\n")
+            .unwrap();
+    });
+
+    let id = identidade_teste();
+    let cliente = agente::cliente::Cliente::novo(None).unwrap();
+    let atividade = comandos::atividade_like(
+        &id,
+        "https://tested.local/users/bia/statuses/p1-x",
+        "unico-entrega",
+    );
+    comandos::entregar_atividade(
+        &cliente,
+        &id,
+        &chave_privada_alice(),
+        &format!("http://127.0.0.1:{}/inbox", porta),
+        &atividade,
+        agente::tempo::agora_epoch(),
+    )
+    .unwrap();
+    let pedido = capturado.lock().unwrap().clone();
+    assert!(pedido.starts_with("POST /inbox"), "pedido: {}", pedido);
+    assert!(
+        pedido.to_ascii_lowercase().contains("signature:"),
+        "sem cabeçalho de assinatura: {}",
+        pedido
+    );
+    assert!(
+        pedido.contains("\"Like\""),
+        "corpo sem a atividade: {}",
+        pedido
+    );
+
+    // Porta fechada: erro, nunca Ok silencioso.
+    let fechado = comandos::entregar_atividade(
+        &cliente,
+        &id,
+        &chave_privada_alice(),
+        "http://127.0.0.1:1/inbox",
+        &atividade,
+        agente::tempo::agora_epoch(),
+    );
+    assert!(fechado.is_err());
+}
+
+#[test]
+fn nota_escapa_html_do_texto() {
+    let id = identidade_teste();
+    let item = agente::corpus::ItemCorpus {
+        id: "P2".to_string(),
+        texto: "peixe & sal <frito>".to_string(),
+        cw: None,
+        alt: None,
+        foto: None,
+    };
+    let nota = comandos::nota_do_item(&id, &item, "rodada-1", &[]);
+    let conteudo = nota["content"].as_str().unwrap();
+    assert!(
+        conteudo.contains("peixe &amp; sal &lt;frito&gt;"),
+        "{}",
+        conteudo
+    );
+    assert!(!conteudo.contains("<frito>"));
 }
 
 /// A nota do P1 da subida tem id estável por rodada — é ela que o

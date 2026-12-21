@@ -83,10 +83,6 @@ impl RegistroInbox {
         RegistroInbox { caminho }
     }
 
-    pub fn caminho(&self) -> &PathBuf {
-        &self.caminho
-    }
-
     pub fn anexar(&self, entrada: &EntradaInbox) -> std::io::Result<()> {
         if let Some(pai) = self.caminho.parent() {
             std::fs::create_dir_all(pai)?;
