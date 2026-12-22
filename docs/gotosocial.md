@@ -256,8 +256,12 @@ Esta VM não tem runtime de contêiner, e a prova viva é na
 O passo 1 da coreografia contra o GtS de verdade — subir
 na área do tulipa-infra#188 e verificar pelo runner — **não
 roda desta VM** e não se improvisa acesso ao obizero fora
-do blau-ops/AGY. Roteiro exato, pra despachar depois do
-merge deste ticket:
+do blau-ops/AGY. A primeira tentativa de despacho
+(tulipa-infra#303, 2026-12-22) foi **interrompida antes de
+subir qualquer contêiner** pelos 3 impedimentos que a
+correção do ticket #20 resolveu neste documento (porta,
+resolução+CA, árvore). Roteiro exato, pra redespachar
+pelo #303 depois do merge do #20:
 
 1. Na área `/home/lumen/stacks/trama-bancada/` do obizero,
    copiar o **checkout inteiro** deste repo (main
