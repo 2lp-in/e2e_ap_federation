@@ -12,29 +12,47 @@
 # Configuração (ambiente; o .env fica no diretório do
 # harness):
 #   E2E_GTS_DIRETORIO  onde estão compose.yaml e o .env
-#                      (padrão: o diretório deste script —
-#                      o runner copia o harness pra área
-#                      da rodada e aponta pra lá).
+#                      (padrão: o diretório deste script).
 #   E2E_GTS_DRIVER     o driver do GtS (padrão: o deste
-#                      repo, derivado do diretório do
-#                      harness).
-#   E2E_GTS_URL        base da instância (padrão
-#                      https://probe.local).
-#   E2E_CURL           o comando HTTP (padrão curl; os
-#                      testes offline injetam o stub).
+#                      repo, derivado da raiz — da posição
+#                      do harness, ou da posição do driver
+#                      quando ele é explícito). Sem a
+#                      árvore completa (drivers/, lib/,
+#                      corpus/) o script morre com
+#                      ERR_PROVISIONAMENTO_ARVORE: o
+#                      harness não é copiável sozinho pra
+#                      área, copia-se o checkout inteiro
+#                      (correção do ticket #20).
+#   E2E_GTS_PORTA      porta do host onde o Caddy da
+#                      bancada publica (padrão 18443, a do
+#                      smoke do tulipa-infra#188; a 443 do
+#                      host é do Caddy de produção). Vale
+#                      do ambiente ou do .env do harness;
+#                      o compose lê a mesma chave.
+#   E2E_GTS_URL        base da instância; explícita vence.
+#                      Sem ela, é derivada da porta:
+#                      https://probe.local, com :PORTA
+#                      quando a porta não é 443.
+#   E2E_CURL           o comando HTTP de base (padrão
+#                      curl; os testes offline injetam o
+#                      stub). Depois do boot, as chamadas
+#                      passam pelo wrapper que este script
+#                      monta com a raiz da CA interna
+#                      extraída do Caddy (--resolve
+#                      probe.local:<porta>:127.0.0.1 e
+#                      --cacert), exportado ao driver como
+#                      E2E_GTS_CURL (ticket #20). Nada de
+#                      /etc/hosts, nada de -k.
 #   E2E_RUN_ID         id usado no marcador do P1 (padrão
 #                      "provisionamento").
-# Do .env do harness: E2E_GTS_SENHA_ALICE (obrigatória) e
-# E2E_GTS_TOKEN (este script preenche).
+# Do .env do harness: E2E_GTS_SENHA_ALICE (obrigatória),
+# E2E_GTS_PORTA (opcional) e E2E_GTS_TOKEN (este script
+# preenche).
 
 set -u
 
 DIR=${E2E_GTS_DIRETORIO:-$(cd "$(dirname "$0")" && pwd)}
 ENV_ARQ=$DIR/.env
-URL=${E2E_GTS_URL:-https://probe.local}
-URL=${URL%/}
-CURL=${E2E_CURL:-curl}
-export E2E_GTS_CURL=${E2E_GTS_CURL:-$CURL}
 RUN_ID=${E2E_RUN_ID:-provisionamento}
 EMAIL=alice@probe.local
 HANDLE=alice@probe.local
@@ -45,15 +63,66 @@ morrer() {
   exit 2
 }
 
+le_env() {
+  # le_env <chave>: o valor da chave no .env do harness
+  # (vazio quando a chave não está lá)
+  sed -n "s/^$1=//p" "$ENV_ARQ" | head -n 1
+}
+
 [ -f "$ENV_ARQ" ] \
   || morrer AMBIENTE ".env não encontrado em $DIR (copie do env.example)"
-SENHA=$(sed -n 's/^E2E_GTS_SENHA_ALICE=//p' "$ENV_ARQ" | head -n 1)
+SENHA=$(le_env E2E_GTS_SENHA_ALICE)
 [ -n "$SENHA" ] \
   || morrer AMBIENTE "E2E_GTS_SENHA_ALICE vazia no .env de $DIR"
 
-DRIVER=${E2E_GTS_DRIVER:-$DIR/../../drivers/gotosocial/driver.sh}
-[ -x "$DRIVER" ] || morrer AMBIENTE "driver não executável: $DRIVER"
-RAIZ_DRV=$(cd "$(dirname "$DRIVER")/../.." && pwd)
+# Porta efetiva: ambiente vence, senão o .env, senão o
+# padrão da bancada (18443)
+PORTA=${E2E_GTS_PORTA:-}
+[ -n "$PORTA" ] \
+  || PORTA=$(le_env E2E_GTS_PORTA)
+[ -n "$PORTA" ] || PORTA=18443
+case $PORTA in
+  *[!0-9]*)
+    morrer AMBIENTE "E2E_GTS_PORTA não é um número de porta: $PORTA"
+    ;;
+esac
+
+# URL efetiva: a explícita vence; senão deriva da porta
+if [ -n "${E2E_GTS_URL:-}" ]; then
+  URL=${E2E_GTS_URL%/}
+elif [ "$PORTA" = "443" ]; then
+  URL=https://probe.local
+else
+  URL=https://probe.local:$PORTA
+fi
+
+# Comando HTTP de base; depois do boot ele é substituído
+# pelo wrapper com --resolve/--cacert (seção 1)
+CURL_BASE=${E2E_CURL:-${E2E_GTS_CURL:-curl}}
+CURL=$CURL_BASE
+export E2E_GTS_CURL=$CURL
+
+# Árvore do instrumento: driver, lib/ e corpus/ moram na
+# raiz do repo. Com E2E_GTS_DRIVER explícito, a raiz sai
+# da posição do driver; sem ele, da posição do harness
+# (servidores/gotosocial). Árvore incompleta é erro
+# nomeado com a instrução de correção — nunca improviso.
+if [ -n "${E2E_GTS_DRIVER:-}" ]; then
+  DRIVER=$E2E_GTS_DRIVER
+  RAIZ_DRV=$(cd "$(dirname "$DRIVER")/../.." 2>/dev/null && pwd || true)
+else
+  RAIZ_DRV=$(cd "$DIR/../.." 2>/dev/null && pwd || true)
+  DRIVER=${RAIZ_DRV:-}/drivers/gotosocial/driver.sh
+fi
+FALTA=""
+[ -n "$RAIZ_DRV" ] || FALTA="$FALTA raiz-do-repo"
+[ -x "$DRIVER" ] || FALTA="$FALTA drivers/gotosocial/driver.sh"
+[ -f "${RAIZ_DRV:-}/lib/esperar.sh" ] || FALTA="$FALTA lib/esperar.sh"
+[ -f "${RAIZ_DRV:-}/lib/texto.sh" ] || FALTA="$FALTA lib/texto.sh"
+[ -f "${RAIZ_DRV:-}/corpus/P1.txt" ] || FALTA="$FALTA corpus/P1.txt"
+[ -f "${RAIZ_DRV:-}/corpus/P3.png" ] || FALTA="$FALTA corpus/P3.png"
+[ -z "$FALTA" ] \
+  || morrer ARVORE "árvore incompleta (falta:$FALTA) a partir de ${RAIZ_DRV:-<desconhecida>} — o provisionamento precisa do checkout inteiro do repo (drivers/, lib/, corpus/): copie a árvore completa pra área da rodada, ou aponte E2E_GTS_DRIVER pro driver dentro de um checkout completo"
 CORPUS_DIR=$RAIZ_DRV/corpus
 # shellcheck source=../../lib/esperar.sh
 . "$RAIZ_DRV/lib/esperar.sh"
@@ -127,11 +196,40 @@ sonda_p1() {
 }
 
 # ----------------------------------------------------------------
-# 1. Boot
+# 1. Boot — e a resolução+CA do host (ticket #20)
 # ----------------------------------------------------------------
 
 (cd "$DIR" && docker compose up -d) \
   || morrer BOOT "docker compose up falhou em $DIR"
+
+# O host não resolve probe.local e a CA do `tls internal`
+# é interna ao Caddy: extrai a raiz da PKI do contêiner e
+# monta o wrapper de curl que resolve o nome pro loopback
+# e confere o certificado por ela. Sem a raiz, erro
+# nomeado — nunca -k, nunca /etc/hosts.
+CA=$TMP/ca-raiz.crt
+extrai_ca() {
+  (cd "$DIR" && docker compose cp \
+    caddy:/data/caddy/pki/authorities/local/root.crt \
+    "$CA") >/dev/null 2>&1 && [ -s "$CA" ]
+}
+esperar GTS_CA extrai_ca "$ESPERA_TIMEOUT_BOOT" >/dev/null \
+  || morrer CA "não extraí a raiz da CA interna do Caddy (docker compose cp) em $DIR — sem ela não há chamada HTTP confiável pro test server"
+WRAPPER=$TMP/curl-bancada.sh
+{
+  printf '#!/usr/bin/env bash\n'
+  printf '# gerado pelo provisionar.sh (ticket #20): resolve\n'
+  printf '# probe.local pro loopback e confere o TLS pela\n'
+  printf '# raiz da CA interna do Caddy da bancada\n'
+  printf 'exec %q --resolve probe.local:%s:127.0.0.1 --cacert %q "$@"\n' \
+    "$CURL_BASE" "$PORTA" "$CA"
+} >"$WRAPPER"
+chmod +x "$WRAPPER"
+CURL=$WRAPPER
+export E2E_GTS_CURL=$WRAPPER
+printf 'ok - CA interna extraída; chamadas via wrapper (porta %s)\n' \
+  "$PORTA"
+
 esperar GTS_BOOT sonda_boot "$ESPERA_TIMEOUT_BOOT" >/dev/null \
   || morrer BOOT "a instância não respondeu em ${ESPERA_TIMEOUT_BOOT}s"
 printf 'ok - instância no ar\n'

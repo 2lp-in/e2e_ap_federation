@@ -108,6 +108,12 @@ while [ $# -gt 0 ]; do
     --max-time | --connect-timeout)
       shift 2
       ;;
+    --resolve | --cacert)
+      # o wrapper do provisionamento (ticket #20) injeta
+      # estes dois; o stub os registra pra prova conferir
+      printf '%s %s\n' "${1#--}" "$2" >>"$REDE/chamadas.log"
+      shift 2
+      ;;
     http://* | https://*)
       URL=$1
       shift
@@ -117,6 +123,10 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+# a URL de cada chamada também vai pro registro: é ela
+# que prova a derivação da URL a partir da porta (#20)
+printf 'url %s\n' "$URL" >>"$REDE/chamadas.log"
 
 HOST=${URL#*://}
 HOST=${HOST%%/*}

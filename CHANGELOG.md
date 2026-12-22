@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Harness do GoToSocial pós-prova viva interrompida (#20,
+  laudo do tulipa-infra#303): a porta publicada do Caddy da
+  bancada é parametrizada por `E2E_GTS_PORTA` (padrão
+  **18443**, a do smoke do tulipa-infra#188 — a 443 do host
+  é do Caddy de produção) e a URL efetiva do
+  provisionamento deriva dela; o `provisionar.sh` extrai a
+  raiz da CA interna do contêiner do Caddy (`docker compose
+  cp`) e monta o wrapper de curl com
+  `--resolve probe.local:<porta>:127.0.0.1` e `--cacert`,
+  injetado também no driver via `E2E_GTS_CURL` — nada de
+  `/etc/hosts`, nada de `-k`, extração que falha é
+  `ERR_PROVISIONAMENTO_CA`; e o provisionamento resolve
+  `drivers/`, `lib/` e `corpus/` da raiz do repo, morrendo
+  com `ERR_PROVISIONAMENTO_ARVORE` e instrução clara se a
+  árvore vier incompleta (o roteiro da prova viva em
+  `docs/gotosocial.md` manda copiar o checkout inteiro;
+  `E2E_GTS_DRIVER` explícito segue como alternativa
+  documentada). Provas offline: suíte de contrato nas 3
+  combinações e provisionamento sobre stubs com porta
+  customizada, wrapper exercitado e mutação manual 5/5.
+
 ### Added
 - Test server GoToSocial da v1 (#5): `servidores/gotosocial/`
   com a imagem pinada por versão e digest (0.22.6) atrás do

@@ -4,6 +4,9 @@
 # Simula só o que o provisionamento chama:
 #
 #   docker compose up -d | down -v | config   → sucesso seco
+#   docker compose cp <servico>:<caminho> <destino>
+#     → escreve no destino uma raiz de CA de mentira (é o
+#       que o provisionamento extrai do Caddy, ticket #20)
 #   docker compose exec -T gotosocial <bin> admin account
 #     create --username U --email E --password P
 #     → registra a conta no mundo do stub da API
@@ -27,6 +30,18 @@ shift
 
 case "${1:-}" in
   up | down | config | ps)
+    exit 0
+    ;;
+  cp)
+    shift
+    destino=${2:-}
+    if [ -z "$destino" ]; then
+      printf 'stub docker: compose cp sem destino\n' >&2
+      exit 1
+    fi
+    printf '%s\n' '-----BEGIN CERTIFICATE-----' \
+      'raiz-de-ca-de-mentira-da-bancada' \
+      '-----END CERTIFICATE-----' >"$destino"
     exit 0
     ;;
   exec)

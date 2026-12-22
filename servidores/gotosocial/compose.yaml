@@ -52,10 +52,15 @@ services:
       - caddy_config:/config
     ports:
       # a borda da bancada só existe no loopback do host
-      # (padrão do tulipa-infra#188); o runner e o driver
-      # resolvem probe.local pro loopback na configuração
-      # do host da área
-      - "127.0.0.1:443:443"
+      # (padrão do tulipa-infra#188). A porta é a
+      # E2E_GTS_PORTA do .env do harness (padrão 18443, a
+      # do smoke do #188): a 443 do host é do Caddy de
+      # produção — correção do ticket #20, pós-laudo do
+      # tulipa-infra#303. Quem resolve probe.local pra
+      # esse loopback é o wrapper de curl do
+      # provisionamento (--resolve + --cacert da CA
+      # interna), nunca /etc/hosts.
+      - "127.0.0.1:${E2E_GTS_PORTA:-18443}:443"
     networks:
       bancada:
         aliases:
