@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Harness do GoToSocial pós-3ª rodada da prova viva (#24,
+  laudo do tulipa-infra#303): o transporte do #22
+  funcionou e quem quebrou foi **permissão de arquivo pro
+  uid 100 da sonda**, numa classe só — a raiz da CA
+  extraída pelo `docker compose cp` preservando o 0600 da
+  PKI (curl erro 77, causa raiz do `GTS_BOOT`), o tmp do
+  `mktemp -d` em 700 montado na sonda (curl erro 23) e o
+  diretório de estado criado pelo daemon como root:root
+  ao ser montado antes de existir. O provisionamento
+  agora **garante e confere o modo** de todo artefato
+  montado (`garante_modo`): CA em 644, `.bancada/` em
+  755, tmp em 777, foto do corpus em 644 no lugar, e o
+  diretório de estado criado pelo próprio script em 777
+  **antes** de o wrapper ser gerado — nunca pelo daemon.
+  Sem a garantia, `ERR_PROVISIONAMENTO_PERMISSAO`. Os
+  testes sobre stubs exercitam a classe (o stub do
+  docker simula o `cp` com 0600 e registra modo/dono de
+  cada montagem) e a mutação manual foi 4/4.
 - Harness do GoToSocial pós-2ª rodada da prova viva (#22,
   laudo do tulipa-infra#303): a porta publicada do #20
   nunca abriu no host — no Docker Engine 29.2.1 a rede
