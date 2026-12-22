@@ -28,7 +28,9 @@ superseriousbusiness/gotosocial:0.22.6@sha256:6bf55df3624400b791f33a18eceb4aa640
 
 ## Harness (`servidores/gotosocial/`)
 
-Dois serviços, um projeto Compose, na área da bancada do
+Dois serviços permanentes e um utilitário efêmero (a
+sonda, só durante uma chamada), um projeto Compose, na
+área da bancada do
 obizero (tulipa-infra#188):
 
 | Serviço | Papel | Teto |
