@@ -48,6 +48,34 @@ O Caddy também é pinado, pelo mesmo caminho (registro,
   pelos aliases dos serviços; a CA interna do Caddy é
   injetada nos contêineres que federam (volume `caddy_data`
   compartilhado, consumo pelo SUT é do harness dele).
+- **Porta do host parametrizada** (correção do ticket #20,
+  pós-laudo do tulipa-infra#303): a porta publicada é
+  `127.0.0.1:${E2E_GTS_PORTA:-18443}:443` — a 443 do host
+  é do Caddy de produção do obizero e a bancada não a
+  disputa; o padrão **18443** é a porta do smoke do
+  tulipa-infra#188. A chave mora no `.env` do harness
+  (ou no ambiente) e o provisionamento deriva a URL
+  efetiva dela (`E2E_GTS_URL` explícita, quando dada,
+  vence a derivação).
+- **Resolução e CA no host** (idem #20): o host da área
+  **não** resolve `probe.local` e nada aqui edita
+  `/etc/hosts`. Quem fala com o test server a partir do
+  host é o provisionamento (e, por ele, o driver), sempre
+  por um **wrapper de curl** com
+  `--resolve probe.local:<porta>:127.0.0.1` e
+  `--cacert <raiz da CA interna>` — a raiz é extraída do
+  contêiner do Caddy pelo próprio provisionamento (ver
+  abaixo). Nada de `-k`: sem a raiz da CA, o
+  provisionamento morre com erro nomeado.
+- **Árvore completa** (idem #20): o provisionamento
+  consome `drivers/`, `lib/` e `corpus/` a partir da raiz
+  do repo — o harness **não é copiável sozinho** pra área;
+  copia-se o checkout inteiro (roteiro da prova viva,
+  abaixo). Sem a árvore, ele morre com
+  `ERR_PROVISIONAMENTO_ARVORE` e a instrução de correção;
+  `E2E_GTS_DRIVER` explícito no `.env`/ambiente segue
+  aceito como alternativa documentada (a raiz passa a ser
+  derivada da posição do driver).
 - **Configuração do GtS** por ambiente, no compose:
   `host` e `account-domain` = `probe.local` (domínio único:
   nesta bancada o handle é o endereço), banco **sqlite** em
@@ -69,8 +97,26 @@ Sobe → espera → provisiona → verifica, sem passo manual e
 sem `sleep` de sincronização (toda espera é o `esperar` da
 `lib/`, com sonda e timeout nomeados):
 
-1. **Boot**: `docker compose up -d` e espera nomeada
-   `GTS_BOOT` sondando `GET /api/v1/instance` até responder.
+0. **Árvore e porta**: resolve a raiz do repo (da posição
+   do harness, ou de `E2E_GTS_DRIVER` quando explícito) e
+   confere `drivers/`, `lib/` e `corpus/` — árvore
+   incompleta é `ERR_PROVISIONAMENTO_ARVORE`, antes de
+   subir qualquer contêiner. A porta efetiva sai de
+   `E2E_GTS_PORTA` (ambiente ou `.env`; padrão 18443) e a
+   URL efetiva é derivada dela, salvo `E2E_GTS_URL`
+   explícita.
+1. **Boot**: `docker compose up -d`; em seguida, **extrai
+   a raiz da CA interna** do contêiner do Caddy
+   (`docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt`,
+   com espera nomeada `GTS_CA` — o Caddy gera a PKI na
+   subida) e monta o wrapper de curl
+   (`--resolve probe.local:<porta>:127.0.0.1 --cacert
+   <raiz>`) que todas as chamadas HTTP seguintes usam —
+   as do próprio provisionamento e as do driver, pela
+   exportação de `E2E_GTS_CURL`. Extração que falha é
+   `ERR_PROVISIONAMENTO_CA`, nunca `-k`. Só então a
+   espera nomeada `GTS_BOOT` sonda
+   `GET /api/v1/instance` até responder.
 2. **Usuária**: se `alice` ainda não existe (lookup público
    da API), cria pela CLI do próprio GtS dentro do
    contêiner — `gotosocial admin account create --username
@@ -187,6 +233,18 @@ Esta VM não tem runtime de contêiner, e a prova viva é na
   renderização HTML de conteúdo (menção sem domínio
   incluída). O stub é duplo da superfície da API, não da
   federação: é o mesmo padrão de prova do #4.
+- **Provisionamento sobre stubs**
+  (`tests/provisionar-gotosocial.sh`): o stub do docker
+  simula `compose up/exec/cp` (o `cp` entrega uma raiz de
+  CA de mentira) e o stub da API registra os argumentos
+  das chamadas — a prova confere o provisionamento verde
+  **duas vezes** (repetição sem duplicar), com **porta
+  customizada** e o **wrapper exercitado**: o registro
+  mostra o `--resolve probe.local:<porta>:127.0.0.1` e o
+  `--cacert` da raiz extraída nas chamadas reais do
+  provisionamento e do driver. A mesma prova roda o
+  harness copiado **sozinho** (sem `E2E_GTS_DRIVER`) e
+  exige a morte nomeada `ERR_PROVISIONAMENTO_ARVORE`.
 - **Compose**: sem binário `docker`/`docker compose` nesta
   VM, a validação é a do YAML (parse completo) + a
   conferência dos pinos e limites contra este documento;
@@ -202,14 +260,22 @@ do blau-ops/AGY. Roteiro exato, pra despachar depois do
 merge deste ticket:
 
 1. Na área `/home/lumen/stacks/trama-bancada/` do obizero,
-   copiar `servidores/gotosocial/` deste repo (checkout da
-   main pós-merge) e criar o `.env` a partir do
-   `env.example`, com senha da alice gerada na hora.
+   copiar o **checkout inteiro** deste repo (main
+   pós-merge) — o harness sozinho não basta: o
+   provisionamento resolve `drivers/`, `lib/` e `corpus/`
+   da raiz do repo (correção do #20) — e criar o `.env` em
+   `servidores/gotosocial/` a partir do `env.example`, com
+   senha da alice gerada na hora (a porta padrão 18443
+   vale; outra porta é `E2E_GTS_PORTA` nesse `.env`).
 2. `docker compose config` — valida o compose no runtime
-   real (a prova que falta aqui).
-3. `./provisionar.sh` — tem que terminar verde, com as
-   verificações do passo 6 dele passando (WebFinger, ator
-   com `publicKey`, P1 observável).
+   real (a prova que falta aqui), com a porta
+   parametrizada resolvida.
+3. `./provisionar.sh` (de `servidores/gotosocial/`) — tem
+   que terminar verde, com as verificações do passo 6 dele
+   passando (WebFinger, ator com `publicKey`, P1
+   observável). É ele quem extrai a CA interna e monta o
+   wrapper de curl: nenhum passo manual de resolução ou de
+   certificado entra no roteiro.
 4. Conferir os tetos: `docker stats` do conjunto dentro de
    1 GiB / 1 CPU durante o provisionamento.
 5. `docker compose down -v` — a área volta ao vazio; o
