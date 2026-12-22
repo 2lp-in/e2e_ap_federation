@@ -108,6 +108,12 @@ while [ $# -gt 0 ]; do
     --max-time | --connect-timeout)
       shift 2
       ;;
+    --resolve | --cacert)
+      # o wrapper do provisionamento (ticket #20) injeta
+      # estes dois; o stub os registra pra prova conferir
+      printf '%s %s\n' "${1#--}" "$2" >>"$REDE/chamadas.log"
+      shift 2
+      ;;
     http://* | https://*)
       URL=$1
       shift
