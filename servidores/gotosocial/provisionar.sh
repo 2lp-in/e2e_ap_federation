@@ -63,9 +63,15 @@ morrer() {
   exit 2
 }
 
+le_env() {
+  # le_env <chave>: o valor da chave no .env do harness
+  # (vazio quando a chave não está lá)
+  sed -n "s/^$1=//p" "$ENV_ARQ" | head -n 1
+}
+
 [ -f "$ENV_ARQ" ] \
   || morrer AMBIENTE ".env não encontrado em $DIR (copie do env.example)"
-SENHA=$(sed -n 's/^E2E_GTS_SENHA_ALICE=//p' "$ENV_ARQ" | head -n 1)
+SENHA=$(le_env E2E_GTS_SENHA_ALICE)
 [ -n "$SENHA" ] \
   || morrer AMBIENTE "E2E_GTS_SENHA_ALICE vazia no .env de $DIR"
 
@@ -73,7 +79,7 @@ SENHA=$(sed -n 's/^E2E_GTS_SENHA_ALICE=//p' "$ENV_ARQ" | head -n 1)
 # padrão da bancada (18443)
 PORTA=${E2E_GTS_PORTA:-}
 [ -n "$PORTA" ] \
-  || PORTA=$(sed -n 's/^E2E_GTS_PORTA=//p' "$ENV_ARQ" | head -n 1)
+  || PORTA=$(le_env E2E_GTS_PORTA)
 [ -n "$PORTA" ] || PORTA=18443
 case $PORTA in
   *[!0-9]*)
