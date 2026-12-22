@@ -252,6 +252,44 @@ else
   FALHOU=1
 fi
 
+# e a conferência do garante_modo: um chmod que ACEITA o
+# pedido mas NÃO aplica o modo (sistema de arquivos que
+# ignora modo) não pode passar — quem garante é a
+# conferência do modo resultante, e a morte é a nomeada.
+# O cenário injeta um chmod de mentira no PATH que faz
+# exatamente isso com a CA.
+mkdir -p "$TMP/bin-mudo"
+cat >"$TMP/bin-mudo/chmod" <<'EOF'
+#!/usr/bin/env bash
+# chmod de mentira do cenário: pro caminho da CA, finge
+# sucesso sem aplicar modo nenhum; pro resto, o de verdade
+for a in "$@"; do
+  case $a in
+    *ca-raiz.crt)
+      exit 0
+      ;;
+  esac
+done
+exec /usr/bin/chmod "$@"
+EOF
+chmod +x "$TMP/bin-mudo/chmod"
+# a CA persistida das rodadas anteriores já está em 644 —
+# o cenário a devolve ao 600 do daemon, que é o estado de
+# onde a garantia parte (o cp do stub preserva o modo do
+# arquivo que já existe)
+chmod 600 "$TMP/harness/.bancada/ca-raiz.crt"
+if PATH="$TMP/bin-mudo:$PATH" \
+  "$TMP/harness/provisionar.sh" >"$TMP/mudo.log" 2>&1; then
+  printf 'FALHA - chmod que não aplica NÃO podia provisionar\n'
+  FALHOU=1
+elif grep -q 'ERR_PROVISIONAMENTO_PERMISSAO' "$TMP/mudo.log"; then
+  printf 'ok - chmod que não aplica morre com ERR_PROVISIONAMENTO_PERMISSAO\n'
+else
+  printf 'FALHA - chmod que não aplica morreu sem o erro nomeado:\n'
+  cat "$TMP/mudo.log"
+  FALHOU=1
+fi
+
 if [ "$FALHOU" -eq 0 ]; then
   printf 'TESTE PROVISIONAMENTO GOTOSOCIAL: VERDE\n'
   exit 0
