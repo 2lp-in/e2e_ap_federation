@@ -7,6 +7,11 @@
 #   docker compose cp <servico>:<caminho> <destino>
 #     → escreve no destino uma raiz de CA de mentira (é o
 #       que o provisionamento extrai do Caddy, ticket #20)
+#       PRESERVANDO o modo 0600 do arquivo dentro do
+#       contêiner, como o daemon real faz (é a causa raiz
+#       do GTS_BOOT da 3ª rodada do tulipa-infra#303,
+#       ticket #24): quem chama é que tem que abrir a
+#       leitura pra sonda (uid 100) depois da extração.
 #   docker compose exec -T gotosocial <bin> admin account
 #     create --username U --email E --password P
 #     → registra a conta no mundo do stub da API
@@ -21,6 +26,12 @@
 #       imagem de curl pinada faz dentro da rede selada.
 #       As globais do compose (--project-directory, -f,
 #       --profile...) são puladas, como o compose real.
+#       De quebra (ticket #24), cada volume tem o modo e o
+#       dono da origem registrados (`run volume-modo`), e
+#       origem que NÃO existe na hora do `run` vira
+#       `run volume-ausente`: é o caso em que o daemon
+#       real criaria o diretório como root:root — a prova
+#       confere a classe de permissões sobre esse registro.
 #
 # Qualquer outra chamada é erro nomeado no stderr: o stub
 # não finge o que o provisionamento não usa.
@@ -62,6 +73,28 @@ case "${1:-}" in
       case $1 in
         -v | --volume)
           printf 'run volume=%s\n' "$2" >>"$REDE/docker.log"
+          # o registro da classe de permissões (ticket #24):
+          # modo e dono da origem na hora do run — e a
+          # marca de ausente, que no mundo real é o daemon
+          # criando o diretório como root
+          vol_src=${2%%:*}
+          vol_resto=${2#*:}
+          vol_dst=${vol_resto%%:*}
+          if [ ! -e "$vol_src" ]; then
+            printf 'run volume-ausente=%s\n' "$vol_src" \
+              >>"$REDE/docker.log"
+          else
+            printf 'run volume-modo src=%s dst=%s modo=%s dono=%s\n' \
+              "$vol_src" "$vol_dst" \
+              "$(stat -c %a "$vol_src")" "$(stat -c %u "$vol_src")" \
+              >>"$REDE/docker.log"
+            if [ "$vol_dst" = "/ca" ] \
+              && [ -f "$vol_src/ca-raiz.crt" ]; then
+              printf 'run volume-arquivo dst=/ca/ca-raiz.crt modo=%s\n' \
+                "$(stat -c %a "$vol_src/ca-raiz.crt")" \
+                >>"$REDE/docker.log"
+            fi
+          fi
           shift 2
           ;;
         -e | --env | --entrypoint | --name | -w | --workdir | -u | --user)
@@ -104,6 +137,12 @@ case "${1:-}" in
     printf '%s\n' '-----BEGIN CERTIFICATE-----' \
       'raiz-de-ca-de-mentira-da-bancada' \
       '-----END CERTIFICATE-----' >"$destino"
+    # o daemon preserva o modo do arquivo de origem
+    # (0600 na PKI do Caddy): a extração nasce ilegível
+    # pra sonda, como na 3ª rodada do tulipa-infra#303
+    chmod 600 "$destino"
+    printf 'cp destino=%s modo=%s\n' "$destino" \
+      "$(stat -c %a "$destino")" >>"$REDE/docker.log"
     exit 0
     ;;
   exec)
