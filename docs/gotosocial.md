@@ -420,3 +420,13 @@ real anexada ao ticket — nunca contornar com token manual.
 - **Reusar os harnesses herdados de setembro**: são stubs
   de referência (inventário do #2); a peça nasce na árvore
   própria do instrumento.
+- **Sonda como root (`--user 0`) ou chmod só na CA**
+  (recusadas no #24): rodar a sonda privilegiada apagaria
+  a fronteira de privilégio dela e esconderia a classe de
+  permissões em vez de fechá-la; e o chmod pontual no
+  ponto do laudo deixaria tmp, estado e corpus pra
+  quebrarem um de cada vez nas rodadas seguintes. A
+  régua é por montagem, com o modo conferido — e a foto
+  do corpus é garantida no lugar, não copiada pra
+  `.bancada/`, porque o driver lê o mesmo arquivo pela
+  mesma montagem no upload de mídia da rodada.
