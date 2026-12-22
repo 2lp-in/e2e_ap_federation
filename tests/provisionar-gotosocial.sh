@@ -116,10 +116,10 @@ confere "wrapper persistido em .bancada/ pro reuso da rodada" \
 confere "raiz da CA persistida em .bancada/" \
   grep -q 'raiz-de-ca-de-mentira-da-bancada' \
   "$TMP/harness/.bancada/ca-raiz.crt"
-confere "compose sem porta publicada e sem E2E_GTS_PORTA" \
-  bash -c "! grep -qE 'ports:|E2E_GTS_PORTA' '$RAIZ/servidores/gotosocial/compose.yaml'"
-confere "env.example sem E2E_GTS_PORTA" \
-  bash -c "! grep -q 'E2E_GTS_PORTA' '$RAIZ/servidores/gotosocial/env.example'"
+confere "compose sem porta publicada e sem interpolação de porta" \
+  bash -c "! grep -qE '^[[:space:]]+ports:|\\\$\\{E2E_GTS_PORTA' '$RAIZ/servidores/gotosocial/compose.yaml'"
+confere "env.example sem a chave E2E_GTS_PORTA" \
+  bash -c "! grep -q '^E2E_GTS_PORTA=' '$RAIZ/servidores/gotosocial/env.example'"
 
 # a alice enxerga o próprio P1 pelo driver (o passo 1,
 # confirmado pela superfície do instrumento)

@@ -23,31 +23,32 @@
 #                      harness não é copiável sozinho pra
 #                      área, copia-se o checkout inteiro
 #                      (correção do ticket #20).
-#   E2E_GTS_PORTA      porta do host onde o Caddy da
-#                      bancada publica (padrão 18443, a do
-#                      smoke do tulipa-infra#188; a 443 do
-#                      host é do Caddy de produção). Vale
-#                      do ambiente ou do .env do harness;
-#                      o compose lê a mesma chave.
-#   E2E_GTS_URL        base da instância; explícita vence.
-#                      Sem ela, é derivada da porta:
-#                      https://probe.local, com :PORTA
-#                      quando a porta não é 443.
+#   E2E_GTS_URL        base da instância (padrão
+#                      https://probe.local, sem porta:
+#                      não há porta publicada no host —
+#                      correção do ticket #22); explícita
+#                      vence o padrão.
 #   E2E_CURL           o comando HTTP de base (padrão
 #                      curl; os testes offline injetam o
 #                      stub). Depois do boot, as chamadas
 #                      passam pelo wrapper que este script
-#                      monta com a raiz da CA interna
-#                      extraída do Caddy (--resolve
-#                      probe.local:<porta>:127.0.0.1 e
-#                      --cacert), exportado ao driver como
-#                      E2E_GTS_CURL (ticket #20). Nada de
-#                      /etc/hosts, nada de -k.
+#                      monta em .bancada/curl-bancada.sh:
+#                      um `docker compose run` do serviço
+#                      sonda (imagem de curl pinada), que
+#                      executa o curl DENTRO da rede
+#                      selada — probe.local resolve pelo
+#                      alias e o TLS é conferido pela raiz
+#                      da CA interna extraída do Caddy
+#                      (--cacert /ca/ca-raiz.crt, montada
+#                      de .bancada/), exportado ao driver
+#                      como E2E_GTS_CURL (ticket #22).
+#                      Nada de porta publicada, nada de
+#                      --resolve, nada de /etc/hosts,
+#                      nada de -k.
 #   E2E_RUN_ID         id usado no marcador do P1 (padrão
 #                      "provisionamento").
-# Do .env do harness: E2E_GTS_SENHA_ALICE (obrigatória),
-# E2E_GTS_PORTA (opcional) e E2E_GTS_TOKEN (este script
-# preenche).
+# Do .env do harness: E2E_GTS_SENHA_ALICE (obrigatória)
+# e E2E_GTS_TOKEN (este script preenche).
 
 set -u
 
@@ -75,29 +76,13 @@ SENHA=$(le_env E2E_GTS_SENHA_ALICE)
 [ -n "$SENHA" ] \
   || morrer AMBIENTE "E2E_GTS_SENHA_ALICE vazia no .env de $DIR"
 
-# Porta efetiva: ambiente vence, senão o .env, senão o
-# padrão da bancada (18443)
-PORTA=${E2E_GTS_PORTA:-}
-[ -n "$PORTA" ] \
-  || PORTA=$(le_env E2E_GTS_PORTA)
-[ -n "$PORTA" ] || PORTA=18443
-case $PORTA in
-  *[!0-9]*)
-    morrer AMBIENTE "E2E_GTS_PORTA não é um número de porta: $PORTA"
-    ;;
-esac
-
-# URL efetiva: a explícita vence; senão deriva da porta
-if [ -n "${E2E_GTS_URL:-}" ]; then
-  URL=${E2E_GTS_URL%/}
-elif [ "$PORTA" = "443" ]; then
-  URL=https://probe.local
-else
-  URL=https://probe.local:$PORTA
-fi
+# URL efetiva: a explícita vence; senão o padrão da
+# bancada, sem porta (não há porta publicada — #22)
+URL=${E2E_GTS_URL:-https://probe.local}
+URL=${URL%/}
 
 # Comando HTTP de base; depois do boot ele é substituído
-# pelo wrapper com --resolve/--cacert (seção 1)
+# pelo wrapper da sonda (seção 1)
 CURL_BASE=${E2E_CURL:-${E2E_GTS_CURL:-curl}}
 CURL=$CURL_BASE
 export E2E_GTS_CURL=$CURL
@@ -196,18 +181,24 @@ sonda_p1() {
 }
 
 # ----------------------------------------------------------------
-# 1. Boot — e a resolução+CA do host (ticket #20)
+# 1. Boot — e o transporte por dentro da rede (ticket #22)
 # ----------------------------------------------------------------
 
 (cd "$DIR" && docker compose up -d) \
   || morrer BOOT "docker compose up falhou em $DIR"
 
-# O host não resolve probe.local e a CA do `tls internal`
-# é interna ao Caddy: extrai a raiz da PKI do contêiner e
-# monta o wrapper de curl que resolve o nome pro loopback
-# e confere o certificado por ela. Sem a raiz, erro
-# nomeado — nunca -k, nunca /etc/hosts.
-CA=$TMP/ca-raiz.crt
+# Não há porta publicada (a do #20 nunca abriu: rede
+# `internal: true` não encaminha `ports:` pro host no
+# Engine 29.2.1 — laudo da 2ª rodada do tulipa-infra#303)
+# e o host não resolve probe.local: o transporte é um
+# contêiner sonda DENTRO da rede selada. Extrai a raiz da
+# PKI do Caddy pra .bancada/ do harness e monta o wrapper
+# que roda o curl pela sonda, conferindo o TLS por ela.
+# Sem a raiz, erro nomeado — nunca -k, nunca --resolve,
+# nunca /etc/hosts, nunca porta.
+BANCADA_DIR=$DIR/.bancada
+mkdir -p "$BANCADA_DIR"
+CA=$BANCADA_DIR/ca-raiz.crt
 extrai_ca() {
   (cd "$DIR" && docker compose cp \
     caddy:/data/caddy/pki/authorities/local/root.crt \
@@ -215,20 +206,30 @@ extrai_ca() {
 }
 esperar GTS_CA extrai_ca "$ESPERA_TIMEOUT_BOOT" >/dev/null \
   || morrer CA "não extraí a raiz da CA interna do Caddy (docker compose cp) em $DIR — sem ela não há chamada HTTP confiável pro test server"
-WRAPPER=$TMP/curl-bancada.sh
+# montagens de identidade de caminho do `run`: os
+# caminhos que as chamadas usam (-o e jar no tmp, mídia
+# do corpus na raiz, estado do driver) valem iguais dos
+# dois lados
+ESTADO_DIR=${E2E_GTS_ESTADO:-${TMPDIR:-/tmp}/e2e-gotosocial-$RUN_ID}
+WRAPPER=$BANCADA_DIR/curl-bancada.sh
 {
   printf '#!/usr/bin/env bash\n'
-  printf '# gerado pelo provisionar.sh (ticket #20): resolve\n'
-  printf '# probe.local pro loopback e confere o TLS pela\n'
-  printf '# raiz da CA interna do Caddy da bancada\n'
-  printf 'exec %q --resolve probe.local:%s:127.0.0.1 --cacert %q "$@"\n' \
-    "$CURL_BASE" "$PORTA" "$CA"
+  printf '# gerado pelo provisionar.sh (ticket #22): roda o\n'
+  printf '# curl DENTRO da rede selada, pelo servico sonda\n'
+  printf '# do compose — probe.local resolve pelo alias da\n'
+  printf '# rede e o TLS e conferido pela raiz da CA\n'
+  printf '# interna montada em /ca. Sem porta publicada.\n'
+  printf 'exec docker compose --project-directory %q -f %q --profile sonda run --rm -T --no-deps -v %q -v %q -v %q -v %q sonda --cacert /ca/ca-raiz.crt "$@"\n' \
+    "$DIR" "$DIR/compose.yaml" \
+    "$BANCADA_DIR:/ca:ro" \
+    "$RAIZ_DRV:$RAIZ_DRV" \
+    "$TMP:$TMP" \
+    "$ESTADO_DIR:$ESTADO_DIR"
 } >"$WRAPPER"
 chmod +x "$WRAPPER"
 CURL=$WRAPPER
 export E2E_GTS_CURL=$WRAPPER
-printf 'ok - CA interna extraída; chamadas via wrapper (porta %s)\n' \
-  "$PORTA"
+printf 'ok - CA interna extraída; chamadas via sonda (rede selada)\n'
 
 esperar GTS_BOOT sonda_boot "$ESPERA_TIMEOUT_BOOT" >/dev/null \
   || morrer BOOT "a instância não respondeu em ${ESPERA_TIMEOUT_BOOT}s"
