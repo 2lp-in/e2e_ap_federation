@@ -97,6 +97,9 @@ confere "wrapper injetou --resolve probe.local:18499:127.0.0.1" \
 confere "wrapper injetou --cacert da raiz extraída" \
   grep -q '^cacert .*/ca-raiz\.crt$' \
   "$TMP/rede/chamadas.log"
+confere "URL derivada carrega a porta customizada" \
+  grep -q '^url https://probe\.local:18499/' \
+  "$TMP/rede/chamadas.log"
 
 # a alice enxerga o próprio P1 pelo driver (o passo 1,
 # confirmado pela superfície do instrumento)
@@ -124,6 +127,21 @@ else
   printf 'FALHA - posts P1 na rede: %s (esperado 1)\n' "$N_P1"
   FALHOU=1
 fi
+
+# terceira vez, SEM E2E_GTS_PORTA em lugar nenhum: o
+# padrão da bancada (18443) é quem tem que aparecer no
+# --resolve — é a porta do smoke do #188, não a 443
+if env -u E2E_GTS_PORTA "$TMP/harness/provisionar.sh" \
+  >"$TMP/prov-3.log" 2>&1; then
+  printf 'ok - provisionamento (3ª vez, sem porta) sai 0\n'
+else
+  printf 'FALHA - provisionamento (3ª vez, sem porta):\n'
+  cat "$TMP/prov-3.log"
+  FALHOU=1
+fi
+confere "sem porta configurada, --resolve usa o padrão 18443" \
+  grep -q '^resolve probe.local:18443:127.0.0.1$' \
+  "$TMP/rede/chamadas.log"
 
 # o harness copiado sozinho (a árvore sem drivers/, lib/
 # e corpus/, e sem E2E_GTS_DRIVER pra salvá-lo) morre com

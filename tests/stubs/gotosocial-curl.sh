@@ -124,6 +124,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# a URL de cada chamada também vai pro registro: é ela
+# que prova a derivação da URL a partir da porta (#20)
+printf 'url %s\n' "$URL" >>"$REDE/chamadas.log"
+
 HOST=${URL#*://}
 HOST=${HOST%%/*}
 CAMINHO=/${URL#*://*/}
