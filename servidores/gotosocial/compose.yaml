@@ -4,11 +4,12 @@
 # explícitos, `down -v` no fim da rodada.
 #
 # Pinos (versão + digest, obtidos da API do registro do
-# Docker Hub em 2026-12-21 — trocar pino é emendar este
-# arquivo e docs/gotosocial.md no mesmo commit):
+# Docker Hub — trocar pino é emendar este arquivo e
+# docs/gotosocial.md no mesmo commit):
 #   gotosocial 0.22.6  (estável; `latest` aponta pro mesmo
 #                       digest; 0.23.0 é release candidate)
 #   caddy 2.11.9-alpine
+#   curl 8.24.0        (a sonda do ticket #22, 2026-12-22)
 #
 # Segredos: só do .env não versionado ao lado deste arquivo
 # (as chaves estão no env.example). Nada de valor aqui.
@@ -50,17 +51,13 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    ports:
-      # a borda da bancada só existe no loopback do host
-      # (padrão do tulipa-infra#188). A porta é a
-      # E2E_GTS_PORTA do .env do harness (padrão 18443, a
-      # do smoke do #188): a 443 do host é do Caddy de
-      # produção — correção do ticket #20, pós-laudo do
-      # tulipa-infra#303. Quem resolve probe.local pra
-      # esse loopback é o wrapper de curl do
-      # provisionamento (--resolve + --cacert da CA
-      # interna), nunca /etc/hosts.
-      - "127.0.0.1:${E2E_GTS_PORTA:-18443}:443"
+    # SEM porta publicada (correção do ticket #22,
+    # pós-2ª rodada do tulipa-infra#303): no Docker Engine
+    # 29.2.1, rede `internal: true` não cria gateway nem
+    # encaminha `ports:` pro host — a publicação do #20
+    # (127.0.0.1:E2E_GTS_PORTA:443) nunca abriu. Quem fala
+    # com o test server a partir do host é a sonda, por
+    # dentro da rede (abaixo); o selo não ganha exceção.
     networks:
       bancada:
         aliases:
@@ -72,6 +69,24 @@ services:
     restart: "no"
     depends_on:
       - gotosocial
+
+  # sonda — o transporte do host (ticket #22): contêiner
+  # utilitário efêmero, só sob demanda do wrapper do
+  # provisionamento (`docker compose run` com o profile
+  # sonda), ligado SÓ à rede selada. Dentro dela,
+  # probe.local resolve pelo alias e o TLS é conferido
+  # pela raiz da CA interna, que o wrapper monta de
+  # ./.bancada em /ca (junto das montagens de identidade
+  # de caminho da raiz do repo, do tmp e do estado).
+  sonda:
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+    profiles:
+      - sonda
+    networks:
+      - bancada
+    mem_limit: 64m
+    cpus: 0.25
+    restart: "no"
 
 networks:
   bancada:

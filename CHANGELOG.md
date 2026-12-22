@@ -8,6 +8,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Harness do GoToSocial pós-2ª rodada da prova viva (#22,
+  laudo do tulipa-infra#303): a porta publicada do #20
+  nunca abriu no host — no Docker Engine 29.2.1 a rede
+  `internal: true` não cria gateway nem encaminha
+  `ports:` — então **não há mais porta publicada**:
+  `ports:` e `E2E_GTS_PORTA` fora do compose, do
+  `env.example` e do provisionamento. O transporte do
+  host virou um contêiner utilitário efêmero (**sonda**,
+  `curlimages/curl:8.24.0` pinado por digest, profile do
+  compose) que roda o curl **dentro** da rede selada:
+  `probe.local` resolve pelo alias, o TLS é conferido
+  pela raiz da CA interna montada de `.bancada/`
+  (`--cacert /ca/ca-raiz.crt`), sem `--resolve`, sem
+  loopback, sem `-k`; o wrapper gerado pelo
+  provisionamento (`.bancada/curl-bancada.sh`) usa
+  montagens de identidade de caminho pra `-o`, `-F` e
+  cookies valerem dos dois lados. A alternativa de ligar
+  o Caddy a uma segunda rede bridge foi recusada (egresso
+  estrutural furaria o selo); o passo 0 da coreografia
+  passa a ser provado de dentro da rede, pela própria
+  sonda. Provas offline: suíte de contrato nas 3
+  combinações, provisionamento sobre stubs exercitando o
+  caminho novo e mutação manual 5/5.
 - Harness do GoToSocial pós-prova viva interrompida (#20,
   laudo do tulipa-infra#303): a porta publicada do Caddy da
   bancada é parametrizada por `E2E_GTS_PORTA` (padrão

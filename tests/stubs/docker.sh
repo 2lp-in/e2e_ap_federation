@@ -13,6 +13,14 @@
 #       (E2E_GTS_STUB_REDE/contas + senhas), como o GtS real:
 #       conta criada pela CLI já nasce confirmada; criar de
 #       novo é erro.
+#   docker compose [globais] run [flags] sonda <args...>
+#     → o transporte do ticket #22: registra a invocação em
+#       E2E_GTS_STUB_REDE/docker.log (serviço, volumes e
+#       comando) e despacha os args pro stub da API
+#       (E2E_GTS_STUB_CURL, ou E2E_CURL) — é o papel que a
+#       imagem de curl pinada faz dentro da rede selada.
+#       As globais do compose (--project-directory, -f,
+#       --profile...) são puladas, como o compose real.
 #
 # Qualquer outra chamada é erro nomeado no stderr: o stub
 # não finge o que o provisionamento não usa.
@@ -28,7 +36,61 @@ if [ "${1:-}" != "compose" ]; then
 fi
 shift
 
+# globais do compose, antes do subcomando: pula flag e, nas
+# que têm valor, o valor junto
+while [ $# -gt 0 ]; do
+  case $1 in
+    --project-directory | --file | -f | --profile | --env-file | --project-name | -p | --ansi | --parallel)
+      shift 2
+      ;;
+    -*)
+      shift
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
 case "${1:-}" in
+  run)
+    shift
+    # flags do run: as de valor são registradas quando são
+    # volumes (é a montagem que a prova confere); o resto é
+    # pulado até o nome do serviço
+    while [ $# -gt 0 ]; do
+      case $1 in
+        -v | --volume)
+          printf 'run volume=%s\n' "$2" >>"$REDE/docker.log"
+          shift 2
+          ;;
+        -e | --env | --entrypoint | --name | -w | --workdir | -u | --user)
+          shift 2
+          ;;
+        -*)
+          shift
+          ;;
+        *)
+          break
+          ;;
+      esac
+    done
+    servico=${1:-}
+    shift || true
+    if [ "$servico" != "sonda" ]; then
+      printf 'stub docker: run só no serviço sonda (veio: %s)\n' \
+        "$servico" >&2
+      exit 1
+    fi
+    printf 'run servico=%s\n' "$servico" >>"$REDE/docker.log"
+    printf 'run comando=%s\n' "$*" >>"$REDE/docker.log"
+    CURL_STUB=${E2E_GTS_STUB_CURL:-${E2E_CURL:-}}
+    if [ -z "$CURL_STUB" ]; then
+      printf 'stub docker: run sem E2E_GTS_STUB_CURL/E2E_CURL\n' >&2
+      exit 1
+    fi
+    exec "$CURL_STUB" "$@"
+    ;;
   up | down | config | ps)
     exit 0
     ;;

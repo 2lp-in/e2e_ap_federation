@@ -14,15 +14,18 @@
 # o provisionamento DUAS vezes tem que dar verde nas duas
 # (a segunda não duplica conta nem P1).
 #
-# E a correção do ticket #20: a rodada usa PORTA
-# CUSTOMIZADA (E2E_GTS_PORTA, sem E2E_GTS_URL — a URL é
-# derivada) e o stub da API registra os argumentos das
-# chamadas: a prova confere que o wrapper do
-# provisionamento passou --resolve probe.local:<porta>
-# e --cacert da raiz extraída do Caddy (o stub do docker
-# entrega uma raiz de mentira no `compose cp`). No fim, o
-# harness copiado SOZINHO (sem E2E_GTS_DRIVER) tem que
-# morrer com ERR_PROVISIONAMENTO_ARVORE.
+# E a correção do ticket #22 (pós-2ª rodada do
+# tulipa-infra#303): NÃO há porta publicada — o stub do
+# docker registra as invocações `compose run` da sonda e
+# o stub da API registra os argumentos das chamadas: a
+# prova confere que toda a HTTP passou pelo transporte
+# novo (serviço sonda, --cacert /ca/ca-raiz.crt, URL
+# https://probe.local sem porta) e que NENHUMA chamada
+# usou --resolve ou loopback (o desenho do #20, morto
+# pela causa raiz do Engine 29.2.1). O compose e o
+# env.example não podem ter porta nem E2E_GTS_PORTA. No
+# fim, o harness copiado SOZINHO (sem E2E_GTS_DRIVER) tem
+# que morrer com ERR_PROVISIONAMENTO_ARVORE.
 #
 # A prova contra o GtS de verdade é a prova viva na área do
 # obizero (docs/gotosocial.md, pendência nomeada do #5).
@@ -52,7 +55,6 @@ export E2E_CURL=$STUB_CURL
 export E2E_GTS_CURL=$STUB_CURL
 export E2E_GTS_DIRETORIO=$TMP/harness
 export E2E_GTS_DRIVER=$RAIZ/drivers/gotosocial/driver.sh
-export E2E_GTS_PORTA=18499
 export E2E_RUN_ID=provisionamento-teste
 export E2E_ESPERA_INTERVALO=0.2
 export E2E_TIMEOUT_BOOT=15
@@ -88,18 +90,36 @@ fi
 confere ".env ganhou o E2E_GTS_TOKEN" \
   grep -q '^E2E_GTS_TOKEN=token-' "$TMP/harness/.env"
 
-# o wrapper do #20 foi exercitado de verdade: as chamadas
-# (do provisionamento e do driver) chegaram ao stub com o
-# --resolve da porta customizada e o --cacert da raiz
-confere "wrapper injetou --resolve probe.local:18499:127.0.0.1" \
-  grep -q '^resolve probe.local:18499:127.0.0.1$' \
+# o transporte do #22 foi exercitado de verdade: toda a
+# HTTP (do provisionamento e do driver) passou pelo
+# `compose run` da sonda, com o --cacert da raiz montada
+# em /ca e a URL sem porta — e nenhuma chamada usou o
+# desenho morto do #20 (--resolve pro loopback)
+confere "transporte passou pelo compose run da sonda" \
+  grep -q '^run servico=sonda$' \
+  "$TMP/rede/docker.log"
+confere "sonda montou a raiz da CA em /ca" \
+  grep -q '^run volume=.*/\.bancada:/ca:ro$' \
+  "$TMP/rede/docker.log"
+confere "chamadas com --cacert /ca/ca-raiz.crt" \
+  grep -q '^cacert /ca/ca-raiz\.crt$' \
   "$TMP/rede/chamadas.log"
-confere "wrapper injetou --cacert da raiz extraída" \
-  grep -q '^cacert .*/ca-raiz\.crt$' \
+confere "URL sem porta (https://probe.local/...)" \
+  grep -q '^url https://probe\.local/' \
   "$TMP/rede/chamadas.log"
-confere "URL derivada carrega a porta customizada" \
-  grep -q '^url https://probe\.local:18499/' \
-  "$TMP/rede/chamadas.log"
+confere "nenhuma chamada com --resolve" \
+  bash -c "! grep -q '^resolve ' '$TMP/rede/chamadas.log'"
+confere "nenhuma chamada pro loopback do host" \
+  bash -c "! grep -q '127\.0\.0\.1' '$TMP/rede/chamadas.log'"
+confere "wrapper persistido em .bancada/ pro reuso da rodada" \
+  test -x "$TMP/harness/.bancada/curl-bancada.sh"
+confere "raiz da CA persistida em .bancada/" \
+  grep -q 'raiz-de-ca-de-mentira-da-bancada' \
+  "$TMP/harness/.bancada/ca-raiz.crt"
+confere "compose sem porta publicada e sem interpolação de porta" \
+  bash -c "! grep -qE '^[[:space:]]+ports:|\\\$\\{E2E_GTS_PORTA' '$RAIZ/servidores/gotosocial/compose.yaml'"
+confere "env.example sem a chave E2E_GTS_PORTA" \
+  bash -c "! grep -q '^E2E_GTS_PORTA=' '$RAIZ/servidores/gotosocial/env.example'"
 
 # a alice enxerga o próprio P1 pelo driver (o passo 1,
 # confirmado pela superfície do instrumento)
@@ -128,20 +148,18 @@ else
   FALHOU=1
 fi
 
-# terceira vez, SEM E2E_GTS_PORTA em lugar nenhum: o
-# padrão da bancada (18443) é quem tem que aparecer no
-# --resolve — é a porta do smoke do #188, não a 443
-if env -u E2E_GTS_PORTA "$TMP/harness/provisionar.sh" \
-  >"$TMP/prov-3.log" 2>&1; then
-  printf 'ok - provisionamento (3ª vez, sem porta) sai 0\n'
+# terceira vez: o wrapper persistido em .bancada/ é
+# regenerado sem erro e o transporte segue sendo a sonda
+# (nenhuma regressão pro desenho de porta do #20)
+if "$TMP/harness/provisionar.sh" >"$TMP/prov-3.log" 2>&1; then
+  printf 'ok - provisionamento (3ª vez) sai 0\n'
 else
-  printf 'FALHA - provisionamento (3ª vez, sem porta):\n'
+  printf 'FALHA - provisionamento (3ª vez):\n'
   cat "$TMP/prov-3.log"
   FALHOU=1
 fi
-confere "sem porta configurada, --resolve usa o padrão 18443" \
-  grep -q '^resolve probe.local:18443:127.0.0.1$' \
-  "$TMP/rede/chamadas.log"
+confere "3ª vez ainda sem --resolve nenhum" \
+  bash -c "! grep -q '^resolve ' '$TMP/rede/chamadas.log'"
 
 # o harness copiado sozinho (a árvore sem drivers/, lib/
 # e corpus/, e sem E2E_GTS_DRIVER pra salvá-lo) morre com

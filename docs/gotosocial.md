@@ -28,45 +28,72 @@ superseriousbusiness/gotosocial:0.22.6@sha256:6bf55df3624400b791f33a18eceb4aa640
 
 ## Harness (`servidores/gotosocial/`)
 
-Dois serviços, um projeto Compose, na área da bancada do
+Dois serviços permanentes e um utilitário efêmero (a
+sonda, só durante uma chamada), um projeto Compose, na
+área da bancada do
 obizero (tulipa-infra#188):
 
 | Serviço | Papel | Teto |
 | --- | --- | --- |
 | `gotosocial` | o test server, HTTP puro na porta 8080 interna | 512 MiB / 1 CPU |
 | `caddy` | borda TLS única da bancada (`tls internal`), alias de rede `probe.local` | 128 MiB / 0,25 CPU |
+| `sonda` | utilitário efêmero de transporte do host (profile `sonda`; só existe durante uma chamada) | 64 MiB / 0,25 CPU |
 
 O Caddy também é pinado, pelo mesmo caminho (registro,
 2026-12-21): `caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0`.
 
+E a sonda, idem (registro, 2026-12-22, correção do ticket
+#22): `curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c`
+— o digest da variante amd64, pra conferência:
+`sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a`.
+
 - **Rede selada**: rede `bancada` com `internal: true` e
-  sub-rede própria; o Caddy é o único serviço com porta
-  publicada, e só em `127.0.0.1` (loopback do host da
-  bancada, padrão do #188). Nenhum domínio público, nenhum
-  vhost no Caddy de produção. Os domínios da bancada
-  (`probe.local`, `tested.local`) resolvem dentro da rede
-  pelos aliases dos serviços; a CA interna do Caddy é
-  injetada nos contêineres que federam (volume `caddy_data`
-  compartilhado, consumo pelo SUT é do harness dele).
-- **Porta do host parametrizada** (correção do ticket #20,
-  pós-laudo do tulipa-infra#303): a porta publicada é
-  `127.0.0.1:${E2E_GTS_PORTA:-18443}:443` — a 443 do host
-  é do Caddy de produção do obizero e a bancada não a
-  disputa; o padrão **18443** é a porta do smoke do
-  tulipa-infra#188. A chave mora no `.env` do harness
-  (ou no ambiente) e o provisionamento deriva a URL
-  efetiva dela (`E2E_GTS_URL` explícita, quando dada,
-  vence a derivação).
-- **Resolução e CA no host** (idem #20): o host da área
-  **não** resolve `probe.local` e nada aqui edita
-  `/etc/hosts`. Quem fala com o test server a partir do
-  host é o provisionamento (e, por ele, o driver), sempre
-  por um **wrapper de curl** com
-  `--resolve probe.local:<porta>:127.0.0.1` e
-  `--cacert <raiz da CA interna>` — a raiz é extraída do
-  contêiner do Caddy pelo próprio provisionamento (ver
-  abaixo). Nada de `-k`: sem a raiz da CA, o
-  provisionamento morre com erro nomeado.
+  sub-rede própria; **nenhum serviço tem porta publicada**
+  (correção do ticket #22, abaixo). Nenhum domínio
+  público, nenhum vhost no Caddy de produção. Os domínios
+  da bancada (`probe.local`, `tested.local`) resolvem
+  dentro da rede pelos aliases dos serviços; a CA interna
+  do Caddy é injetada nos contêineres que federam (volume
+  `caddy_data` compartilhado, consumo pelo SUT é do
+  harness dele).
+- **Nenhuma porta publicada** (correção do ticket #22,
+  pós-2ª rodada do tulipa-infra#303): a 1ª correção (#20)
+  publicava `127.0.0.1:${E2E_GTS_PORTA:-18443}:443` no
+  caddy — e a 2ª rodada provou, pelo inspect, que no
+  Docker Engine 29.2.1 uma rede `internal: true` **não
+  cria gateway nem encaminha `ports:` pro host** quando o
+  contêiner está só nela (`PortBindings` presente,
+  `NetworkSettings.Ports` todo `null`): a sonda
+  `GTS_BOOT` esperou 180s por uma porta que nunca abriu.
+  Em vez de furar o selo pra publicação valer, a
+  publicação **some**: `ports:` fora do compose e a chave
+  `E2E_GTS_PORTA` fora de tudo.
+- **Transporte do host = sonda dentro da rede** (idem
+  #22): quem fala com o test server a partir do host é o
+  provisionamento (e, por ele, o driver), sempre por um
+  **wrapper** que roda o curl **dentro** da rede selada:
+  `docker compose run --rm` do serviço `sonda` (profile
+  `sonda`, imagem de curl pinada acima), ligado só à rede
+  `bancada`. Dentro dela, `probe.local` resolve pelo
+  alias, como pra qualquer contêiner da bancada, e o TLS
+  é conferido pela raiz da CA interna, montada de
+  `.bancada/ca-raiz.crt` do harness (extraída do contêiner
+  do Caddy pelo próprio provisionamento, ver abaixo) em
+  `/ca/ca-raiz.crt` — `--cacert` sempre, nada de `-k`,
+  nada de `--resolve`, nada de `/etc/hosts`. As montagens
+  do `run` são de **identidade de caminho** (raiz do repo,
+  tmp do provisionamento, estado do driver), pra `-o`,
+  `-F @arquivo` e jar de cookies valerem com os mesmos
+  caminhos dos dois lados da chamada. A URL volta a ser
+  `https://probe.local` pura, sem porta (`E2E_GTS_URL`
+  explícita, quando dada, segue vencendo).
+- **Passo 0 continua de pé — e mais forte**: a rede
+  segue `internal: true`, sem gateway nenhum; a tentativa
+  de egresso do passo 0 da coreografia passa a ser feita
+  **de dentro da rede, pela própria sonda** (que prova, de
+  quebra, que o transporte está na rede certa), e some a
+  última superfície no host: nenhuma porta publicada,
+  conferível no `docker compose ps` e no inspect.
 - **Árvore completa** (idem #20): o provisionamento
   consome `drivers/`, `lib/` e `corpus/` a partir da raiz
   do repo — o harness **não é copiável sozinho** pra área;
@@ -97,26 +124,30 @@ Sobe → espera → provisiona → verifica, sem passo manual e
 sem `sleep` de sincronização (toda espera é o `esperar` da
 `lib/`, com sonda e timeout nomeados):
 
-0. **Árvore e porta**: resolve a raiz do repo (da posição
+0. **Árvore**: resolve a raiz do repo (da posição
    do harness, ou de `E2E_GTS_DRIVER` quando explícito) e
    confere `drivers/`, `lib/` e `corpus/` — árvore
    incompleta é `ERR_PROVISIONAMENTO_ARVORE`, antes de
-   subir qualquer contêiner. A porta efetiva sai de
-   `E2E_GTS_PORTA` (ambiente ou `.env`; padrão 18443) e a
-   URL efetiva é derivada dela, salvo `E2E_GTS_URL`
-   explícita.
+   subir qualquer contêiner. A URL efetiva é
+   `https://probe.local`, salvo `E2E_GTS_URL` explícita
+   (sem porta desde o #22: não há porta nenhuma no host).
 1. **Boot**: `docker compose up -d`; em seguida, **extrai
    a raiz da CA interna** do contêiner do Caddy
    (`docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt`,
    com espera nomeada `GTS_CA` — o Caddy gera a PKI na
-   subida) e monta o wrapper de curl
-   (`--resolve probe.local:<porta>:127.0.0.1 --cacert
-   <raiz>`) que todas as chamadas HTTP seguintes usam —
-   as do próprio provisionamento e as do driver, pela
-   exportação de `E2E_GTS_CURL`. Extração que falha é
+   subida) pra `.bancada/ca-raiz.crt` do harness e monta o
+   wrapper de transporte (o `docker compose run` da sonda
+   com `--cacert /ca/ca-raiz.crt`, ticket #22) que todas as
+   chamadas HTTP seguintes usam — as do próprio
+   provisionamento e as do driver, pela exportação de
+   `E2E_GTS_CURL`. O wrapper fica em
+   `.bancada/curl-bancada.sh`, ao lado da raiz da CA, pra
+   rodada reusar o mesmo transporte depois do
+   provisionamento. Extração que falha é
    `ERR_PROVISIONAMENTO_CA`, nunca `-k`. Só então a
    espera nomeada `GTS_BOOT` sonda
-   `GET /api/v1/instance` até responder.
+   `GET /api/v1/instance` — **por dentro da rede**, pela
+   sonda — até responder.
 2. **Usuária**: se `alice` ainda não existe (lookup público
    da API), cria pela CLI do próprio GtS dentro do
    contêiner — `gotosocial admin account create --username
@@ -235,16 +266,18 @@ Esta VM não tem runtime de contêiner, e a prova viva é na
   federação: é o mesmo padrão de prova do #4.
 - **Provisionamento sobre stubs**
   (`tests/provisionar-gotosocial.sh`): o stub do docker
-  simula `compose up/exec/cp` (o `cp` entrega uma raiz de
-  CA de mentira) e o stub da API registra os argumentos
-  das chamadas — a prova confere o provisionamento verde
-  **duas vezes** (repetição sem duplicar), com **porta
-  customizada** e o **wrapper exercitado**: o registro
-  mostra o `--resolve probe.local:<porta>:127.0.0.1` e o
-  `--cacert` da raiz extraída nas chamadas reais do
-  provisionamento e do driver. A mesma prova roda o
-  harness copiado **sozinho** (sem `E2E_GTS_DRIVER`) e
-  exige a morte nomeada `ERR_PROVISIONAMENTO_ARVORE`.
+  simula `compose up/exec/cp/run` (o `cp` entrega uma raiz
+  de CA de mentira; o `run` da sonda despacha pro stub da
+  API e registra a invocação) e o stub da API registra os
+  argumentos das chamadas — a prova confere o
+  provisionamento verde **duas vezes** (repetição sem
+  duplicar) com o **transporte novo exercitado**: o
+  registro do stub mostra o `run` do serviço `sonda`, o
+  `--cacert /ca/ca-raiz.crt` e a URL `https://probe.local`
+  sem porta — e **nenhum** `--resolve` em chamada nenhuma
+  (correção do #22). A mesma prova roda o harness copiado
+  **sozinho** (sem `E2E_GTS_DRIVER`) e exige a morte
+  nomeada `ERR_PROVISIONAMENTO_ARVORE`.
 - **Compose**: sem binário `docker`/`docker compose` nesta
   VM, a validação é a do YAML (parse completo) + a
   conferência dos pinos e limites contra este documento;
@@ -256,12 +289,16 @@ Esta VM não tem runtime de contêiner, e a prova viva é na
 O passo 1 da coreografia contra o GtS de verdade — subir
 na área do tulipa-infra#188 e verificar pelo runner — **não
 roda desta VM** e não se improvisa acesso ao obizero fora
-do blau-ops/AGY. A primeira tentativa de despacho
-(tulipa-infra#303, 2026-12-22) foi **interrompida antes de
-subir qualquer contêiner** pelos 3 impedimentos que a
-correção do ticket #20 resolveu neste documento (porta,
-resolução+CA, árvore). Roteiro exato, pra redespachar
-pelo #303 depois do merge do #20:
+do blau-ops/AGY. Histórico das tentativas no
+tulipa-infra#303: a 1ª (2026-12-22) parou antes de subir
+contêiner, nos 3 impedimentos que o #20 corrigiu (porta
+fixa, resolução+CA, árvore); a 2ª (main `f699995`) subiu
+tudo e respondeu por dentro, mas a porta publicada nunca
+abriu no host — a causa raiz (rede `internal: true` sem
+gateway nem encaminhamento de `ports:` no Engine 29.2.1)
+e a correção são o ticket #22, desenhado acima. Roteiro
+exato, pra **redespachar pelo #303 depois do merge do
+#22**:
 
 1. Na área `/home/lumen/stacks/trama-bancada/` do obizero,
    copiar o **checkout inteiro** deste repo (main
@@ -269,23 +306,30 @@ pelo #303 depois do merge do #20:
    provisionamento resolve `drivers/`, `lib/` e `corpus/`
    da raiz do repo (correção do #20) — e criar o `.env` em
    `servidores/gotosocial/` a partir do `env.example`, com
-   senha da alice gerada na hora (a porta padrão 18443
-   vale; outra porta é `E2E_GTS_PORTA` nesse `.env`).
+   senha da alice gerada na hora. **Sem porta**: não há
+   mais chave de porta em lugar nenhum.
 2. `docker compose config` — valida o compose no runtime
-   real (a prova que falta aqui), com a porta
-   parametrizada resolvida.
+   real (a prova que falta aqui), com o serviço `sonda`
+   presente sob o profile dele.
 3. `./provisionar.sh` (de `servidores/gotosocial/`) — tem
    que terminar verde, com as verificações do passo 6 dele
    passando (WebFinger, ator com `publicKey`, P1
    observável). É ele quem extrai a CA interna e monta o
-   wrapper de curl: nenhum passo manual de resolução ou de
-   certificado entra no roteiro.
-4. Conferir os tetos: `docker stats` do conjunto dentro de
-   1 GiB / 1 CPU durante o provisionamento.
-5. `docker compose down -v` — a área volta ao vazio; o
+   wrapper da sonda: nenhum passo manual de resolução, de
+   certificado ou de porta entra no roteiro.
+4. **Passo 0 ao vivo**: com o conjunto de pé, a tentativa
+   de egresso de dentro da rede falha — pela sonda:
+   `docker compose --profile sonda run --rm sonda https://example.com`
+   tem que **falhar** (é a prova negativa de vazamento); e
+   `docker compose ps` + `ss -tuln` no host mostram
+   **nenhuma porta publicada** pela bancada.
+5. Conferir os tetos: `docker stats` do conjunto dentro de
+   1 GiB / 1 CPU durante o provisionamento (a sonda é
+   efêmera e entra na conta enquanto roda).
+6. `docker compose down -v` — a área volta ao vazio; o
    pacote da prova (saída do provisionamento + `docker
-   compose config` + stats) é anexado ao ticket #6, cuja
-   rodada inaugural consome esta peça.
+   compose config` + prova do passo 0 + stats) é anexado
+   ao ticket #6, cuja rodada inaugural consome esta peça.
 
 Se o passo 3 falhar na dança do formulário OAuth (o único
 trecho que a documentação não fixa campo a campo), o
@@ -294,6 +338,16 @@ real anexada ao ticket — nunca contornar com token manual.
 
 ## Decisões recusadas
 
+- **Caddy em segunda rede bridge pra publicação valer**
+  (hipótese do laudo da 2ª rodada do tulipa-infra#303,
+  recusada no #22): bridge comum dá ao caddy gateway, NAT
+  e DNS do host — egresso estrutural pra internet no
+  serviço de borda, furando o selo da SPEC-001; e as
+  variantes de contenção (masquerade desligado e afins)
+  são comportamento não provado do Engine 29.2.1 — a
+  correção não pode depender de comportamento de runtime
+  não demonstrado justamente onde a 2ª rodada quebrou. A
+  sonda não pede exceção ao selo: nasce dentro dele.
 - **Postgres pro GtS da bancada**: peso sem função — uma
   usuária, estado descartável, sqlite em volume basta e o
   conjunto fica dentro do teto de 1 GiB.
