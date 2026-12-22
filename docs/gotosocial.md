@@ -111,9 +111,12 @@ E a sonda, idem (registro, 2026-12-22, correção do ticket
   provisionamento em 777 (é efêmero, some no fim da
   rodada, e o jar de cookies vive só dentro dele),
   diretório de estado criado pelo `provisionar.sh` em 777
-  antes de o wrapper ser gerado, e legibilidade conferida
-  nos arquivos do corpus que a sonda lê por montagem
-  (`-F @arquivo`). Permissão que não puder ser garantida
+  antes de o wrapper ser gerado, e a foto do corpus — que
+  a sonda lê pela montagem da raiz, no `-F @arquivo` do
+  avatar e da mídia — com o 644 garantido no lugar (o
+  checkout nasce com o umask de quem copiou: 660 sob
+  umask 007, e o git não versiona modo fora do bit
+  executável). Permissão que não puder ser garantida
   é `ERR_PROVISIONAMENTO_PERMISSAO`, nomeada — nunca
   contorno silencioso.
 - **Passo 0 continua de pé — e mais forte**: a rede
@@ -177,9 +180,9 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
    wrapper ser gerado, o provisionamento **garante as
    permissões da classe do #24**: tmp em 777, `.bancada/`
    em 755, a raiz extraída em 644, o diretório de estado
-   criado por ele (nunca pelo daemon) em 777 e os
-   arquivos do corpus legíveis — modo aplicado e
-   conferido, senão `ERR_PROVISIONAMENTO_PERMISSAO`.
+   criado por ele (nunca pelo daemon) em 777 e a foto do
+   corpus em 644 no lugar — modo aplicado e conferido,
+   senão `ERR_PROVISIONAMENTO_PERMISSAO`.
    Só então a
    espera nomeada `GTS_BOOT` sonda
    `GET /api/v1/instance` — **por dentro da rede**, pela
