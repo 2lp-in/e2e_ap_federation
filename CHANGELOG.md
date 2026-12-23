@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Harness do GoToSocial pós-5ª rodada da prova viva (#29,
+  laudo do tulipa-infra#303): os passos 0, 1 e 2 ficaram
+  verdes — a correção do #27 funcionou na ponta — e a
+  rodada parou no passo 3: o bloco OAuth do
+  provisionamento seguia um fluxo que o GoToSocial
+  0.22.6 real não tem, em **quatro divergências**
+  sondadas ao vivo (a sessão OAuth nasce na abertura do
+  `/oauth/authorize`, que responde 303; o login válido
+  responde 302, não 200; a página de consentimento não
+  tem campo nomeado nenhum; e o POST do consentimento
+  responde 302 com o código no `Location`, não 200 com
+  o código no corpo). A seção 3 do `provisionar.sh` foi
+  reescrita pro fluxo real, com cada passo esperando o
+  seu código exato e morte nomeada no passo que
+  divergir. O stub da API passou a simular o estado de
+  sessão do lado do servidor (authorize fora de ordem
+  responde o 500 real do 0.22.6), o vermelho reproduziu
+  o erro exato da rodada (`login recusado (HTTP 302)`)
+  e a mutação manual foi 4/4.
 - Harness do GoToSocial pós-4ª rodada da prova viva (#27,
   laudo do tulipa-infra#303): o passo 1 ficou verde
   inteiro e a rodada parou no passo 2 — a conta criada
