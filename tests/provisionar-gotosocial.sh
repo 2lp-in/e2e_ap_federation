@@ -26,6 +26,22 @@
 # provisionamento, a 1ª execução morre em GTS_USUARIA,
 # como na rodada real.
 #
+# E a correção do ticket #29 (pós-5ª rodada do
+# tulipa-infra#303): o bloco OAuth seguia um fluxo que o
+# GoToSocial 0.22.6 real não tem — o stub da API agora
+# simula o estado de sessão do lado do servidor (os
+# parâmetros OAuth só são gravados na sessão quando o
+# authorize ABRE o fluxo; login válido responde 302; a
+# página de consentimento não tem input nomeado nenhum;
+# o POST do consentimento responde 302 com o código no
+# Location), e a prova confere a ordem das chamadas no
+# registro de URLs (abertura antes do login, consentimento
+# depois) e a simulação em si, num cenário direto contra
+# o stub: a dança fora de ordem recebe o 500 real do
+# servidor. Com o bloco antigo, a 1ª execução morre com o
+# erro exato da 5ª rodada (ERR_PROVISIONAMENTO_OAUTH:
+# login recusado (HTTP 302)).
+#
 # E a correção do ticket #24 (pós-3ª rodada do
 # tulipa-infra#303): a classe de permissões dos artefatos
 # montados na sonda (uid 100) — o stub do docker simula o
@@ -248,6 +264,33 @@ confere "um restart só no total (repetição não reinicia)" \
 confere "espera GTS_REINICIO confirmada no log da 1ª execução" \
   grep -q 'GTS_REINICIO' "$TMP/prov-1.log"
 
+# a ordem do #29 no registro de URLs do stub da API: a
+# abertura no authorize (com os parâmetros) vem ANTES do
+# login, e a leitura do consentimento (authorize puro,
+# sem query — quem carrega os parâmetros é a sessão) vem
+# DEPOIS; e cada rodada dança uma vez só (3 rodadas
+# verdes até aqui, 3 logins)
+LINHA_ABERTURA=$(grep -nF 'url https://probe.local/oauth/authorize?client_id=' \
+  "$TMP/rede/chamadas.log" | head -n 1 | cut -d: -f1)
+LINHA_LOGIN=$(grep -nF 'url https://probe.local/auth/sign_in' \
+  "$TMP/rede/chamadas.log" | head -n 1 | cut -d: -f1)
+LINHA_CONSENT=$(grep -n '^url https://probe\.local/oauth/authorize$' \
+  "$TMP/rede/chamadas.log" | head -n 1 | cut -d: -f1)
+confere "abertura no authorize registrada" \
+  test -n "$LINHA_ABERTURA"
+confere "login registrado" \
+  test -n "$LINHA_LOGIN"
+confere "leitura do consentimento registrada" \
+  test -n "$LINHA_CONSENT"
+confere "abertura ANTES do login (a ordem do #29)" \
+  bash -c "[ -n '$LINHA_ABERTURA' ] && [ -n '$LINHA_LOGIN' ] && [ '$LINHA_ABERTURA' -lt '$LINHA_LOGIN' ]"
+confere "consentimento DEPOIS do login (a ordem do #29)" \
+  bash -c "[ -n '$LINHA_LOGIN' ] && [ -n '$LINHA_CONSENT' ] && [ '$LINHA_LOGIN' -lt '$LINHA_CONSENT' ]"
+confere "um login só por rodada (3 no total)" \
+  bash -c "[ \$(grep -cxF 'url https://probe.local/auth/sign_in' '$TMP/rede/chamadas.log') -eq 3 ]"
+confere "uma abertura só por rodada (3 no total)" \
+  bash -c "[ \$(grep -cF 'url https://probe.local/oauth/authorize?client_id=' '$TMP/rede/chamadas.log') -eq 3 ]"
+
 # o harness copiado sozinho (a árvore sem drivers/, lib/
 # e corpus/, e sem E2E_GTS_DRIVER pra salvá-lo) morre com
 # o erro nomeado da árvore, antes de subir contêiner
@@ -327,6 +370,88 @@ else
   cat "$TMP/mudo.log"
   FALHOU=1
 fi
+
+# e a simulação do stub é a do servidor real (ticket
+# #29), provada direto contra o stub da API: a dança FORA
+# de ordem — login primeiro, authorize depois — recebe o
+# 500 real do 0.22.6, com a mensagem dele; e a abertura
+# do authorize numa sessão nova responde 303 pro sign_in
+# gravando o cookie da sessão. (Este cenário roda DEPOIS
+# das contagens de chamadas: ele também chama o stub e
+# acrescentaria linhas ao chamadas.log.)
+JAR_CEN=$TMP/jar-cenario
+JAR_ABERT=$TMP/jar-abertura
+CORPO_CEN=$TMP/corpo-cenario
+chama_stub() {
+  # chama_stub <metodo> <url> [args...]: imprime o código
+  # HTTP; o corpo fica em $CORPO_CEN
+  local metodo=$1 url=$2
+  shift 2
+  "$STUB_CURL" -sS -X "$metodo" "$url" \
+    -o "$CORPO_CEN" -w '%{http_code}' "$@"
+}
+COD=$(chama_stub POST https://probe.local/auth/sign_in \
+  -c "$JAR_CEN" \
+  --data-urlencode "username=alice@probe.local" \
+  --data-urlencode "password=senha-de-teste-da-bancada")
+confere "cenário: login sem abertura responde 302" \
+  test "$COD" = "302"
+COD=$(chama_stub GET \
+  "https://probe.local/oauth/authorize?client_id=app-cenario&redirect_uri=urn:ietf:wg:oauth:2.0:oob&response_type=code&scope=read+write" \
+  -b "$JAR_CEN")
+confere "cenário: authorize depois do login responde 500" \
+  test "$COD" = "500"
+confere "cenário: o 500 é o do servidor (redirect_uri fora da sessão)" \
+  grep -q 'key redirect_uri not found in session' "$CORPO_CEN"
+COD=$(chama_stub GET \
+  "https://probe.local/oauth/authorize?client_id=app-cenario&redirect_uri=urn:ietf:wg:oauth:2.0:oob&response_type=code&scope=read+write" \
+  -c "$JAR_ABERT")
+confere "cenário: abertura do authorize responde 303" \
+  test "$COD" = "303"
+confere "cenário: abertura grava o cookie da sessão no jar" \
+  grep -q 'gotosocial-probe.local=sessao-' "$JAR_ABERT"
+# e a dança CERTA, dirigida à mão contra o stub, fecha o
+# ciclo inteiro — é a fidelidade da simulação provada
+# passo a passo, independente do provisionamento:
+# abertura (303 + cookie) → login (302) → consentimento
+# (200, formulário sem input nomeado, como a página real)
+# → aprovação (302, código no Location) → token
+JAR_DANCA=$TMP/jar-danca
+CABEC_DANCA=$TMP/cabec-danca
+COD=$(chama_stub GET \
+  "https://probe.local/oauth/authorize?client_id=app-cenario&redirect_uri=urn:ietf:wg:oauth:2.0:oob&response_type=code&scope=read+write" \
+  -c "$JAR_DANCA")
+confere "cenário: abertura da dança responde 303" \
+  test "$COD" = "303"
+COD=$(chama_stub POST https://probe.local/auth/sign_in \
+  -b "$JAR_DANCA" -c "$JAR_DANCA" \
+  --data-urlencode "username=alice@probe.local" \
+  --data-urlencode "password=senha-de-teste-da-bancada")
+confere "cenário: login da dança responde 302" \
+  test "$COD" = "302"
+COD=$(chama_stub GET https://probe.local/oauth/authorize \
+  -b "$JAR_DANCA")
+confere "cenário: consentimento da dança responde 200" \
+  test "$COD" = "200"
+confere "cenário: página de consentimento tem o formulário" \
+  grep -q 'action="/oauth/authorize"' "$CORPO_CEN"
+confere "cenário: consentimento NÃO tem input nomeado (como a página real)" \
+  bash -c "! grep -q 'name=\"' '$CORPO_CEN'"
+COD=$(chama_stub POST https://probe.local/oauth/authorize \
+  -b "$JAR_DANCA" -D "$CABEC_DANCA")
+confere "cenário: aprovação da dança responde 302" \
+  test "$COD" = "302"
+CODIGO_CEN=$(sed -n 's/^[Ll]ocation: //p' "$CABEC_DANCA" \
+  | tr -d '\r' \
+  | sed -n 's/.*[?&]code=\([^&[:space:]]*\).*/\1/p' | head -n 1)
+confere "cenário: código da dança veio no Location" \
+  test -n "$CODIGO_CEN"
+COD=$(chama_stub POST https://probe.local/oauth/token \
+  --data "grant_type=authorization_code&code=$CODIGO_CEN&client_id=app-cenario&client_secret=segredo&redirect_uri=urn:ietf:wg:oauth:2.0:oob")
+confere "cenário: troca pelo token responde 200" \
+  test "$COD" = "200"
+confere "cenário: token emitido na troca" \
+  grep -q '"access_token": "token-' "$CORPO_CEN"
 
 if [ "$FALHOU" -eq 0 ]; then
   printf 'TESTE PROVISIONAMENTO GOTOSOCIAL: VERDE\n'

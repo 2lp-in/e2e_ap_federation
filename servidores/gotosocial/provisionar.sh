@@ -63,6 +63,22 @@
 # confirmada; não há confirmar/promover no script) —
 # comando administrativo futuro já nasce sob a régua.
 #
+# OAuth (ticket #29, pós-5ª rodada do
+# tulipa-infra#303): a sessão do fluxo nasce na ABERTURA
+# do /oauth/authorize — é ela quem grava redirect_uri e
+# os parâmetros do app na sessão (e responde 303 pro
+# sign_in); o login vem depois, com o cookie dessa
+# sessão, e responde 302 (não 200); a página de
+# consentimento não tem campo nenhum a colher (só o
+# botão de aprovação); o POST dela, de corpo vazio,
+# responde 302 com o código no cabeçalho Location.
+# Régua da seção 3: cada passo espera o seu código
+# exato — divergência morre nomeada no passo que
+# divergiu, nunca empurrada pro passo seguinte.
+# Authorize chamado sobre sessão nascida no sign_in é
+# 500 no servidor real ("key redirect_uri not found in
+# session"): a ordem é a correção, não a tolerância.
+#
 # Permissões (ticket #24, pós-3ª rodada do
 # tulipa-infra#303): a sonda roda como uid 100
 # (curlimages/curl) e lê/escreve os artefatos montados
@@ -339,7 +355,8 @@ else
 fi
 
 # ----------------------------------------------------------------
-# 3. Token da API (fluxo OAuth documentado, scriptado)
+# 3. Token da API (fluxo OAuth do 0.22.6, na ordem real —
+#    ticket #29)
 # ----------------------------------------------------------------
 
 cod=$(cod_http POST "$URL/api/v1/apps" \
@@ -351,32 +368,42 @@ CSEG=$(jq -r '.client_secret // ""' "$CORPO")
 [ -n "$CID" ] && [ -n "$CSEG" ] \
   || morrer OAUTH "aplicação sem client_id/client_secret"
 
-cod=$(cod_http GET "$URL/auth/sign_in" -c "$JAR")
-[ "$cod" = "200" ] || morrer OAUTH "GET /auth/sign_in devolveu $cod"
+# a dança web, na ordem que o servidor real impõe
+# (sondagem ao vivo da 5ª rodada do tulipa-infra#303):
+# quem abre o fluxo é o authorize — ele grava os
+# parâmetros na sessão e responde 303 pro sign_in; o
+# login, com o cookie dessa sessão, responde 302; a
+# página de consentimento não tem campo a colher; e o
+# POST dela responde 302 com o código no Location
+CABEC=$TMP/cabecalhos
+cod=$(cod_http GET "$URL/oauth/authorize?client_id=$CID&redirect_uri=urn:ietf:wg:oauth:2.0:oob&response_type=code&scope=read+write" \
+  -c "$JAR")
+[ "$cod" = "303" ] \
+  || morrer OAUTH "abertura em GET /oauth/authorize devolveu $cod (esperado o 303 que grava a sessão)"
 cod=$(cod_http POST "$URL/auth/sign_in" -b "$JAR" -c "$JAR" \
   --data-urlencode "username=$EMAIL" \
   --data-urlencode "password=$SENHA")
-[ "$cod" = "200" ] \
+[ "$cod" = "302" ] \
   || morrer OAUTH "login recusado (HTTP $cod) — a senha do .env é a da conta?"
 
-cod=$(cod_http GET "$URL/oauth/authorize?client_id=$CID&redirect_uri=urn:ietf:wg:oauth:2.0:oob&response_type=code&scope=read+write" \
-  -b "$JAR")
+# leitura do consentimento: quem carrega os parâmetros
+# é a sessão, a URL vai pura; a página se reconhece pelo
+# formulário dela — campo nenhum é colhido (não há)
+cod=$(cod_http GET "$URL/oauth/authorize" -b "$JAR")
 [ "$cod" = "200" ] \
-  || morrer OAUTH "GET /oauth/authorize devolveu $cod"
-# o consentimento devolve os campos do formulário (os
-# ocultos e o botão de aprovação): o POST os reenvia como
-# vieram, sem inventar campo
-CAMPOS=$(grep -o 'name="[^"]*" value="[^"]*"' "$CORPO" \
-  | sed -e 's/^name="//' -e 's/" value="/=/' -e 's/"$//' \
-  | paste -sd'&' -)
-[ -n "$CAMPOS" ] \
+  || morrer OAUTH "GET /oauth/authorize (consentimento) devolveu $cod"
+grep -q 'action="/oauth/authorize"' "$CORPO" \
   || morrer OAUTH "página de consentimento sem formulário reconhecível"
-cod=$(cod_http POST "$URL/oauth/authorize" -b "$JAR" --data "$CAMPOS")
-[ "$cod" = "200" ] \
+# aprovação: corpo vazio, e o código out-of-band vem no
+# cabeçalho Location do 302 (/oauth/oob?code=...) —
+# despejado pelo -D, nunca raspado da página humana
+cod=$(cod_http POST "$URL/oauth/authorize" -b "$JAR" -D "$CABEC")
+[ "$cod" = "302" ] \
   || morrer OAUTH "POST /oauth/authorize devolveu $cod"
-CODIGO=$(sed -n 's/.*<code>\([^<]*\)<\/code>.*/\1/p' "$CORPO" | head -n 1)
+CODIGO=$(sed -n 's/^[Ll]ocation: //p' "$CABEC" | tr -d '\r' \
+  | sed -n 's/.*[?&]code=\([^&[:space:]]*\).*/\1/p' | head -n 1)
 [ -n "$CODIGO" ] \
-  || morrer OAUTH "código out-of-band não encontrado na página de retorno"
+  || morrer OAUTH "código out-of-band não encontrado no Location do consentimento"
 
 cod=$(cod_http POST "$URL/oauth/token" \
   --data "grant_type=authorization_code&code=$CODIGO&client_id=$CID&client_secret=$CSEG&redirect_uri=urn:ietf:wg:oauth:2.0:oob")
