@@ -79,6 +79,33 @@
 # 500 no servidor real ("key redirect_uri not found in
 # session"): a ordem é a correção, não a tolerância.
 #
+# Authorized Fetch (ticket #31, pós-6ª rodada do
+# tulipa-infra#303): o documento do ator é superfície de
+# federação e o 0.22.6 o protege com Authorized Fetch —
+# GET /users/alice sem HTTP Signature responde 401
+# ("http request wasn't signed or http signature was
+# invalid: (verifier)"), com Bearer também, e não há
+# flag de servidor pra desligar: o middleware
+# AuthenticateFederatedRequest impõe. A sonda do ator
+# (seção 6) busca ASSINADA, como um par remoto faria:
+# identidade própria da bancada — a identidade-sonda, em
+# sonda/ ao lado deste script (par RSA fixo versionado;
+# o documento público dela é servido pelo Caddy em
+# sonda.local) —, string de assinatura (request-target)
+# host date, Date fresco a cada tentativa, assinatura
+# calculada no host com openssl (a imagem da sonda é só
+# curl, sem openssl; os cabeçalhos viajam como -H pelo
+# wrapper). A ferramenta inteira é conferida no
+# preflight, antes do boot (chave presente, openssl
+# presente, assinar-e-verificar com o par):
+# ERR_PROVISIONAMENTO_ASSINATURA. E pra o daemon
+# VERIFICAR a assinatura, ele desreferencia o keyId —
+# o documento da sonda é HTTPS da CA interna, e a loja
+# de confiança dele ganha essa raiz pelo SSL_CERT_FILE
+# do compose (a montagem /ca-bancada do diretório
+# .bancada): dentro da rede selada, a CA da bancada é a
+# âncora, como o desenho do Caddyfile previa desde o #5.
+#
 # Permissões (ticket #24, pós-3ª rodada do
 # tulipa-infra#303): a sonda roda como uid 100
 # (curlimages/curl) e lê/escreve os artefatos montados
@@ -189,6 +216,33 @@ garante_modo "$TMP" 777
 CORPO=$TMP/corpo
 JAR=$TMP/cookies
 
+# ----------------------------------------------------------------
+# Preflight da assinatura (ticket #31): a ferramenta da
+# busca assinada do ator, conferida ANTES do boot — a
+# espera do passo 6 não é lugar de descobrir chave
+# faltando nem openssl quebrado
+# ----------------------------------------------------------------
+
+SONDA_DIR=$DIR/sonda
+SONDA_CHAVE=$SONDA_DIR/chaves/sonda.priv.pem
+SONDA_PUB=$SONDA_DIR/chaves/sonda.pub.pem
+SONDA_KEY_ID="https://sonda.local/users/sonda#main-key"
+[ -f "$SONDA_CHAVE" ] && [ -f "$SONDA_PUB" ] \
+  || morrer ASSINATURA "identidade-sonda não encontrada em $SONDA_DIR/chaves (sonda.priv.pem/sonda.pub.pem) — a busca do ator sob Authorized Fetch assina com ela"
+command -v openssl >/dev/null 2>&1 \
+  || morrer ASSINATURA "openssl não encontrado no host — a busca do ator sob Authorized Fetch assina com ele"
+# assinar-e-verificar de prova com o par versionado: a
+# ferramenta inteira (chave legível, openssl íntegro,
+# par casado) se prova aqui, uma vez
+printf 'bancada-e2e: prova de assinatura da identidade-sonda\n' \
+  >"$TMP/prova.txt"
+openssl dgst -sha256 -sign "$SONDA_CHAVE" \
+  -out "$TMP/prova.sig" "$TMP/prova.txt" >/dev/null 2>&1 \
+  && openssl dgst -sha256 -verify "$SONDA_PUB" \
+    -signature "$TMP/prova.sig" "$TMP/prova.txt" \
+    >/dev/null 2>&1 \
+  || morrer ASSINATURA "o par da identidade-sonda não assina/verifica — chave ilegível ou par descasado em $SONDA_DIR/chaves"
+
 cod_http() {
   # cod_http <metodo> <url> [args do curl...]: imprime o
   # código HTTP; o corpo vai pra $CORPO.
@@ -212,8 +266,30 @@ sonda_webfinger() {
 }
 
 sonda_ator() {
+  # a busca do ator é ASSINADA (ticket #31): sob
+  # Authorized Fetch, o 0.22.6 só entrega o documento a
+  # quem se apresenta como um par remoto — assinatura
+  # calculada aqui, no host, a cada tentativa (o Date é
+  # fresco: assinatura velha não prova nada), e os
+  # cabeçalhos viajam como -H comuns pelo wrapper da
+  # sonda. Sem assinatura válida, o corpo que volta é o
+  # 401 do middleware — sem publicKey, e a espera expira:
+  # foi a 6ª rodada inteira.
+  local data string b64 host_url
+  data=$(date -u '+%a, %d %b %Y %H:%M:%S GMT')
+  host_url=${URL#*://}
+  host_url=${host_url%%/*}
+  string="(request-target): get /users/alice
+host: $host_url
+date: $data"
+  b64=$(printf '%s' "$string" \
+    | openssl dgst -sha256 -sign "$SONDA_CHAVE" \
+    | openssl base64 -A) || return 1
   cod_http GET "$URL/users/alice" \
-    -H 'Accept: application/activity+json' >/dev/null
+    -H 'Accept: application/activity+json' \
+    -H "Date: $data" \
+    -H "Signature: keyId=\"$SONDA_KEY_ID\",algorithm=\"rsa-sha256\",headers=\"(request-target) host date\",signature=\"$b64\"" \
+    >/dev/null
   grep -q 'publicKey' "$CORPO"
 }
 
@@ -256,6 +332,20 @@ sonda_p1() {
 # 1. Boot — e o transporte por dentro da rede (ticket #22)
 # ----------------------------------------------------------------
 
+# o .bancada nasce ANTES do up (ticket #31): ele é a
+# origem de DUAS montagens — a /ca da sonda (ticket #22)
+# e a /ca-bancada do daemon, a loja de confiança dele
+# pra desreferenciar a identidade-sonda (o SSL_CERT_FILE
+# do compose). Origem de montagem que nasce na criação
+# do contêiner é do daemon, root:root — a classe do
+# ticket #24, na origem das duas montagens
+BANCADA_DIR=$DIR/.bancada
+mkdir -p "$BANCADA_DIR" \
+  || morrer PERMISSAO "não criei $BANCADA_DIR — é a origem das montagens /ca e /ca-bancada"
+# a origem das montagens tem que ser atravessável pelo
+# uid 100 da sonda, qualquer que seja o umask de quem roda
+garante_modo "$BANCADA_DIR" 755
+
 (cd "$DIR" && docker compose up -d) \
   || morrer BOOT "docker compose up falhou em $DIR"
 
@@ -268,12 +358,6 @@ sonda_p1() {
 # que roda o curl pela sonda, conferindo o TLS por ela.
 # Sem a raiz, erro nomeado — nunca -k, nunca --resolve,
 # nunca /etc/hosts, nunca porta.
-BANCADA_DIR=$DIR/.bancada
-mkdir -p "$BANCADA_DIR" \
-  || morrer PERMISSAO "não criei $BANCADA_DIR — é a origem da montagem /ca da sonda"
-# a origem da montagem /ca tem que ser atravessável pelo
-# uid 100 da sonda, qualquer que seja o umask de quem roda
-garante_modo "$BANCADA_DIR" 755
 CA=$BANCADA_DIR/ca-raiz.crt
 extrai_ca() {
   (cd "$DIR" && docker compose cp \

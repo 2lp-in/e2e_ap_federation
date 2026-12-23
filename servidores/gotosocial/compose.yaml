@@ -36,8 +36,27 @@ services:
       # a usuária nasce pelo provisionamento, nunca por
       # cadastro aberto
       GTS_ACCOUNTS_REGISTRATION_OPEN: "false"
+      # a loja de confiança do daemon é a CA da bancada
+      # (correção do ticket #31): sob Authorized Fetch,
+      # verificar a assinatura de um par exige
+      # desreferenciar o keyId dele — e o documento da
+      # identidade-sonda é HTTPS da CA interna, fora da
+      # loja padrão da imagem. A raiz montada abaixo é a
+      # que o provisionamento extrai do Caddy; dentro da
+      # rede selada, é a âncora certa (e a única
+      # necessária: o daemon só busca endereços da
+      # bancada). SSL_CERT_FILE é honrado pela pilha
+      # TLS do processo (Go e OpenSSL).
+      SSL_CERT_FILE: /ca-bancada/ca-raiz.crt
     volumes:
       - gts_data:/gotosocial/storage
+      # o DIRETÓRIO .bancada do harness (não o arquivo):
+      # a montagem de diretório reflete a raiz extraída
+      # dentro dele depois da subida; a do arquivo
+      # prenderia o inode do momento da criação. O
+      # diretório nasce do provisionamento, antes do up
+      # — nunca do daemon (tickets #24/#31)
+      - ./.bancada:/ca-bancada:ro
     networks:
       - bancada
     # teto do alvo (SPEC-001): 512 MiB / 1 CPU
@@ -49,6 +68,11 @@ services:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # a raiz estática da identidade-sonda (ticket #31):
+      # o documento do ator e o WebFinger que o daemon
+      # desreferencia pra verificar a assinatura da
+      # busca do ator, sob Authorized Fetch
+      - ./sonda/www:/srv/sonda:ro
       - caddy_data:/data
       - caddy_config:/config
     # SEM porta publicada (correção do ticket #22,
@@ -64,6 +88,11 @@ services:
           # é por este nome que a rede inteira resolve o
           # domínio do test server
           - probe.local
+          # e por este, o da identidade-sonda (ticket
+          # #31): o daemon resolve sonda.local pro Caddy
+          # pra desreferenciar o documento dela, como
+          # resolveria o de qualquer instância remota
+          - sonda.local
     mem_limit: 128m
     cpus: 0.25
     restart: "no"

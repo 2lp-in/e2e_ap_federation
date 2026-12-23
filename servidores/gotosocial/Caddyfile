@@ -2,11 +2,36 @@
 # Certificado da CA interna do Caddy (tls internal): a CA
 # (volume caddy_data) é injetada na loja de confiança dos
 # contêineres que federam com este lado — o consumo é do
-# harness de cada SUT e do runner, na rodada (ticket #6).
+# harness de cada SUT e do runner, na rodada (ticket #6),
+# e, desde o ticket #31, também na do próprio test
+# server, pra ele desreferenciar a identidade-sonda.
 # O GtS fala HTTP puro na rede interna; o HTTPS existe só
 # aqui, como no fediverso real (SPEC-001: sem atalho HTTP).
 
 probe.local {
 	tls internal
 	reverse_proxy gotosocial:8080
+}
+
+# A identidade-sonda da bancada (ticket #31): o documento
+# público da signatária das buscas de verificação do
+# provisionamento, servido estático — é ele que o daemon
+# desreferencia (pelo keyId da assinatura) pra verificar
+# a busca do ator sob Authorized Fetch, como faria com o
+# documento de qualquer instância remota. Os tipos são
+# forçados por caminho: documento de ator é
+# application/activity+json, WebFinger é
+# application/jrd+json — a extensão (ou a falta dela) do
+# arquivo estático não decide tipo de federação.
+sonda.local {
+	tls internal
+	root * /srv/sonda
+
+	@ator path /users/sonda
+	header @ator Content-Type "application/activity+json"
+
+	@webfinger path /.well-known/webfinger
+	header @webfinger Content-Type "application/jrd+json"
+
+	file_server
 }
