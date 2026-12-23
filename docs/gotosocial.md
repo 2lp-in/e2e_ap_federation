@@ -401,7 +401,12 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
    0.22.6 responde 401 pelo Authorized Fetch e o
    documento não se lê — foi o que a 6ª rodada provou,
    com a espera expirando os 120s sobre o corpo de erro.
-   É a metade verificável daqui do aceite; a prova viva na área
+   E a desreferência dessa identidade pelo daemon
+   depende da allowlist SSRF escopada do #33: sem ela,
+   foi a 7ª rodada quem provou que ele nem disca pra
+   dentro da rede selada — a coerência da fiação é o
+   preflight de rede do passo 1, e o comportamento do
+   httpclient real é da rodada viva. É a metade verificável daqui do aceite; a prova viva na área
    é a pendência nomeada abaixo.
 
 ## Driver (`drivers/gotosocial/driver.sh`)
