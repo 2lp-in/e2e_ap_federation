@@ -35,6 +35,11 @@
 #   E2E_GTS_STUB_REDE/docker.log como linhas `seq ...`:
 #   é ela que a prova usa pra conferir a ORDEM do
 #   provisionamento (o restart depois do create, e um só).
+#   O `up` registra também se o .bancada do harness já
+#   existia (`seq up bancada=presente|ausente`): ele é a
+#   origem das montagens da sonda e do daemon, e tem que
+#   nascer do provisionamento ANTES do up, nunca do
+#   daemon (tickets #24/#31).
 #   docker compose [globais] run [flags] sonda <args...>
 #     → o transporte do ticket #22: registra a invocação em
 #       E2E_GTS_STUB_REDE/docker.log (serviço, volumes e
@@ -142,6 +147,18 @@ case "${1:-}" in
     exec "$CURL_STUB" "$@"
     ;;
   up)
+    # o .bancada do harness (cwd do up é o diretório do
+    # harness, pelo cd do provisionamento) tem que existir
+    # ANTES do up: ele é a origem das montagens /ca (da
+    # sonda) e /ca-bancada (do daemon, ticket #31) — no
+    # mundo real, origem ausente na criação do contêiner
+    # nasceria do daemon como root:root (a classe do
+    # #24). O registro é a prova conferindo a ordem.
+    if [ -d ./.bancada ]; then
+      printf 'seq up bancada=presente\n' >>"$REDE/docker.log"
+    else
+      printf 'seq up bancada=ausente\n' >>"$REDE/docker.log"
+    fi
     printf 'seq up\n' >>"$REDE/docker.log"
     # `up -d` com o daemon já no ar é no-op no compose
     # real (não reinicia contêiner de pé): a sujeira de

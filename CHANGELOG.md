@@ -8,6 +8,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Harness do GoToSocial pós-6ª rodada da prova viva (#31,
+  laudo do tulipa-infra#303): os passos 0 a 5 ficaram
+  verdes — a correção do #29 funcionou na ponta (a dança
+  OAuth inteira, o perfil fixo e o P1 publicado pelo
+  driver) — e a rodada parou no passo 6: a verificação
+  do ator lia o documento sem HTTP Signature, e o
+  GoToSocial 0.22.6 impõe Authorized Fetch nesse
+  endpoint (401 `http request wasn't signed or http
+  signature was invalid: (verifier)` por toda a espera
+  `GTS_ATOR`, sem `publicKey` à vista; nem o Bearer da
+  API muda isso, e não há flag de servidor pra desligar
+  a exigência). A `sonda_ator` agora busca **assinada**,
+  como um par remoto faria: identidade-sonda própria da
+  bancada (par RSA fixo versionado em
+  `servidores/gotosocial/sonda/`, documento público
+  servido pelo Caddy em `sonda.local`), string
+  `(request-target) host date` com `Date` fresco por
+  tentativa, preflight nomeado da ferramenta antes do
+  boot (`ERR_PROVISIONAMENTO_ASSINATURA`) e a CA da
+  bancada na loja do daemon via `SSL_CERT_FILE`, pra
+  ele desreferenciar o `keyId`. O stub da API passou a
+  simular o Authorized Fetch (401 com o corpo exato sem
+  assinatura válida; verificação criptográfica da
+  assinatura contra a chave pública versionada), o
+  vermelho reproduziu o erro exato da rodada
+  (`ERR_PROVISIONAMENTO_VERIFICACAO: ator da alice sem
+  publicKey`) e a mutação manual foi 4/4.
 - Harness do GoToSocial pós-5ª rodada da prova viva (#29,
   laudo do tulipa-infra#303): os passos 0, 1 e 2 ficaram
   verdes — a correção do #27 funcionou na ponta — e a

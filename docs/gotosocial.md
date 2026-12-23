@@ -36,7 +36,7 @@ obizero (tulipa-infra#188):
 | Serviço | Papel | Teto |
 | --- | --- | --- |
 | `gotosocial` | o test server, HTTP puro na porta 8080 interna | 512 MiB / 1 CPU |
-| `caddy` | borda TLS única da bancada (`tls internal`), alias de rede `probe.local` | 128 MiB / 0,25 CPU |
+| `caddy` | borda TLS única da bancada (`tls internal`), aliases de rede `probe.local` e `sonda.local` | 128 MiB / 0,25 CPU |
 | `sonda` | utilitário efêmero de transporte do host (profile `sonda`; só existe durante uma chamada) | 64 MiB / 0,25 CPU |
 
 O Caddy também é pinado, pelo mesmo caminho (registro,
@@ -51,11 +51,14 @@ E a sonda, idem (registro, 2026-12-22, correção do ticket
   sub-rede própria; **nenhum serviço tem porta publicada**
   (correção do ticket #22, abaixo). Nenhum domínio
   público, nenhum vhost no Caddy de produção. Os domínios
-  da bancada (`probe.local`, `tested.local`) resolvem
+  da bancada (`probe.local`, `tested.local`,
+  `sonda.local`) resolvem
   dentro da rede pelos aliases dos serviços; a CA interna
   do Caddy é injetada nos contêineres que federam (volume
   `caddy_data` compartilhado, consumo pelo SUT é do
-  harness dele).
+  harness dele) — e, desde o #31, também na loja do
+  próprio test server, pra ele desreferenciar a
+  identidade-sonda (ver abaixo).
 - **Nenhuma porta publicada** (correção do ticket #22,
   pós-2ª rodada do tulipa-infra#303): a 1ª correção (#20)
   publicava `127.0.0.1:${E2E_GTS_PORTA:-18443}:443` no
@@ -87,6 +90,77 @@ E a sonda, idem (registro, 2026-12-22, correção do ticket
   caminhos dos dois lados da chamada. A URL volta a ser
   `https://probe.local` pura, sem porta (`E2E_GTS_URL`
   explícita, quando dada, segue vencendo).
+- **Identidade-sonda e Authorized Fetch** (correção do
+  ticket #31, pós-6ª rodada do tulipa-infra#303): o
+  GoToSocial 0.22.6 impõe **Authorized Fetch** no
+  documento do ator — `GET /users/alice` com `Accept:
+  application/activity+json` sem HTTP Signature
+  responde **401** (`http request wasn't signed or http
+  signature was invalid: (verifier)`, pelo middleware
+  `AuthenticateFederatedRequest`), e nem o Bearer da API
+  muda isso; a 6ª rodada provou os dois, e provou também
+  que **não há flag de servidor pra desligar** a
+  exigência. A verificação do passo 1, então, se faz como
+  uma instância remota real faria: a busca do ator é
+  **assinada com uma identidade própria da bancada**, a
+  identidade-sonda, que mora em
+  `servidores/gotosocial/sonda/`:
+  - **Par RSA 2048 fixo e versionado**
+    (`chaves/sonda.priv.pem` PKCS#8, `chaves/sonda.pub.pem`),
+    no molde das chaves do agente validador (#3): é
+    identidade de instrumento, **só de bancada** — a
+    metade privada é versionada de propósito, como a do
+    agente; não é segredo, e não assina nada fora daqui.
+  - **Documento público estático** (`www/`): o ator
+    `https://sonda.local/users/sonda` (com
+    `publicKey.id` `.../users/sonda#main-key` e o
+    `publicKeyPem` da chave versionada) e o WebFinger de
+    `acct:sonda@sonda.local` apontando o `self` pra ele.
+  - **O Caddy serve a identidade**: o bloco
+    `sonda.local` do Caddyfile (`tls internal`, raiz
+    estática montada de `./sonda/www` em `/srv/sonda`,
+    `Content-Type` forçado `application/activity+json`
+    no ator e `application/jrd+json` no WebFinger) e o
+    alias de rede `sonda.local` no serviço `caddy` — é
+    por esse nome que o daemon resolve a identidade
+    dentro da rede selada, como resolveria a de qualquer
+    instância remota.
+  - **A CA da bancada é a âncora de confiança do
+    daemon**: sem ela, o GtS não consegue nem buscar o
+    documento da sonda — o certificado de `sonda.local`
+    é da CA interna, fora da loja dele. O serviço
+    `gotosocial` monta o **diretório** `.bancada` em
+    `/ca-bancada:ro` e ganha
+    `SSL_CERT_FILE=/ca-bancada/ca-raiz.crt`: a raiz que o
+    provisionamento extrai na seção 1 vira a loja dele
+    (é o consumo que o comentário original do Caddyfile,
+    no #5, já previa: a CA injetada na loja de confiança
+    de quem federa com este lado). A montagem é do
+    **diretório**, não do arquivo: montagem de diretório
+    reflete o arquivo extraído dentro dela, enquanto a
+    do arquivo prenderia o inode do momento da criação
+    do contêiner — e o `.bancada/` passa a nascer do
+    `provisionar.sh` **antes** do `docker compose up`
+    (origem de montagem nascida do daemon seria
+    root:root: a classe do #24). Dentro da rede selada o
+    daemon só busca endereços da bancada; a primeira
+    busca de federação dele é a desreferência da
+    identidade-sonda, no passo 6 — muito depois de a raiz
+    estar extraída.
+  - **A assinatura nasce no host**: a imagem da sonda é
+    só curl, sem openssl — quem assina é o
+    `provisionar.sh`, no host, e os cabeçalhos viajam
+    como `-H` comuns pelo wrapper do #22 (transporte
+    intacto). String de assinatura `(request-target)
+    host date`, `Date` fresco a cada tentativa,
+    `openssl dgst -sha256 -sign` com a chave da sonda,
+    `keyId` `https://sonda.local/users/sonda#main-key`,
+    algoritmo `rsa-sha256`. Antes do boot, um
+    **preflight** confere a ferramenta inteira (chave
+    presente, openssl presente, assinar-e-verificar com
+    o par versionado): falha é
+    `ERR_PROVISIONAMENTO_ASSINATURA`, nomeada — nunca
+    uma espera de 120s por ferramenta quebrada.
 - **Permissões dos artefatos montados** (correção do
   ticket #24, pós-3ª rodada do tulipa-infra#303): a sonda
   roda como **uid 100** (`curlimages/curl`), e a 3ª rodada
@@ -143,7 +217,11 @@ E a sonda, idem (registro, 2026-12-22, correção do ticket
   em volume, Let's Encrypt desligado (quem termina o TLS é
   o Caddy), `trusted-proxies` = a sub-rede da bancada,
   registros abertos desligados (a usuária nasce pelo
-  provisionamento, nunca por cadastro).
+  provisionamento, nunca por cadastro) e, desde o #31,
+  `SSL_CERT_FILE` apontando pra raiz da CA da bancada
+  montada de `.bancada` — a loja de confiança dele pra
+  desreferenciar a identidade-sonda sob Authorized
+  Fetch (desenho na seção da identidade-sonda, acima).
 - **Segredos**: a senha da alice e o que mais for sensível
   vivem no `.env` não versionado ao lado do compose; o
   versionado é o `env.example`, só com chaves. O token da
@@ -163,7 +241,20 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
    subir qualquer contêiner. A URL efetiva é
    `https://probe.local`, salvo `E2E_GTS_URL` explícita
    (sem porta desde o #22: não há porta nenhuma no host).
-1. **Boot**: `docker compose up -d`; em seguida, **extrai
+1. **Boot**: antes de qualquer contêiner, o
+   **preflight da assinatura** (correção do #31) confere
+   a ferramenta da busca assinada do passo 6 — chave
+   privada da identidade-sonda presente, `openssl` no
+   host e um assinar-e-verificar de prova com o par
+   versionado; falha é `ERR_PROVISIONAMENTO_ASSINATURA`.
+   E o diretório `.bancada/` nasce aqui, do script, com
+   o modo 755 garantido — **antes** do `docker compose
+   up -d`, porque ele é origem da montagem `/ca` da
+   sonda e da montagem `/ca-bancada` do daemon (a loja
+   de confiança dele, ver a identidade-sonda acima):
+   origem nascida do daemon seria root:root (a classe do
+   #24). Sobe o conjunto com `docker compose up -d`; em
+   seguida, **extrai
    a raiz da CA interna** do contêiner do Caddy
    (`docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt`,
    com espera nomeada `GTS_CA` — o Caddy gera a PKI na
@@ -255,8 +346,13 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
 6. **Verificação do passo 1**: WebFinger da alice responde,
    o documento de ator tem `publicKey`, e o P1 consta nas
    postagens dela com o conteúdo do corpus (normalizado) —
-   sondas do `esperar`, com timeout de propagação. É a
-   metade verificável daqui do aceite; a prova viva na área
+   sondas do `esperar`, com timeout de propagação. A sonda
+   do ator (`GTS_ATOR`) é a **busca assinada** da
+   identidade-sonda (correção do #31): sem assinatura, o
+   0.22.6 responde 401 pelo Authorized Fetch e o
+   documento não se lê — foi o que a 6ª rodada provou,
+   com a espera expirando os 120s sobre o corpo de erro.
+   É a metade verificável daqui do aceite; a prova viva na área
    é a pendência nomeada abaixo.
 
 ## Driver (`drivers/gotosocial/driver.sh`)
@@ -388,7 +484,28 @@ Esta VM não tem runtime de contêiner, e a prova viva é na
   `Location`. Com o bloco antigo, a prova morre com o
   erro exato da 5ª rodada (`login recusado (HTTP 302)`);
   um conserto parcial que só aceite o 302 do login morre
-  em seguida no 500 do authorize fora de ordem.
+  em seguida no 500 do authorize fora de ordem. E
+  confere a **busca assinada do #31**: o stub da API
+  simula o Authorized Fetch do 0.22.6 — `GET
+  /users/<usuária>` sem assinatura, ou com assinatura
+  que não verifica contra a chave pública versionada da
+  identidade-sonda, responde **401 com o corpo exato do
+  servidor real** (`http request wasn't signed or http
+  signature was invalid: (verifier)`); com a assinatura
+  válida (keyId, lista `(request-target) host date` e a
+  string reconstruída do pedido, verificada com
+  openssl), devolve o documento do ator. Com a
+  `sonda_ator` antiga, a prova morre com o erro exato da
+  6ª rodada (`ERR_PROVISIONAMENTO_VERIFICACAO: ator da
+  alice sem publicKey`, sobre o timeout da espera
+  `GTS_ATOR`); o cenário direto contra o stub prova a
+  discriminação (sem assinatura → 401, chave errada →
+  401, assinatura certa → 200), a consistência entre o
+  `publicKeyPem` servido e a chave versionada, e a
+  fiação nova do compose (alias `sonda.local` e
+  `/srv/sonda` no caddy; `SSL_CERT_FILE` e a montagem de
+  `.bancada` no gotosocial; `.bancada` existindo antes
+  do `up`, registrado pelo stub do docker).
 - **Compose**: sem binário `docker`/`docker compose` nesta
   VM, a validação é a do YAML (parse completo) + a
   conferência dos pinos e limites contra este documento;
@@ -432,8 +549,18 @@ correção do #27 funcionou na ponta — e parou no **passo
 divergências** no bloco OAuth (a ordem do fluxo, o 302
 do login, o consentimento sem campos e o código no
 `Location` do redirect), cuja correção é o ticket #29,
-desenhado acima. Roteiro exato, pra **redespachar
-pelo #303 depois do merge do #29**:
+desenhado acima. A 6ª (main pós-merge do #29) teve os
+passos 0, 1, 2, 4 e 5 verdes e o **passo 3 verde** — a
+dança OAuth do #29 funcionou de ponta a ponta ao vivo,
+com o P1 publicado pelo driver — e parou no **passo 6
+(verificação)**: `GTS_WEBFINGER` confirmado, mas a
+espera `GTS_ATOR` expirou os 120s sobre o **401 do
+Authorized Fetch** — a busca do ator sem HTTP
+Signature não lê o documento no 0.22.6 (nem com
+Bearer, e sem flag de servidor pra desligar a
+exigência), cuja correção é o ticket #31, desenhado
+acima. Roteiro exato, pra **redespachar
+pelo #303 depois do merge do #31**:
 
 1. Na área `/home/lumen/stacks/trama-bancada/` do obizero,
    copiar o **checkout inteiro** deste repo (main
@@ -459,7 +586,14 @@ pelo #303 depois do merge do #29**:
    OAuth na ordem real do #29 — abertura no authorize,
    login em 302, consentimento sem campos, código pelo
    `Location` — até o token gravado no `.env`: é a prova
-   ao vivo dela. Conferir de
+   ao vivo dela. E o passo 6 lê o ator pela **busca
+   assinada** do #31: `GTS_ATOR` confirmado é a prova de
+   que o daemon desreferenciou a identidade-sonda (o
+   log dele mostra a busca a `sonda.local` e a
+   verificação da assinatura pelo
+   `AuthenticateFederatedRequest`, sem o 401 das rodadas
+   anteriores) — com a CA da bancada na loja dele pelo
+   `SSL_CERT_FILE`. Conferir de
    quebra a classe do #24 ao vivo: `stat` de
    `.bancada/ca-raiz.crt` em 644 e do diretório de estado
    da rodada com dono `lumen` (nascido do script, não do
@@ -486,8 +620,44 @@ rodada futura falhar de novo nesse passo, o defeito é do
 provisionamento: corrigir aqui, com a saída real anexada
 ao ticket — nunca contornar com token manual.
 
+O passo 6 falhou na leitura anônima do ator na 6ª
+rodada (a superfície que a documentação tratava como
+pública e o Authorized Fetch do 0.22.6 protege), com a
+saída real anexada ao #303 e a correção no ticket #31 —
+sem contorno com leitura local autenticada. Se uma
+rodada futura falhar de novo nesse passo, o defeito é
+da verificação: corrigir aqui, com a saída real anexada
+ao ticket — nunca enfraquecer o servidor sob prova pra
+a sonda passar.
+
 ## Decisões recusadas
 
+- **Desligar o Authorized Fetch na configuração do GtS
+  do harness** (alternativa (b) do #31, recusada em
+  dobro): mudaria a postura de federação do servidor sob
+  prova — a bancada existe pra provar o comportamento
+  real que instâncias remotas enfrentam — **e nem está
+  disponível**: a sondagem da 6ª rodada provou que o
+  0.22.6 não tem flag pra isso, a exigência é do
+  middleware `AuthenticateFederatedRequest`.
+- **Ler o ator pela API local com o token da alice**
+  (alternativa (c) do #31, recusada): a 6ª rodada provou
+  que até o Bearer recebe 401 no endpoint do ator; e uma
+  leitura autenticada local não prova a superfície de
+  federação — o passo 6 existe pra conferir o documento
+  público assinado que um par remoto enxerga.
+- **Servir a identidade-sonda por HTTP puro dentro da
+  rede selada** (recusada no #31): depende de
+  comportamento não provado do SUT (se o GtS
+  desreferencia `keyId` `http://`), e nenhuma instância
+  remota real apresenta a própria identidade por HTTP no
+  fediverso aberto — a bancada imita pares reais. O
+  caminho HTTPS com a CA da bancada como âncora é
+  determinístico e está todo sob o nosso controle.
+- **Assinar a busca como a própria alice** (recusada no
+  #31): a chave privada dela mora no banco do GtS,
+  inacessível ao provisionamento — e a conferência seria
+  circular, o ator verificado atestando por si mesmo.
 - **Seguir o redirect do consentimento até `/oauth/oob`
   e raspar o `<code>` da página** (recusada no #29): a
   página out-of-band é a superfície humana do fluxo; o

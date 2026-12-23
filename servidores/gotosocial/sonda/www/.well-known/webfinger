@@ -1,0 +1,19 @@
+{
+  "subject": "acct:sonda@sonda.local",
+  "aliases": [
+    "https://sonda.local/users/sonda",
+    "https://sonda.local/@sonda"
+  ],
+  "links": [
+    {
+      "rel": "http://webfinger.net/rel/profile-page",
+      "type": "text/html",
+      "href": "https://sonda.local/@sonda"
+    },
+    {
+      "rel": "self",
+      "type": "application/activity+json",
+      "href": "https://sonda.local/users/sonda"
+    }
+  ]
+}
