@@ -453,6 +453,13 @@ real anexada ao ticket — nunca contornar com token manual.
   compose, reaproveita a sonda de boot e mantém o
   pre-check de visibilidade como única fonte de verdade
   sobre a existência da conta.
+- **Tolerar o 404 ou esperar mais depois do create**
+  (recusadas no #27): seguir pro OAuth com a conta
+  invisível só empurra a falha pra dança do formulário,
+  onde o diagnóstico é pior; e o cache do daemon não se
+  invalida com o tempo — a 4ª rodada provou 120s de 404
+  contínuo na `GTS_USUARIA`. O defeito é de ordem, não de
+  paciência: quem corrige é o restart, não o timeout.
 - **Caddy em segunda rede bridge pra publicação valer**
   (hipótese do laudo da 2ª rodada do tulipa-infra#303,
   recusada no #22): bridge comum dá ao caddy gateway, NAT
