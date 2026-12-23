@@ -501,6 +501,12 @@ ao ticket — nunca contornar com token manual.
   passar em silêncio e morrer adiante com diagnóstico
   pior — foi assim que o desenho antigo escondeu três das
   quatro divergências atrás da primeira.
+- **`GET /auth/sign_in` preliminar, por fidelidade ao
+  navegador** (recusada no #29): a sondagem mostrou que
+  quem fixa a sessão é a abertura do authorize — a página
+  de login não grava parâmetro nenhum na sessão, e passo
+  sem função no fluxo é superfície de divergência
+  futura.
 - **Criar a conta antes do `up`, por one-off
   `docker compose run --rm`** (alternativa ao restart
   pós-create, recusada no #27): a existência da conta só
