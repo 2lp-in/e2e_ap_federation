@@ -410,6 +410,48 @@ confere "cenário: abertura do authorize responde 303" \
   test "$COD" = "303"
 confere "cenário: abertura grava o cookie da sessão no jar" \
   grep -q 'gotosocial-probe.local=sessao-' "$JAR_ABERT"
+# e a dança CERTA, dirigida à mão contra o stub, fecha o
+# ciclo inteiro — é a fidelidade da simulação provada
+# passo a passo, independente do provisionamento:
+# abertura (303 + cookie) → login (302) → consentimento
+# (200, formulário sem input nomeado, como a página real)
+# → aprovação (302, código no Location) → token
+JAR_DANCA=$TMP/jar-danca
+CABEC_DANCA=$TMP/cabec-danca
+COD=$(chama_stub GET \
+  "https://probe.local/oauth/authorize?client_id=app-cenario&redirect_uri=urn:ietf:wg:oauth:2.0:oob&response_type=code&scope=read+write" \
+  -c "$JAR_DANCA")
+confere "cenário: abertura da dança responde 303" \
+  test "$COD" = "303"
+COD=$(chama_stub POST https://probe.local/auth/sign_in \
+  -b "$JAR_DANCA" -c "$JAR_DANCA" \
+  --data-urlencode "username=alice@probe.local" \
+  --data-urlencode "password=senha-de-teste-da-bancada")
+confere "cenário: login da dança responde 302" \
+  test "$COD" = "302"
+COD=$(chama_stub GET https://probe.local/oauth/authorize \
+  -b "$JAR_DANCA")
+confere "cenário: consentimento da dança responde 200" \
+  test "$COD" = "200"
+confere "cenário: página de consentimento tem o formulário" \
+  grep -q 'action="/oauth/authorize"' "$CORPO_CEN"
+confere "cenário: consentimento NÃO tem input nomeado (como a página real)" \
+  bash -c "! grep -q 'name=\"' '$CORPO_CEN'"
+COD=$(chama_stub POST https://probe.local/oauth/authorize \
+  -b "$JAR_DANCA" -D "$CABEC_DANCA")
+confere "cenário: aprovação da dança responde 302" \
+  test "$COD" = "302"
+CODIGO_CEN=$(sed -n 's/^[Ll]ocation: //p' "$CABEC_DANCA" \
+  | tr -d '\r' \
+  | sed -n 's/.*[?&]code=\([^&[:space:]]*\).*/\1/p' | head -n 1)
+confere "cenário: código da dança veio no Location" \
+  test -n "$CODIGO_CEN"
+COD=$(chama_stub POST https://probe.local/oauth/token \
+  --data "grant_type=authorization_code&code=$CODIGO_CEN&client_id=app-cenario&client_secret=segredo&redirect_uri=urn:ietf:wg:oauth:2.0:oob")
+confere "cenário: troca pelo token responde 200" \
+  test "$COD" = "200"
+confere "cenário: token emitido na troca" \
+  grep -q '"access_token": "token-' "$CORPO_CEN"
 
 if [ "$FALHOU" -eq 0 ]; then
   printf 'TESTE PROVISIONAMENTO GOTOSOCIAL: VERDE\n'
