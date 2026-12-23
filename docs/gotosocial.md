@@ -214,15 +214,37 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
    (o create; confirmar/promover não existem — a conta
    nasce confirmada); comando administrativo futuro já
    nasce sob a régua.
-3. **Token da API**: o fluxo OAuth documentado pelo GtS,
-   scriptado: `POST /api/v1/apps` (aplicação `bancada-e2e`,
-   redirect out-of-band, escopos `read write`), login pelo
-   formulário web com a senha do `.env` (cookie jar do
-   curl), consentimento em `/oauth/authorize`, código
-   out-of-band da página de retorno, troca em
-   `POST /oauth/token`. O `access_token` vai pro `.env` da
-   rodada. Sem token, o driver não fala — e token obtido à
-   mão seria passo manual, que o aceite proíbe.
+3. **Token da API**: o fluxo OAuth do GtS, scriptado na
+   ordem que o servidor real impõe — a 5ª rodada do
+   tulipa-infra#303 sondou o GoToSocial `0.22.6` ao vivo e
+   achou o desenho anterior divergente em quatro pontos
+   (correção do ticket #29); o fluxo é este, passo a passo:
+   `POST /api/v1/apps` (aplicação `bancada-e2e`, redirect
+   out-of-band, escopos `read write`) → **abertura** em
+   `GET /oauth/authorize?client_id=...&redirect_uri=urn:ietf:wg:oauth:2.0:oob&response_type=code&scope=read+write`,
+   que é quem grava `redirect_uri` e os parâmetros do app
+   na sessão (cookie `gotosocial-probe.local`) e responde
+   **303** pra `/auth/sign_in` → **login** em
+   `POST /auth/sign_in` com o cookie dessa sessão e a
+   senha do `.env`, que com credencial válida responde
+   **302** pra `/oauth/authorize` (não 200) → **leitura do
+   consentimento** em `GET /oauth/authorize` com a sessão
+   autenticada, **200**: a página real só tem o botão de
+   aprovação, **sem nenhum campo nomeado** a colher →
+   **aprovação** em `POST /oauth/authorize` com corpo
+   vazio, que responde **302** com o código no cabeçalho
+   `Location` (`/oauth/oob?code=...`), extraído do despejo
+   de cabeçalhos do curl (`-D`) → troca em
+   `POST /oauth/token`. Cada passo espera o seu código
+   exato: divergência morre nomeada em
+   `ERR_PROVISIONAMENTO_OAUTH` no passo que divergiu. A
+   ordem não é cerimonial: chamar o authorize **depois**
+   de um sign_in que nasceu sem os parâmetros devolve
+   **500** do servidor (`key redirect_uri not found in
+   session`) — a sessão OAuth nasce na abertura, não no
+   login. O `access_token` vai pro `.env` da rodada. Sem
+   token, o driver não fala — e token obtido à mão seria
+   passo manual, que o aceite proíbe.
 4. **Perfil fixo**: bio fixa da alice (a desta SPEC: usuária
    padrão do test server da bancada) e avatar = a foto do
    corpus (`corpus/P3.png`, o asset de imagem versionado do
@@ -354,7 +376,19 @@ Esta VM não tem runtime de contêiner, e a prova viva é na
   o `restart` limpar a sujeira; a prova exige o restart
   registrado **depois** do create e **um só** no total
   (a repetição, com a alice já visível, não recria nem
-  reinicia).
+  reinicia). E confere o **fluxo OAuth real do #29**: o
+  stub da API simula o estado de sessão do lado do
+  servidor — os parâmetros OAuth só são gravados na
+  sessão quando o authorize **abre** o fluxo; o sign_in
+  cria sessão sem parâmetros, e authorize sobre sessão
+  sem parâmetros responde o **500 real** (com a mensagem
+  do servidor); login válido responde **302**, a página
+  de consentimento **não tem input nomeado nenhum** e o
+  POST do consentimento responde **302** com o código no
+  `Location`. Com o bloco antigo, a prova morre com o
+  erro exato da 5ª rodada (`login recusado (HTTP 302)`);
+  um conserto parcial que só aceite o 302 do login morre
+  em seguida no 500 do authorize fora de ordem.
 - **Compose**: sem binário `docker`/`docker compose` nesta
   VM, a validação é a do YAML (parse completo) + a
   conferência dos pinos e limites contra este documento;
@@ -388,8 +422,18 @@ ficou gravada no SQLite e **invisível pro daemon em
 execução**, que não invalida o próprio cache (WebFinger
 e ator em 404 pelos 120s da espera `GTS_USUARIA`); a
 correção é o ticket #27, desenhado acima (restart do
-serviço após o create). Roteiro exato, pra **redespachar
-pelo #303 depois do merge do #27**:
+serviço após o create). A 5ª (main pós-merge do #27) teve
+o passo 1 verde de novo e o **passo 2 verde** — create,
+restart, `GTS_REINICIO` em 10s, `GTS_USUARIA` em 0s: a
+correção do #27 funcionou na ponta — e parou no **passo
+3 (OAuth)**: o script morreu com `login recusado
+(HTTP 302)` tendo a senha certa, e a sondagem ao vivo do
+0.22.6 com o conjunto ainda de pé achou **quatro
+divergências** no bloco OAuth (a ordem do fluxo, o 302
+do login, o consentimento sem campos e o código no
+`Location` do redirect), cuja correção é o ticket #29,
+desenhado acima. Roteiro exato, pra **redespachar
+pelo #303 depois do merge do #29**:
 
 1. Na área `/home/lumen/stacks/trama-bancada/` do obizero,
    copiar o **checkout inteiro** deste repo (main
@@ -411,7 +455,11 @@ pelo #303 depois do merge do #27**:
    restart pós-create do #27 aparece nomeado
    (`GTS_REINICIO` confirmado entre o create da alice e a
    espera `GTS_USUARIA`): é a prova ao vivo de que a conta
-   nasceu enxergável pelo daemon. Conferir de
+   nasceu enxergável pelo daemon. E o passo 3 roda a dança
+   OAuth na ordem real do #29 — abertura no authorize,
+   login em 302, consentimento sem campos, código pelo
+   `Location` — até o token gravado no `.env`: é a prova
+   ao vivo dela. Conferir de
    quebra a classe do #24 ao vivo: `stat` de
    `.bancada/ca-raiz.crt` em 644 e do diretório de estado
    da rodada com dono `lumen` (nascido do script, não do
@@ -430,13 +478,29 @@ pelo #303 depois do merge do #27**:
    compose config` + prova do passo 0 + stats) é anexado
    ao ticket #6, cuja rodada inaugural consome esta peça.
 
-Se o passo 3 falhar na dança do formulário OAuth (o único
-trecho que a documentação não fixa campo a campo), o
-defeito é do provisionamento: corrigir aqui, com a saída
-real anexada ao ticket — nunca contornar com token manual.
+O passo 3 falhou na dança do formulário OAuth na 5ª
+rodada (o trecho que a documentação não fixava campo a
+campo), com a saída real anexada ao #303 e a correção no
+ticket #29 — sem contorno com token manual. Se uma
+rodada futura falhar de novo nesse passo, o defeito é do
+provisionamento: corrigir aqui, com a saída real anexada
+ao ticket — nunca contornar com token manual.
 
 ## Decisões recusadas
 
+- **Seguir o redirect do consentimento até `/oauth/oob`
+  e raspar o `<code>` da página** (recusada no #29): a
+  página out-of-band é a superfície humana do fluxo; o
+  código já vem determinístico no cabeçalho `Location`
+  do 302 do POST de aprovação — uma chamada a menos e
+  nada de raspar HTML que o servidor pode redecorar.
+- **Aceitar qualquer 2xx/3xx como sucesso nos passos do
+  OAuth** (recusada no #29): cada passo do fluxo real tem
+  exatamente um código esperado (303, 302, 200, 302,
+  200); aceitação genérica deixaria um fluxo divergente
+  passar em silêncio e morrer adiante com diagnóstico
+  pior — foi assim que o desenho antigo escondeu três das
+  quatro divergências atrás da primeira.
 - **Criar a conta antes do `up`, por one-off
   `docker compose run --rm`** (alternativa ao restart
   pós-create, recusada no #27): a existência da conta só
