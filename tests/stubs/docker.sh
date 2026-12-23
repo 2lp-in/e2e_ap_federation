@@ -17,7 +17,24 @@
 #     → registra a conta no mundo do stub da API
 #       (E2E_GTS_STUB_REDE/contas + senhas), como o GtS real:
 #       conta criada pela CLI já nasce confirmada; criar de
-#       novo é erro.
+#       novo é erro. E marca o cache do daemon como SUJO
+#       (E2E_GTS_STUB_REDE/cache-sujo): a CLI escreve no
+#       "banco" por fora do daemon, e a vista dele não se
+#       atualiza — o stub da API responde 404 no WebFinger
+#       e no ator pra conta que está no banco mas fora da
+#       vista, até um `restart` (ou um `up` fresco) limpar
+#       a sujeira. E `up -d` sobre o daemon já no ar é
+#       no-op (não limpa): só boot fresco ou restart
+#       enxergam a conta. É a causa raiz da 4ª rodada do
+#       tulipa-infra#303, correção do ticket #27.
+#   docker compose restart <servico>
+#     → registra na sequência e limpa o cache-sujo: o
+#       daemon relê o banco e volta a enxergar a conta.
+#   A sequência das chamadas estruturais (up, exec create,
+#   restart, down) é registrada em
+#   E2E_GTS_STUB_REDE/docker.log como linhas `seq ...`:
+#   é ela que a prova usa pra conferir a ORDEM do
+#   provisionamento (o restart depois do create, e um só).
 #   docker compose [globais] run [flags] sonda <args...>
 #     → o transporte do ticket #22: registra a invocação em
 #       E2E_GTS_STUB_REDE/docker.log (serviço, volumes e
@@ -124,7 +141,42 @@ case "${1:-}" in
     fi
     exec "$CURL_STUB" "$@"
     ;;
-  up | down | config | ps)
+  up)
+    printf 'seq up\n' >>"$REDE/docker.log"
+    # `up -d` com o daemon já no ar é no-op no compose
+    # real (não reinicia contêiner de pé): a sujeira de
+    # cache SOBREVIVE a ele. Só o boot fresco — daemon
+    # fora do ar, marcado em daemon-no-ar — nasce com a
+    # vista lida do banco e limpa a sujeira (ticket #27)
+    if [ ! -f "$REDE/daemon-no-ar" ]; then
+      : >"$REDE/daemon-no-ar"
+      rm -f "$REDE/cache-sujo"
+    fi
+    exit 0
+    ;;
+  down)
+    printf 'seq down\n' >>"$REDE/docker.log"
+    # o daemon morreu: a próxima subida é boot fresco e
+    # relê o banco — nem vista nem sujeira sobrevivem
+    rm -f "$REDE/daemon-no-ar" "$REDE/cache-sujo"
+    exit 0
+    ;;
+  restart)
+    shift
+    # pula flags do restart até o nome do serviço
+    while [ $# -gt 0 ]; do
+      case $1 in
+        -*) shift ;;
+        *) break ;;
+      esac
+    done
+    printf 'seq restart %s\n' "${1:-}" >>"$REDE/docker.log"
+    # o restart relê o banco: a vista do daemon volta a
+    # enxergar o que a CLI gravou por fora dele (ticket #27)
+    rm -f "$REDE/cache-sujo"
+    exit 0
+    ;;
+  config | ps)
     exit 0
     ;;
   cp)
@@ -197,6 +249,11 @@ case "${1:-}" in
     printf 'username=%s\ndomain=%s\n' "$user" "${handle#*@}" \
       >"$REDE/contas/$handle"
     printf '%s\n' "$senha" >"$REDE/senhas/$handle"
+    printf 'seq exec admin account create\n' >>"$REDE/docker.log"
+    # a CLI escreveu no "banco" por fora do daemon em
+    # execução: a vista dele fica suja até o restart —
+    # a conta existe e ele não a enxerga (ticket #27)
+    : >"$REDE/cache-sujo"
     printf 'conta criada: %s\n' "$handle"
     exit 0
     ;;

@@ -14,6 +14,18 @@
 # o provisionamento DUAS vezes tem que dar verde nas duas
 # (a segunda não duplica conta nem P1).
 #
+# E a correção do ticket #27 (pós-4ª rodada do
+# tulipa-infra#303): a conta criada pela CLI fica fora da
+# vista do daemon até o restart — o stub do docker marca
+# o cache-sujo no create (e o stub da API responde 404 no
+# WebFinger e no ator enquanto a marca existe), e registra
+# a sequência de chamadas do compose em docker.log
+# (linhas `seq ...`): a prova confere o restart DEPOIS do
+# create e um só no total — as repetições, com a alice já
+# visível, não recriam nem reiniciam. Sem o restart no
+# provisionamento, a 1ª execução morre em GTS_USUARIA,
+# como na rodada real.
+#
 # E a correção do ticket #24 (pós-3ª rodada do
 # tulipa-infra#303): a classe de permissões dos artefatos
 # montados na sonda (uid 100) — o stub do docker simula o
@@ -209,6 +221,26 @@ else
 fi
 confere "3ª vez ainda sem --resolve nenhum" \
   bash -c "! grep -q '^resolve ' '$TMP/rede/chamadas.log'"
+
+# a ordem do #27 na sequência registrada pelo stub do
+# docker: o create existe, o restart existe, e o restart
+# vem DEPOIS do create — e as repetições não multiplicam
+# nenhum dos dois (a alice já visível não recria nem
+# reinicia)
+LINHA_CREATE=$(grep -n '^seq exec admin account create$' \
+  "$TMP/rede/docker.log" | head -n 1 | cut -d: -f1)
+LINHA_RESTART=$(grep -n '^seq restart gotosocial$' \
+  "$TMP/rede/docker.log" | head -n 1 | cut -d: -f1)
+confere "create registrado na sequência do compose" \
+  test -n "$LINHA_CREATE"
+confere "restart registrado na sequência do compose" \
+  test -n "$LINHA_RESTART"
+confere "restart DEPOIS do create (a ordem do #27)" \
+  bash -c "[ -n '$LINHA_CREATE' ] && [ -n '$LINHA_RESTART' ] && [ '$LINHA_RESTART' -gt '$LINHA_CREATE' ]"
+confere "um create só no total (repetição não recria)" \
+  bash -c "[ \$(grep -c '^seq exec admin account create$' '$TMP/rede/docker.log') -eq 1 ]"
+confere "um restart só no total (repetição não reinicia)" \
+  bash -c "[ \$(grep -c '^seq restart gotosocial$' '$TMP/rede/docker.log') -eq 1 ]"
 
 # o harness copiado sozinho (a árvore sem drivers/, lib/
 # e corpus/, e sem E2E_GTS_DRIVER pra salvá-lo) morre com
