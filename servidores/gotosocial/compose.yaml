@@ -27,6 +27,26 @@ services:
       # quem fala com o GtS é o Caddy da bancada, da
       # sub-rede própria abaixo
       GTS_TRUSTED_PROXIES: 172.30.10.0/24
+      # a exceção escopada da proteção SSRF do cliente
+      # HTTP dele (correção do ticket #33): desreferenciar
+      # o keyId da identidade-sonda é discagem pra dentro
+      # da rede selada, e o 0.22.6 recusa discar pra
+      # faixas privadas/reservadas por padrão ("dial
+      # within blocked / reserved IP range" — a 7ª rodada
+      # do tulipa-infra#303 morreu aí: a busca assinada
+      # recebeu 401 sem o daemon ir buscar o documento).
+      # A knob da versão pinada é http-client.allow-ips
+      # (flag --http-client-allow-ips, conferida no
+      # --help do binário): a allowlist é conferida antes
+      # dos bloqueios hardcoded e abre SÓ a faixa
+      # declarada — a sub-rede exata da bancada, a mesma
+      # do ipam abaixo e do GTS_TRUSTED_PROXIES acima. A
+      # bancada declara a própria LAN confiável pro
+      # cliente HTTP; Authorized Fetch e verificação de
+      # assinatura seguem intactos. A coerência dos três
+      # lugares onde o CIDR mora é preflight do
+      # provisionamento (ERR_PROVISIONAMENTO_REDE).
+      GTS_HTTP_CLIENT_ALLOW_IPS: "172.30.10.0/24"
       GTS_DB_TYPE: sqlite
       GTS_DB_ADDRESS: /gotosocial/storage/gotosocial.db
       GTS_STORAGE_LOCAL_BASE_PATH: /gotosocial/storage

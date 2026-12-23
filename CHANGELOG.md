@@ -8,6 +8,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Harness do GoToSocial pós-7ª rodada da prova viva (#33,
+  laudo do tulipa-infra#303): os passos 0 a 5 ficaram
+  verdes de novo — a busca assinada do #31 aconteceu,
+  com o `pubKeyID` da sonda chegando ao daemon — e a
+  rodada parou no passo 6 uma camada abaixo: o
+  `httpclient` do GoToSocial 0.22.6 **bloqueou a
+  desreferência da chave da sonda** por proteção SSRF
+  (`dial tcp 172.30.10.3:443: dial within blocked /
+  reserved IP range` — `sonda.local` resolve pra dentro
+  da rede privada da bancada), respondeu 401 à busca
+  assinada e a espera `GTS_ATOR` expirou sem a
+  `publicKey` que ele não pôde ir buscar. O compose
+  agora declara a exceção escopada da própria versão
+  pinada: `GTS_HTTP_CLIENT_ALLOW_IPS` com a sub-rede
+  exata da bancada (`http-client.allow-ips`, conferida
+  antes dos bloqueios hardcoded; todo o resto da
+  proteção segue de pé, Authorized Fetch e verificação
+  de assinatura intactos) — a bancada declara a própria
+  LAN confiável pro cliente HTTP do daemon. E o
+  provisionamento ganhou um **preflight de coerência de
+  rede** antes do boot: subnet do `ipam`, `allow-ips` e
+  `trusted-proxies` têm que ser o mesmo CIDR, senão
+  `ERR_PROVISIONAMENTO_REDE` nomeado, sem subir
+  contêiner. Os testes sobre stubs cobrem a fiação e os
+  três cenários de divergência (mutação manual 5/5); o
+  comportamento do httpclient real é a rodada viva
+  pós-merge, pendência nomeada do ticket.
 - Harness do GoToSocial pós-6ª rodada da prova viva (#31,
   laudo do tulipa-infra#303): os passos 0 a 5 ficaram
   verdes — a correção do #29 funcionou na ponta (a dança

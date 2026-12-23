@@ -106,6 +106,27 @@
 # .bancada): dentro da rede selada, a CA da bancada é a
 # âncora, como o desenho do Caddyfile previa desde o #5.
 #
+# SSRF (ticket #33, pós-7ª rodada do
+# tulipa-infra#303): desreferenciar o keyId também é
+# DISCAGEM do cliente HTTP do daemon, e o 0.22.6 recusa
+# discar pra faixas privadas/reservadas por padrão
+# ("dial within blocked / reserved IP range"):
+# sonda.local resolve pro IP da rede interna da bancada
+# e a busca assinada da 7ª rodada morreu em 401 sem o
+# daemon sequer buscar o documento da sonda. A exceção
+# é declarada e estreita: o http-client.allow-ips do
+# compose (GTS_HTTP_CLIENT_ALLOW_IPS) com a sub-rede
+# exata da bancada — a mesma do ipam e do
+# trusted-proxies; a allowlist é conferida ANTES dos
+# bloqueios hardcoded e todo o resto da proteção segue
+# de pé, com Authorized Fetch e verificação de
+# assinatura intactos: a bancada declara a própria LAN
+# confiável pro cliente HTTP, não desliga proteção
+# nenhuma. E a coerência dos três lugares onde o CIDR
+# mora é conferida no preflight de rede deste script,
+# antes do boot: divergência ou allowlist ausente é
+# ERR_PROVISIONAMENTO_REDE.
+#
 # Permissões (ticket #24, pós-3ª rodada do
 # tulipa-infra#303): a sonda roda como uid 100
 # (curlimages/curl) e lê/escreve os artefatos montados
@@ -242,6 +263,39 @@ openssl dgst -sha256 -sign "$SONDA_CHAVE" \
     -signature "$TMP/prova.sig" "$TMP/prova.txt" \
     >/dev/null 2>&1 \
   || morrer ASSINATURA "o par da identidade-sonda não assina/verifica — chave ilegível ou par descasado em $SONDA_DIR/chaves"
+
+# ----------------------------------------------------------------
+# Preflight de rede (ticket #33): a coerência da fiação
+# que a desreferência da identidade-sonda consome — a
+# sub-rede declarada no ipam do compose, a allowlist
+# SSRF do cliente HTTP do daemon e o trusted-proxies
+# têm que ser o MESMO CIDR. Sem a allowlist (ou com ela
+# divergente), o httpclient real recusa a faixa no meio
+# da espera do passo 6: confere-se aqui, antes do boot,
+# e a morte é nomeada
+# ----------------------------------------------------------------
+
+COMPOSE_ARQ=$DIR/compose.yaml
+[ -f "$COMPOSE_ARQ" ] \
+  || morrer REDE "compose.yaml não encontrado em $DIR — a fiação de rede da bancada não é conferível"
+extrai_do_compose() {
+  # extrai_do_compose <padrao-sed>: o valor da primeira
+  # linha do compose que casa com o padrão, sem aspas
+  # nem espaços (os valores conferidos são CIDRs)
+  sed -n "$1" "$COMPOSE_ARQ" | head -n 1 | tr -d '"[:space:]'
+}
+SUBNET_BANCADA=$(extrai_do_compose \
+  's/^[[:space:]]*-[[:space:]]*subnet:[[:space:]]*//p')
+ALLOW_BANCADA=$(extrai_do_compose \
+  's/^[[:space:]]*GTS_HTTP_CLIENT_ALLOW_IPS:[[:space:]]*//p')
+PROXIES_BANCADA=$(extrai_do_compose \
+  's/^[[:space:]]*GTS_TRUSTED_PROXIES:[[:space:]]*//p')
+[ -n "$SUBNET_BANCADA" ] && [ -n "$ALLOW_BANCADA" ] \
+  && [ -n "$PROXIES_BANCADA" ] \
+  || morrer REDE "fiação de rede incompleta no compose de $DIR (subnet=${SUBNET_BANCADA:-<ausente>}, allow-ips=${ALLOW_BANCADA:-<ausente>}, trusted-proxies=${PROXIES_BANCADA:-<ausente>}) — sem a allowlist declarada, o httpclient do daemon recusa a desreferência da identidade-sonda (ticket #33)"
+[ "$ALLOW_BANCADA" = "$SUBNET_BANCADA" ] \
+  && [ "$PROXIES_BANCADA" = "$SUBNET_BANCADA" ] \
+  || morrer REDE "fiação de rede divergente no compose de $DIR (subnet=$SUBNET_BANCADA, allow-ips=$ALLOW_BANCADA, trusted-proxies=$PROXIES_BANCADA) — os três lugares declaram a sub-rede da bancada e têm que dizer o mesmo CIDR (ticket #33)"
 
 cod_http() {
   # cod_http <metodo> <url> [args do curl...]: imprime o

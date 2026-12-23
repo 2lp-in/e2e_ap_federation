@@ -147,6 +147,42 @@ E a sonda, idem (registro, 2026-12-22, correção do ticket
     busca de federação dele é a desreferência da
     identidade-sonda, no passo 6 — muito depois de a raiz
     estar extraída.
+  - **A sub-rede da bancada é a exceção declarada da
+    proteção SSRF dele** (correção do #33, pós-7ª rodada
+    do tulipa-infra#303): a âncora de confiança resolveu
+    o TLS, mas a 7ª rodada provou a camada seguinte — o
+    `httpclient` do 0.22.6 **recusa discar pra faixas
+    privadas/reservadas** por padrão (`dial within
+    blocked / reserved IP range`), e `sonda.local`
+    resolve pro IP da rede interna da bancada
+    (172.30.10.3 na rodada): sem buscar o documento da
+    sonda, o daemon não valida a assinatura e responde
+    401 à busca assinada (`error dereferencing public
+    key`). A knob da versão pinada é
+    `http-client.allow-ips` (flag
+    `--http-client-allow-ips`, conferida no `--help` do
+    próprio binário; a documentação oficial fixa a
+    semântica: a allowlist é conferida **antes** dos
+    bloqueios hardcoded, e o resto da proteção segue de
+    pé). O serviço `gotosocial` do compose ganha
+    `GTS_HTTP_CLIENT_ALLOW_IPS: "172.30.10.0/24"` — **a
+    sub-rede exata da bancada**, a mesma que o `ipam` do
+    compose fixa pra rede `bancada` e que já é o escopo
+    do `trusted-proxies`. A decisão registrada: **a
+    bancada declara a própria LAN como confiável pro
+    cliente HTTP do daemon; a postura de federação sob
+    prova — Authorized Fetch + verificação de
+    assinatura — permanece intacta**. O que a allowlist
+    muda é só o daemon poder *buscar* o documento da
+    sonda dentro da rede selada; a assinatura continua
+    exigida e verificada, e toda faixa fora da sub-rede
+    segue bloqueada como antes. E a coerência dos três
+    lugares onde o CIDR mora (subnet do `ipam`,
+    `allow-ips`, `trusted-proxies`) é conferida pelo
+    **preflight de rede** do provisionamento, antes do
+    boot: divergência é `ERR_PROVISIONAMENTO_REDE`,
+    nomeada — a espera do passo 6 não é lugar de
+    descobrir fiação divergente.
   - **A assinatura nasce no host**: a imagem da sonda é
     só curl, sem openssl — quem assina é o
     `provisionar.sh`, no host, e os cabeçalhos viajam
@@ -217,11 +253,16 @@ E a sonda, idem (registro, 2026-12-22, correção do ticket
   em volume, Let's Encrypt desligado (quem termina o TLS é
   o Caddy), `trusted-proxies` = a sub-rede da bancada,
   registros abertos desligados (a usuária nasce pelo
-  provisionamento, nunca por cadastro) e, desde o #31,
+  provisionamento, nunca por cadastro), desde o #31,
   `SSL_CERT_FILE` apontando pra raiz da CA da bancada
   montada de `.bancada` — a loja de confiança dele pra
   desreferenciar a identidade-sonda sob Authorized
-  Fetch (desenho na seção da identidade-sonda, acima).
+  Fetch (desenho na seção da identidade-sonda, acima) —
+  e, desde o #33, `http-client.allow-ips` com a
+  sub-rede da bancada (`GTS_HTTP_CLIENT_ALLOW_IPS`): a
+  exceção escopada da proteção SSRF do cliente HTTP
+  dele, sem a qual ele se recusa a discar pra dentro da
+  rede selada pra buscar esse mesmo documento (idem).
 - **Segredos**: a senha da alice e o que mais for sensível
   vivem no `.env` não versionado ao lado do compose; o
   versionado é o `env.example`, só com chaves. O token da
@@ -247,6 +288,14 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
    privada da identidade-sonda presente, `openssl` no
    host e um assinar-e-verificar de prova com o par
    versionado; falha é `ERR_PROVISIONAMENTO_ASSINATURA`.
+   Ao lado dele, o **preflight de rede** (correção do
+   #33) confere a coerência da fiação que a desreferência
+   da identidade-sonda consome: a sub-rede do `ipam` do
+   compose, o `GTS_HTTP_CLIENT_ALLOW_IPS` e o
+   `GTS_TRUSTED_PROXIES` do serviço `gotosocial` têm que
+   declarar o mesmo CIDR — divergência ou allowlist
+   ausente é `ERR_PROVISIONAMENTO_REDE`, antes de subir
+   contêiner.
    E o diretório `.bancada/` nasce aqui, do script, com
    o modo 755 garantido — **antes** do `docker compose
    up -d`, porque ele é origem da montagem `/ca` da
@@ -352,7 +401,12 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
    0.22.6 responde 401 pelo Authorized Fetch e o
    documento não se lê — foi o que a 6ª rodada provou,
    com a espera expirando os 120s sobre o corpo de erro.
-   É a metade verificável daqui do aceite; a prova viva na área
+   E a desreferência dessa identidade pelo daemon
+   depende da allowlist SSRF escopada do #33: sem ela,
+   foi a 7ª rodada quem provou que ele nem disca pra
+   dentro da rede selada — a coerência da fiação é o
+   preflight de rede do passo 1, e o comportamento do
+   httpclient real é da rodada viva. É a metade verificável daqui do aceite; a prova viva na área
    é a pendência nomeada abaixo.
 
 ## Driver (`drivers/gotosocial/driver.sh`)
@@ -559,8 +613,20 @@ Authorized Fetch** — a busca do ator sem HTTP
 Signature não lê o documento no 0.22.6 (nem com
 Bearer, e sem flag de servidor pra desligar a
 exigência), cuja correção é o ticket #31, desenhado
-acima. Roteiro exato, pra **redespachar
-pelo #303 depois do merge do #31**:
+acima. A 7ª (main pós-merge do #31) teve os passos 0,
+1, 2, 3, 4 e 5 verdes de novo — a busca assinada
+aconteceu, com o `pubKeyID` da sonda chegando ao
+daemon — e parou no **passo 6** outra vez, uma camada
+abaixo: o `httpclient` do 0.22.6 **bloqueou a
+desreferência da chave da sonda** por proteção SSRF
+(`dial tcp 172.30.10.3:443: dial within blocked /
+reserved IP range` — `sonda.local` resolve pra dentro
+da rede privada da bancada), respondeu 401 à busca
+assinada e a espera `GTS_ATOR` expirou sem a
+`publicKey` que ele não pôde ir buscar; a correção é o
+ticket #33, desenhado acima (allowlist escopada à
+sub-rede da bancada). Roteiro exato, pra **redespachar
+pelo #303 depois do merge do #33**:
 
 1. Na área `/home/lumen/stacks/trama-bancada/` do obizero,
    copiar o **checkout inteiro** deste repo (main
@@ -593,7 +659,14 @@ pelo #303 depois do merge do #31**:
    verificação da assinatura pelo
    `AuthenticateFederatedRequest`, sem o 401 das rodadas
    anteriores) — com a CA da bancada na loja dele pelo
-   `SSL_CERT_FILE`. Conferir de
+   `SSL_CERT_FILE` e, desde o #33, com a desreferência
+   **sem o bloqueio de faixa** da 7ª rodada: o log dele
+   mostra a busca a `sonda.local` completando, sem o
+   `dial within blocked / reserved IP range` — é a
+   prova ao vivo da allowlist escopada, que stub
+   nenhum daqui simula (a fiação é conferida no
+   preflight de rede; o comportamento do httpclient
+   real é desta rodada). Conferir de
    quebra a classe do #24 ao vivo: `stat` de
    `.bancada/ca-raiz.crt` em 644 e do diretório de estado
    da rodada com dono `lumen` (nascido do script, não do
@@ -624,14 +697,55 @@ O passo 6 falhou na leitura anônima do ator na 6ª
 rodada (a superfície que a documentação tratava como
 pública e o Authorized Fetch do 0.22.6 protege), com a
 saída real anexada ao #303 e a correção no ticket #31 —
-sem contorno com leitura local autenticada. Se uma
-rodada futura falhar de novo nesse passo, o defeito é
-da verificação: corrigir aqui, com a saída real anexada
-ao ticket — nunca enfraquecer o servidor sob prova pra
-a sonda passar.
+sem contorno com leitura local autenticada. E falhou
+de novo na 7ª rodada, uma camada abaixo: com a busca
+assinada de pé, quem barrou foi a proteção SSRF do
+cliente HTTP dele, que não disca pra faixa privada sem
+a allowlist declarada — saída real anexada ao #303,
+correção no ticket #33, sem contorno com a sonda
+disfarçada em faixa pública nem com a proteção
+desligada. Se uma rodada futura falhar de novo nesse
+passo, o defeito é da verificação: corrigir aqui, com
+a saída real anexada ao ticket — nunca enfraquecer o
+servidor sob prova pra a sonda passar.
 
 ## Decisões recusadas
 
+- **Apresentar a sonda em faixa pública** (recusada no
+  #33): mover a rede da bancada pra um bloco com cara
+  de público pra agradar a proteção SSRF é
+  endereçamento desonesto e frágil — a mensagem de erro
+  da 7ª rodada fala em faixa *reservada* bloqueada
+  (blocos de documentação também caem no bloqueio), e
+  ocupar espaço público real colidiria com instâncias
+  de verdade. A bancada não falsifica o próprio mapa de
+  rede; quem declara a exceção é a allowlist do próprio
+  servidor, feita pra isso.
+- **`http-client.allow-ips` com `0.0.0.0/0`** (recusada
+  no #33): a receita que circula em setups de teste
+  desliga a proteção SSRF por inteiro — o oposto do
+  escopo mínimo. A allowlist adotada é a sub-rede exata
+  da bancada, e todo o resto das faixas segue bloqueado
+  como o servidor traz de fábrica.
+- **`http-client-tls-insecure-skip-verify`** (recusada
+  no #33): não é o problema da 7ª rodada — o TLS da
+  desreferência já está resolvido pela CA da bancada
+  no `SSL_CERT_FILE` (#31) — e é relaxamento amplo
+  noutra superfície, sem relação com o bloqueio de
+  faixa.
+- **Servir a chave da sonda por fora da rede selada**
+  (recusada no #33): um host público qualquer servindo
+  a identidade-sonda furaria o selo da SPEC-001 (a rede
+  `internal: true` e o passo 0) — a bancada não ganha
+  exceção de rede pra passar na própria prova.
+- **Allowlist em /32 só com o IP do Caddy** (recusada
+  no #33): os IPs dos contêineres dentro da sub-rede
+  são atribuídos pelo Engine, não pinados por serviço
+  neste harness; pinar `ipv4_address` por serviço pra
+  justificar um /32 criaria uma segunda fonte de
+  verdade de endereçamento. A fronteira de confiança da
+  bancada é a rede selada inteira — o mesmo escopo que
+  o harness já declara em `trusted-proxies`.
 - **Desligar o Authorized Fetch na configuração do GtS
   do harness** (alternativa (b) do #31, recusada em
   dobro): mudaria a postura de federação do servidor sob
