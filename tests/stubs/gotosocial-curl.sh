@@ -42,6 +42,15 @@
 #   provisionamento os cria.
 # - Conta nasce no primeiro uso autenticado do handle (e
 #   pelo admin account create do stub do docker).
+# - A VISTA DO DAEMON (ticket #27): conta criada pela CLI
+#   com o daemon de pé está no "banco" (contas/) mas fora
+#   da vista dele — o stub do docker marca a sujeira em
+#   cache-sujo no create, e WebFinger e ator respondem
+#   404 enquanto a marca existir (o restart, ou um up
+#   fresco, a limpa no stub do docker). É a causa raiz da
+#   4ª rodada do tulipa-infra#303: sem a marca, este stub
+#   enxergava a conta na hora e a ordem errada do
+#   provisionamento passava invisível.
 
 set -u
 
@@ -344,7 +353,11 @@ case $CAMINHO in
     handle=${handle%%&*}
     # decodifica o %40 do acct, se veio codificado
     handle=${handle//\%40/@}
-    if [ -f "$REDE/contas/$handle" ]; then
+    # com o cache do daemon sujo (conta criada pela CLI
+    # por fora dele, ticket #27), nem a conta que está no
+    # banco aparece: é o 404 da rodada real
+    if [ -f "$REDE/contas/$handle" ] \
+      && [ ! -f "$REDE/cache-sujo" ]; then
       responde 200 "$(jq -n --arg s "acct:$handle" \
         '{subject: $s, links: []}')"
     else
@@ -364,6 +377,9 @@ case $CAMINHO in
         break
       fi
     done
+    # a mesma vista do daemon do WebFinger (ticket #27):
+    # cache sujo, ator invisível
+    [ -f "$REDE/cache-sujo" ] && achou=""
     if [ -n "$achou" ]; then
       dom=${achou#*@}
       responde 200 "$(jq -n \

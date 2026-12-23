@@ -50,6 +50,19 @@
 # Do .env do harness: E2E_GTS_SENHA_ALICE (obrigatória)
 # e E2E_GTS_TOKEN (este script preenche).
 #
+# Ordem (ticket #27, pós-4ª rodada do
+# tulipa-infra#303): escrita administrativa pela CLI do
+# GtS roda como processo separado sobre o SQLite e NÃO
+# invalida o cache em memória do daemon em execução — a
+# conta criada fica gravada no banco e invisível pro
+# servidor (WebFinger e ator em 404 pela espera inteira).
+# Régua: toda escrita pela CLI é seguida de restart do
+# serviço e de nova espera de boot nomeada, antes de
+# qualquer sonda que dependa dela. Hoje a única escrita
+# é o `admin account create` da seção 2 (a conta nasce
+# confirmada; não há confirmar/promover no script) —
+# comando administrativo futuro já nasce sob a régua.
+#
 # Permissões (ticket #24, pós-3ª rodada do
 # tulipa-infra#303): a sonda roda como uid 100
 # (curlimages/curl) e lê/escreve os artefatos montados
@@ -296,7 +309,8 @@ esperar GTS_BOOT sonda_boot "$ESPERA_TIMEOUT_BOOT" >/dev/null \
 printf 'ok - instância no ar\n'
 
 # ----------------------------------------------------------------
-# 2. Usuária (CLI do próprio GtS; criada já confirmada)
+# 2. Usuária (CLI do próprio GtS; criada já confirmada —
+#    e seguida de restart do daemon, ticket #27)
 # ----------------------------------------------------------------
 
 if sonda_webfinger; then
@@ -306,10 +320,22 @@ else
     /gotosocial/gotosocial admin account create \
     --username alice --email "$EMAIL" --password "$SENHA") \
     || morrer USUARIA "admin account create falhou"
+  # o create escreveu no SQLite por fora do daemon: ele
+  # não enxerga a alice até reiniciar (o cache em memória
+  # não é invalidado — causa raiz da 4ª rodada do
+  # tulipa-infra#303, ticket #27). Quem escreve por fora
+  # paga o restart, com o boot esperado de novo e
+  # nomeado, ANTES da sonda da usuária: nunca a sonda
+  # esperando um cache que não se invalida sozinho.
+  (cd "$DIR" && docker compose restart gotosocial) \
+    || morrer USUARIA "restart do gotosocial após o create falhou"
+  esperar GTS_REINICIO sonda_boot "$ESPERA_TIMEOUT_BOOT" \
+    >/dev/null \
+    || morrer USUARIA "a instância não voltou do restart em ${ESPERA_TIMEOUT_BOOT}s"
   esperar GTS_USUARIA sonda_webfinger "$ESPERA_TIMEOUT_PROPAGACAO" \
     >/dev/null \
     || morrer USUARIA "alice não apareceu no WebFinger"
-  printf 'ok - alice criada pela CLI\n'
+  printf 'ok - alice criada pela CLI e daemon reiniciado\n'
 fi
 
 # ----------------------------------------------------------------
