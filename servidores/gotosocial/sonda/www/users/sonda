@@ -1,0 +1,24 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1"
+  ],
+  "id": "https://sonda.local/users/sonda",
+  "type": "Service",
+  "preferredUsername": "sonda",
+  "name": "Sonda da bancada e2e",
+  "summary": "Identidade-sonda da bancada e2e de federação (ticket #31): assina as buscas de verificação do provisionamento sob Authorized Fetch. Identidade de instrumento, só de bancada — não é uma conta de verdade e só existe dentro da rede selada.",
+  "url": "https://sonda.local/@sonda",
+  "inbox": "https://sonda.local/users/sonda/inbox",
+  "outbox": "https://sonda.local/users/sonda/outbox",
+  "followers": "https://sonda.local/users/sonda/followers",
+  "following": "https://sonda.local/users/sonda/following",
+  "endpoints": {
+    "sharedInbox": "https://sonda.local/inbox"
+  },
+  "publicKey": {
+    "id": "https://sonda.local/users/sonda#main-key",
+    "owner": "https://sonda.local/users/sonda",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlJAX+FvpwEGL8D88MrFv\n1ZDoyS9gNpu8DY3+9+S1lEdX0XTP3sElcv/dKLTqi5rDxXePMMqL3qfnWRPRR9DX\nwhLQ8331T8MlSsCeoEXZQhFueEDPihVxRn8M1qAny/4ZNu/a3sPza/b09KSbVM8B\n/Nl6A2HO2T3zDriewILB4xVrmGZ+Pr2vOfsSvWGmpClUZX938OXmM32z62G+6eWn\njJv/3nXmvQVJVl6vv0jQDeavFD2OKxI6PMDCE1x9qMS5UiA0XqeF4bgPb8fi6WCo\nSpA9G0QdRFtteJbkLZmKLyOxdfMrrsJm7OOX5zWwZCjRXWCjMQ2Hl3OPbnGm2yRd\nsQIDAQAB\n-----END PUBLIC KEY-----"
+  }
+}

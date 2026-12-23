@@ -42,6 +42,26 @@
 # erro exato da 5ª rodada (ERR_PROVISIONAMENTO_OAUTH:
 # login recusado (HTTP 302)).
 #
+# E a correção do ticket #31 (pós-6ª rodada do
+# tulipa-infra#303): a verificação do ator lia o
+# documento sem HTTP Signature, e o GoToSocial 0.22.6
+# impõe Authorized Fetch nesse endpoint — 401 com
+# "http request wasn't signed..." por 120s, até a
+# espera GTS_ATOR expirar sem publicKey à vista. O stub
+# da API agora simula o Authorized Fetch (401 com o
+# corpo exato sem assinatura válida; verificação
+# CRIPTOGRÁFICA da assinatura contra a chave pública
+# versionada da identidade-sonda), e a prova confere a
+# busca assinada no registro de chamadas, a fiação nova
+# do compose/Caddyfile, a consistência da identidade
+# servida e a discriminação da simulação em cenário
+# direto (sem assinatura → 401, chave errada → 401,
+# keyId de outra identidade → 401, assinatura certa →
+# 200 com publicKey). Sem a busca assinada no
+# provisionamento, a 1ª execução morre com o erro exato
+# da 6ª rodada (ERR_PROVISIONAMENTO_VERIFICACAO: ator
+# da alice sem publicKey).
+#
 # E a correção do ticket #24 (pós-3ª rodada do
 # tulipa-infra#303): a classe de permissões dos artefatos
 # montados na sonda (uid 100) — o stub do docker simula o
@@ -78,10 +98,10 @@ mkdir -p "$TMP/bin" "$TMP/rede" "$TMP/harness" "$TMP/estado" \
   "$TMP/host-tmp"
 cp "$RAIZ/tests/stubs/docker.sh" "$TMP/bin/docker"
 chmod +x "$TMP/bin/docker"
-cp "$RAIZ/servidores/gotosocial/provisionar.sh" \
-  "$RAIZ/servidores/gotosocial/compose.yaml" \
-  "$RAIZ/servidores/gotosocial/env.example" \
-  "$TMP/harness/"
+# o harness inteiro (provisionar.sh, compose, Caddyfile,
+# env.example e a identidade-sonda de sonda/, que o
+# provisionamento lê pra assinar a busca do ator — #31)
+cp -r "$RAIZ/servidores/gotosocial/." "$TMP/harness/"
 # o .env da rodada de teste: só a senha da alice, por ora —
 # o token o provisionamento acrescenta
 printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
@@ -291,14 +311,55 @@ confere "um login só por rodada (3 no total)" \
 confere "uma abertura só por rodada (3 no total)" \
   bash -c "[ \$(grep -cF 'url https://probe.local/oauth/authorize?client_id=' '$TMP/rede/chamadas.log') -eq 3 ]"
 
+# a busca assinada do #31, no registro de chamadas do
+# stub da API e na sequência do stub do docker: a busca
+# do ator foi assinada com o keyId da identidade-sonda,
+# e o .bancada (origem das montagens /ca e /ca-bancada)
+# já existia em TODO up — nasceu do script, antes do
+# contêiner, nunca do daemon
+confere "busca do ator assinada com a identidade-sonda" \
+  grep -q '^assinatura keyId=https://sonda\.local/users/sonda#main-key$' \
+  "$TMP/rede/chamadas.log"
+confere ".bancada existia antes do up (nasce do script)" \
+  grep -q '^seq up bancada=presente$' \
+  "$TMP/rede/docker.log"
+confere "nenhum up com .bancada ausente" \
+  bash -c "! grep -q '^seq up bancada=ausente$' '$TMP/rede/docker.log'"
+# a fiação da identidade-sonda no compose e no Caddyfile
+# (a prova ao vivo é a rodada; aqui, a fiação declarada):
+# o daemon com a CA da bancada na loja, o Caddy servindo
+# a identidade no nome dela
+confere "compose: gotosocial com SSL_CERT_FILE da CA da bancada" \
+  grep -q 'SSL_CERT_FILE: /ca-bancada/ca-raiz\.crt' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
+confere "compose: gotosocial monta o diretório .bancada" \
+  grep -q '\./\.bancada:/ca-bancada:ro' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
+confere "compose: caddy com o alias sonda.local" \
+  grep -q -- '- sonda\.local' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
+confere "compose: caddy monta a raiz estática da sonda" \
+  grep -q '\./sonda/www:/srv/sonda:ro' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
+confere "Caddyfile: bloco sonda.local de pé" \
+  grep -q '^sonda\.local {' \
+  "$RAIZ/servidores/gotosocial/Caddyfile"
+# e a identidade servida é a identidade versionada: o
+# publicKeyPem do documento do ator é, byte a byte, a
+# chave pública de sonda/chaves/ — documento e chave não
+# podem derivar um do outro em silêncio
+confere "ator da sonda carrega a chave pública versionada" \
+  bash -c "jq -r '.publicKey.publicKeyPem' '$RAIZ/servidores/gotosocial/sonda/www/users/sonda' | diff -q - '$RAIZ/servidores/gotosocial/sonda/chaves/sonda.pub.pem' >/dev/null"
+confere "keyId do ator da sonda é o da identidade" \
+  bash -c "[ \"\$(jq -r '.publicKey.id' '$RAIZ/servidores/gotosocial/sonda/www/users/sonda')\" = 'https://sonda.local/users/sonda#main-key' ]"
+confere "WebFinger da sonda aponta o self pro ator" \
+  bash -c "jq -e '.subject == \"acct:sonda@sonda.local\" and ([.links[] | select(.rel == \"self\") | .href] == [\"https://sonda.local/users/sonda\"])' '$RAIZ/servidores/gotosocial/sonda/www/.well-known/webfinger' >/dev/null"
+
 # o harness copiado sozinho (a árvore sem drivers/, lib/
 # e corpus/, e sem E2E_GTS_DRIVER pra salvá-lo) morre com
 # o erro nomeado da árvore, antes de subir contêiner
 mkdir -p "$TMP/so-harness"
-cp "$RAIZ/servidores/gotosocial/provisionar.sh" \
-  "$RAIZ/servidores/gotosocial/compose.yaml" \
-  "$RAIZ/servidores/gotosocial/env.example" \
-  "$TMP/so-harness/"
+cp -r "$RAIZ/servidores/gotosocial/." "$TMP/so-harness/"
 printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
   >"$TMP/so-harness/.env"
 if env -u E2E_GTS_DRIVER \
@@ -368,6 +429,29 @@ elif grep -q 'ERR_PROVISIONAMENTO_PERMISSAO' "$TMP/mudo.log"; then
 else
   printf 'FALHA - chmod que não aplica morreu sem o erro nomeado:\n'
   cat "$TMP/mudo.log"
+  FALHOU=1
+fi
+
+# e a ferramenta da assinatura quebrada morre NOMEADA
+# antes do boot (ticket #31): sem a chave privada da
+# identidade-sonda no harness, o provisionamento não
+# sobe contêiner nenhum esperando uma busca que nunca
+# vai assinar — o preflight morre com
+# ERR_PROVISIONAMENTO_ASSINATURA
+mkdir -p "$TMP/sem-chave"
+cp -r "$RAIZ/servidores/gotosocial/." "$TMP/sem-chave/"
+rm "$TMP/sem-chave/sonda/chaves/sonda.priv.pem"
+printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
+  >"$TMP/sem-chave/.env"
+if E2E_GTS_DIRETORIO="$TMP/sem-chave" \
+  "$TMP/sem-chave/provisionar.sh" >"$TMP/sem-chave.log" 2>&1; then
+  printf 'FALHA - harness sem a chave da sonda NÃO podia provisionar\n'
+  FALHOU=1
+elif grep -q 'ERR_PROVISIONAMENTO_ASSINATURA' "$TMP/sem-chave.log"; then
+  printf 'ok - sem a chave da sonda morre com ERR_PROVISIONAMENTO_ASSINATURA\n'
+else
+  printf 'FALHA - sem a chave da sonda morreu sem o erro nomeado:\n'
+  cat "$TMP/sem-chave.log"
   FALHOU=1
 fi
 
@@ -452,6 +536,56 @@ confere "cenário: troca pelo token responde 200" \
   test "$COD" = "200"
 confere "cenário: token emitido na troca" \
   grep -q '"access_token": "token-' "$CORPO_CEN"
+
+# e a simulação do Authorized Fetch é a do servidor
+# real (ticket #31), provada direto contra o stub da
+# API: a busca do ator sem assinatura recebe o 401 real,
+# com o corpo dele; a assinatura de uma chave qualquer
+# ou com o keyId de outra identidade recebe o mesmo
+# 401; e a busca assinada com a chave versionada da
+# identidade-sonda recebe o documento, com publicKey —
+# é a discriminação que a 6ª rodada exigiu e a sonda
+# antiga não tinha como passar
+assina_cen() {
+  # assina_cen <chave-privada> <keyid>: monta DATA_CEN e
+  # SIG_CEN (o cabeçalho Signature inteiro) pra um
+  # GET /users/alice, como um par remoto assinaria
+  local string
+  DATA_CEN=$(date -u '+%a, %d %b %Y %H:%M:%S GMT')
+  string="(request-target): get /users/alice
+host: probe.local
+date: $DATA_CEN"
+  SIG_CEN="Signature: keyId=\"$2\",algorithm=\"rsa-sha256\",headers=\"(request-target) host date\",signature=\"$(printf '%s' "$string" | openssl dgst -sha256 -sign "$1" | openssl base64 -A)\""
+}
+COD=$(chama_stub GET https://probe.local/users/alice \
+  -H 'Accept: application/activity+json')
+confere "cenário: ator sem assinatura responde 401" \
+  test "$COD" = "401"
+confere "cenário: o 401 é o do Authorized Fetch real" \
+  grep -q "http request wasn't signed or http signature was invalid: (verifier)" \
+  "$CORPO_CEN"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
+  -out "$TMP/chave-errada.pem" 2>/dev/null
+assina_cen "$TMP/chave-errada.pem" \
+  "https://sonda.local/users/sonda#main-key"
+COD=$(chama_stub GET https://probe.local/users/alice \
+  -H "Date: $DATA_CEN" -H "$SIG_CEN")
+confere "cenário: assinatura de chave errada responde 401" \
+  test "$COD" = "401"
+assina_cen "$RAIZ/servidores/gotosocial/sonda/chaves/sonda.priv.pem" \
+  "https://probe.local/users/alice#main-key"
+COD=$(chama_stub GET https://probe.local/users/alice \
+  -H "Date: $DATA_CEN" -H "$SIG_CEN")
+confere "cenário: keyId de outra identidade responde 401" \
+  test "$COD" = "401"
+assina_cen "$RAIZ/servidores/gotosocial/sonda/chaves/sonda.priv.pem" \
+  "https://sonda.local/users/sonda#main-key"
+COD=$(chama_stub GET https://probe.local/users/alice \
+  -H "Date: $DATA_CEN" -H "$SIG_CEN")
+confere "cenário: busca assinada da sonda responde 200" \
+  test "$COD" = "200"
+confere "cenário: documento do ator tem publicKey" \
+  grep -q 'publicKey' "$CORPO_CEN"
 
 if [ "$FALHOU" -eq 0 ]; then
   printf 'TESTE PROVISIONAMENTO GOTOSOCIAL: VERDE\n'

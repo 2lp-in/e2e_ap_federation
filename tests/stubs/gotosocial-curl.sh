@@ -73,6 +73,24 @@
 #   rodada do tulipa-infra#303: sem esta simulação, o
 #   stub aceitava a dança fora de ordem e com códigos
 #   errados que o servidor real recusa.
+# - O AUTHORIZED FETCH (ticket #31): o GET do documento
+#   do ator (/users/<usuária>) exige HTTP Signature, como
+#   o 0.22.6 real impõe pelo middleware
+#   AuthenticateFederatedRequest — sem assinatura, ou com
+#   assinatura que não verifica, responde 401 com o corpo
+#   exato do servidor ("http request wasn't signed or
+#   http signature was invalid: (verifier)"); nem o
+#   Bearer da API muda isso. A assinatura aceita é a da
+#   identidade-sonda da bancada: keyId
+#   https://sonda.local/users/sonda#main-key, lista de
+#   cabeçalhos "(request-target) host date", e a
+#   verificação é CRIPTOGRÁFICA de verdade (openssl
+#   contra a chave pública versionada em
+#   servidores/gotosocial/sonda/chaves/sonda.pub.pem,
+#   sobre a string reconstruída do pedido que chegou).
+#   É a causa raiz da 6ª rodada do tulipa-infra#303: sem
+#   esta simulação, o stub entregava o ator pra sonda
+#   anônima e a busca sem assinatura passava invisível.
 
 set -u
 
@@ -89,6 +107,8 @@ mkdir -p "$REDE/posts" "$REDE/seguidos" "$REDE/curtidas" \
 METODO=GET
 URL=""
 TOKEN=""
+HDR_DATE=""
+HDR_SIGNATURE=""
 DADOS=""
 SAIDA=""
 FORMATO=""
@@ -107,6 +127,8 @@ while [ $# -gt 0 ]; do
     -H)
       case $2 in
         "Authorization: Bearer "*) TOKEN=${2#Authorization: Bearer } ;;
+        "Date: "*) HDR_DATE=${2#Date: } ;;
+        "Signature: "*) HDR_SIGNATURE=${2#Signature: } ;;
       esac
       shift 2
       ;;
@@ -164,6 +186,16 @@ done
 # a URL de cada chamada também vai pro registro: é ela
 # que prova a derivação da URL a partir da porta (#20)
 printf 'url %s\n' "$URL" >>"$REDE/chamadas.log"
+# e a assinatura, quando a chamada a carrega (ticket
+# #31): o keyId declarado vai pro registro — é ele que a
+# prova confere pra saber que a busca do ator foi
+# assinada, e com qual identidade
+if [ -n "$HDR_SIGNATURE" ]; then
+  printf 'assinatura keyId=%s\n' \
+    "$(printf '%s' "$HDR_SIGNATURE" \
+      | sed -n 's/.*keyId="\([^"]*\)".*/\1/p' | head -n 1)" \
+    >>"$REDE/chamadas.log"
+fi
 
 HOST=${URL#*://}
 HOST=${HOST%%/*}
@@ -201,6 +233,65 @@ erro_json() {
   # erro_json <codigo> <mensagem>
   responde "$1" "$(jq -n --arg e "$2" '{error: $e}')"
   exit 0
+}
+
+# ----------------------------------------------------------------
+# Authorized Fetch (ticket #31): a assinatura que o
+# documento do ator exige. A identidade-sonda da bancada
+# é a única signatária aceita, e a verificação é
+# criptográfica de verdade — keyId, lista de cabeçalhos
+# e a string de assinatura reconstruída DESTE pedido,
+# conferidos com openssl contra a chave pública
+# versionada da sonda. Assinatura ausente, de outra
+# identidade ou que não verifica: inválida.
+# ----------------------------------------------------------------
+
+SONDA_PUB=$(cd "$(dirname "$0")/../.." && pwd)/servidores/gotosocial/sonda/chaves/sonda.pub.pem
+SONDA_KEY_ID="https://sonda.local/users/sonda#main-key"
+
+assinatura_valida() {
+  [ -n "$HDR_SIGNATURE" ] && [ -n "$HDR_DATE" ] || return 1
+  local keyid hdrs sig tmp rc
+  keyid=$(printf '%s' "$HDR_SIGNATURE" \
+    | sed -n 's/.*keyId="\([^"]*\)".*/\1/p' | head -n 1)
+  hdrs=$(printf '%s' "$HDR_SIGNATURE" \
+    | sed -n 's/.*headers="\([^"]*\)".*/\1/p' | head -n 1)
+  sig=$(printf '%s' "$HDR_SIGNATURE" \
+    | sed -n 's/.*signature="\([^"]*\)".*/\1/p' | head -n 1)
+  [ "$keyid" = "$SONDA_KEY_ID" ] || return 1
+  [ "$hdrs" = "(request-target) host date" ] || return 1
+  [ -n "$sig" ] || return 1
+  if [ ! -f "$SONDA_PUB" ]; then
+    printf 'stub: chave pública da sonda não encontrada em %s\n' \
+      "$SONDA_PUB" >&2
+    return 1
+  fi
+  if ! command -v openssl >/dev/null 2>&1; then
+    printf 'stub: openssl ausente — a simulação do Authorized Fetch não verifica assinatura\n' >&2
+    return 1
+  fi
+  tmp=$(mktemp -d) || return 1
+  printf '(request-target): %s %s\nhost: %s\ndate: %s' \
+    "$(printf '%s' "$METODO" | tr 'A-Z' 'a-z')" \
+    "$CAMINHO" "$HOST" "$HDR_DATE" >"$tmp/string"
+  if ! printf '%s' "$sig" \
+    | openssl base64 -d -A >"$tmp/sig.bin" 2>/dev/null; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  openssl dgst -sha256 -verify "$SONDA_PUB" \
+    -signature "$tmp/sig.bin" "$tmp/string" >/dev/null 2>&1
+  rc=$?
+  rm -rf "$tmp"
+  return $rc
+}
+
+erro_assinatura() {
+  # o 401 real do 0.22.6 sob Authorized Fetch, com o
+  # corpo exato que a 6ª rodada do tulipa-infra#303
+  # registrou (é ele que a sonda_ator antiga encarava
+  # por 120s sem achar publicKey nenhuma)
+  erro_json 401 "Unauthorized: http request wasn't signed or http signature was invalid: (verifier)"
 }
 
 # ----------------------------------------------------------------
@@ -470,6 +561,11 @@ case $CAMINHO in
     # cache sujo, ator invisível
     [ -f "$REDE/cache-sujo" ] && achou=""
     if [ -n "$achou" ]; then
+      # Authorized Fetch (ticket #31): com a conta
+      # visível, o documento do ator só sai pra busca
+      # ASSINADA e verificada — sem assinatura válida, o
+      # 401 real do 0.22.6, como na 6ª rodada
+      assinatura_valida || erro_assinatura
       dom=${achou#*@}
       responde 200 "$(jq -n \
         --arg id "https://$dom/users/$user" \
