@@ -15,7 +15,10 @@
 #        [-w '<formato com %{http_code}>'] [-b/-c <jar>]
 #
 # e responde como o curl: corpo no stdout (ou no -o) e o
-# formato do -w expandido no stdout, depois do corpo.
+# formato do -w expandido no stdout, depois do corpo. Com
+# -D <arq>, despeja os cabeçalhos da resposta no arquivo
+# (linha de status e `location:`, quando há redirect) —
+# é por ele que o provisionamento lê o código out-of-band.
 #
 # Mundo do stub: o diretório E2E_GTS_STUB_REDE, com EXATAMENTE
 # o formato da rede do driver falso (posts/<id>.meta|.txt|.alt,
@@ -25,7 +28,8 @@
 # Por cima dela, o stub guarda o que é só da API: contas/
 # (handle → registro), senhas/ (pro login web do
 # provisionamento), apps/, codigos/ e tokens/ (do fluxo
-# OAuth), midias/.
+# OAuth), midias/, sessoes/ (o estado de sessão do fluxo
+# web/OAuth, do lado do servidor simulado).
 #
 # Convenções do mundo simulado:
 # - A referência canônica de um post é a da rede falsa
@@ -51,6 +55,24 @@
 #   4ª rodada do tulipa-infra#303: sem a marca, este stub
 #   enxergava a conta na hora e a ordem errada do
 #   provisionamento passava invisível.
+# - A SESSÃO DO FLUXO OAUTH (ticket #29): o estado da
+#   sessão web mora do lado do servidor (sessoes/<id>/,
+#   com `params` e `dono`), como no GtS real — o jar só
+#   carrega o cookie (gotosocial-probe.local=<id>). Os
+#   parâmetros OAuth (redirect_uri e cia.) só são gravados
+#   na sessão quando o /oauth/authorize ABRE o fluxo
+#   (responde 303 pro sign_in, com set-cookie); o sign_in
+#   cria sessão SEM parâmetros, e um authorize sobre
+#   sessão sem parâmetros responde o 500 real do 0.22.6
+#   ("key redirect_uri not found in session"). Login
+#   válido responde 302 (não 200), a página de
+#   consentimento não tem input nomeado nenhum (só o
+#   botão Allow, como o HTML real sondado) e o POST do
+#   consentimento responde 302 com o código no Location
+#   (/oauth/oob?code=...). É a sondagem ao vivo da 5ª
+#   rodada do tulipa-infra#303: sem esta simulação, o
+#   stub aceitava a dança fora de ordem e com códigos
+#   errados que o servidor real recusa.
 
 set -u
 
@@ -58,7 +80,7 @@ REDE=${E2E_GTS_STUB_REDE:?E2E_GTS_STUB_REDE é obrigatório}
 mkdir -p "$REDE/posts" "$REDE/seguidos" "$REDE/curtidas" \
   "$REDE/reposts" "$REDE/bloqueios" "$REDE/contas" \
   "$REDE/senhas" "$REDE/apps" "$REDE/codigos" "$REDE/tokens" \
-  "$REDE/midias"
+  "$REDE/midias" "$REDE/sessoes"
 
 # ----------------------------------------------------------------
 # Argumentos (a forma de chamada documentada acima)
@@ -72,6 +94,8 @@ SAIDA=""
 FORMATO=""
 JAR_B=""
 JAR_C=""
+CABECALHOS=""
+LOCATION=""
 FORM_FILE=""
 FORM_DESC=""
 while [ $# -gt 0 ]; do
@@ -114,6 +138,10 @@ while [ $# -gt 0 ]; do
       JAR_C=$2
       shift 2
       ;;
+    -D)
+      CABECALHOS=$2
+      shift 2
+      ;;
     --max-time | --connect-timeout)
       shift 2
       ;;
@@ -147,7 +175,18 @@ case $URL in
 esac
 
 responde() {
-  # responde <codigo> <corpo>
+  # responde <codigo> <corpo>: com -D, despeja antes os
+  # cabeçalhos (status e o location de $LOCATION, quando
+  # o handler o fixou) — é o que o curl real faz.
+  if [ -n "$CABECALHOS" ]; then
+    {
+      printf 'HTTP/1.1 %s Stub\n' "$1"
+      if [ -n "$LOCATION" ]; then
+        printf 'location: %s\n' "$LOCATION"
+      fi
+      printf '\n'
+    } >"$CABECALHOS"
+  fi
   if [ -n "$SAIDA" ]; then
     printf '%s' "$2" >"$SAIDA"
   else
@@ -191,6 +230,56 @@ autentica() {
   QUEM=$(handle_do_token) \
     || erro_json 401 "The access token is invalid."
   registra_conta "$QUEM"
+}
+
+# ----------------------------------------------------------------
+# Sessões do fluxo web/OAuth (ticket #29): o estado mora
+# do lado do servidor simulado, em sessoes/<id>/ — `params`
+# (a query da abertura, gravada só pelo authorize que abre
+# o fluxo) e `dono` (o handle autenticado pelo sign_in).
+# O jar só transporta o cookie, como no navegador.
+# ----------------------------------------------------------------
+
+sessao_do_jar() {
+  # sessao_do_jar: o id de sessão nomeado no cookie do
+  # jar (-b; sem -b, o -c) — vazio quando não há cookie.
+  local jar=${JAR_B:-}
+  [ -n "$jar" ] || jar=${JAR_C:-}
+  [ -n "$jar" ] && [ -f "$jar" ] || return 0
+  sed -n 's/.*gotosocial-probe\.local=\([^[:space:]]*\).*/\1/p' \
+    "$jar" | head -n 1
+}
+
+nova_sessao() {
+  local id="sessao-$(proximo_id)"
+  mkdir -p "$REDE/sessoes/$id"
+  printf '%s' "$id"
+}
+
+grava_cookie() {
+  # grava_cookie <id>: o set-cookie da resposta, no jar
+  # (-c) — sem -c, o cookie se perde, como no curl real.
+  [ -n "$JAR_C" ] || return 0
+  printf '# stub\n\tsessao\tgotosocial-probe.local=%s\n' "$1" \
+    >"$JAR_C"
+}
+
+sessao_valida() {
+  [ -n "$1" ] && [ -d "$REDE/sessoes/$1" ]
+}
+
+sessao_tem_params() {
+  [ -f "$REDE/sessoes/$1/params" ]
+}
+
+sessao_dono() {
+  cat "$REDE/sessoes/$1/dono" 2>/dev/null || true
+}
+
+erro_sessao_sem_params() {
+  # o 500 real do 0.22.6 quando o authorize é chamado
+  # sobre uma sessão que não nasceu na abertura dele
+  erro_json 500 "Internal Server Error: key redirect_uri not found in session: If you arrived at this error during a sign in/oauth flow, please try clearing your session cookies and signing in again; if problems persist, make sure you're using the correct credentials"
 }
 
 conta_json() {
@@ -416,33 +505,95 @@ case $CAMINHO in
     senha=$(printf '%s' "$DADOS" | tr '&' '\n' | sed -n 's/^password=//p')
     if [ -f "$REDE/senhas/$email" ] \
       && [ "$(cat "$REDE/senhas/$email")" = "$senha" ]; then
-      if [ -n "$JAR_C" ]; then
-        printf '# stub\n\tsessao\tgts_session=sess-%s\n' "$email" >"$JAR_C"
+      # login válido responde 302 pro authorize, como o
+      # 0.22.6 real (ticket #29) — e autentica a sessão do
+      # cookie; sem cookie, nasce uma sessão NOVA, sem os
+      # parâmetros OAuth: é a sessão que faz o authorize
+      # tardio devolver 500
+      sessao=$(sessao_do_jar)
+      if ! sessao_valida "$sessao"; then
+        sessao=$(nova_sessao)
       fi
-      responde 200 '<html><body>login ok</body></html>'
+      printf '%s\n' "$email" >"$REDE/sessoes/$sessao/dono"
+      grava_cookie "$sessao"
+      LOCATION=/oauth/authorize
+      responde 302 ''
     else
       responde 401 '<html><body>credencial recusada</body></html>'
     fi
     exit 0
     ;;
   /oauth/authorize)
-    sessao=""
-    if [ -n "$JAR_B" ] && [ -f "$JAR_B" ]; then
-      sessao=$(sed -n 's/.*gts_session=sess-//p' "$JAR_B" | head -n 1)
-    fi
-    if [ -z "$sessao" ]; then
-      responde 401 '<html><body>sem sessão</body></html>'
-      exit 0
-    fi
+    sessao=$(sessao_do_jar)
     if [ "$METODO" = "GET" ]; then
-      cid=$(printf '%s' "$QUERY" | tr '&' '\n' | sed -n 's/^client_id=//p')
-      responde 200 "$(printf '<html><body><form method="post" action="/oauth/authorize"><input type="hidden" name="client_id" value="%s"><input type="hidden" name="redirect_uri" value="urn:ietf:wg:oauth:2.0:oob"><input type="hidden" name="scope" value="read write"><input type="hidden" name="response_type" value="code"><input type="submit" name="decision" value="Allow"></form></body></html>' "$cid")"
+      case $QUERY in
+        *client_id=*)
+          # chamada com parâmetros: é a ABERTURA do fluxo
+          # só quando ainda não há sessão — quem grava os
+          # parâmetros na sessão é ela (responde 303 pro
+          # sign_in, com o set-cookie). Com sessão viva, o
+          # servidor lê os parâmetros DELA, não da URL:
+          # cair aqui com a sessão nascida no sign_in é o
+          # 500 da rodada real (ticket #29)
+          if ! sessao_valida "$sessao"; then
+            sessao=$(nova_sessao)
+            printf '%s\n' "$QUERY" >"$REDE/sessoes/$sessao/params"
+            grava_cookie "$sessao"
+            LOCATION=/auth/sign_in
+            responde 303 ''
+            exit 0
+          fi
+          ;;
+      esac
+      # leitura do consentimento: quem manda é a sessão
+      if ! sessao_valida "$sessao"; then
+        LOCATION=/auth/sign_in
+        responde 303 ''
+        exit 0
+      fi
+      sessao_tem_params "$sessao" || erro_sessao_sem_params
+      dono=$(sessao_dono "$sessao")
+      if [ -z "$dono" ]; then
+        LOCATION=/auth/sign_in
+        responde 303 ''
+        exit 0
+      fi
+      # a página real do 0.22.6: só o botão de aprovação,
+      # NENHUM input nomeado (HTML sondado ao vivo na 5ª
+      # rodada do tulipa-infra#303)
+      responde 200 "$(printf '<html><body><form action="/oauth/authorize" method="POST"><p>Hi <b>%s</b>!</p><p>Application <b>bancada-e2e</b> would like to perform actions on your behalf, with scope <em>read write</em>.</p><p>To continue, the application will redirect to: <code>urn:ietf:wg:oauth:2.0:oob</code></p><button type="submit" class="btn btn-success">Allow</button></form></body></html>' "${dono%@*}")"
       exit 0
     fi
-    # POST do consentimento: emite o código out-of-band
+    # POST do consentimento (corpo vazio): emite o código
+    # e responde 302 com ele no Location — o corpo vai
+    # vazio, como o servidor real (ticket #29)
+    if ! sessao_valida "$sessao"; then
+      LOCATION=/auth/sign_in
+      responde 303 ''
+      exit 0
+    fi
+    sessao_tem_params "$sessao" || erro_sessao_sem_params
+    dono=$(sessao_dono "$sessao")
+    if [ -z "$dono" ]; then
+      LOCATION=/auth/sign_in
+      responde 303 ''
+      exit 0
+    fi
     codigo="codigo-$(proximo_id)"
-    printf '%s\n' "$sessao" >"$REDE/codigos/$codigo"
-    responde 200 "$(printf '<html><body><p>Here is your out-of-band token</p><code>%s</code></body></html>' "$codigo")"
+    printf '%s\n' "$dono" >"$REDE/codigos/$codigo"
+    LOCATION="/oauth/oob?code=$codigo"
+    responde 302 ''
+    exit 0
+    ;;
+  /oauth/oob)
+    # a página humana do redirect do consentimento:
+    # mostra o código a quem segue o Location
+    codigo=$(printf '%s' "$QUERY" | tr '&' '\n' | sed -n 's/^code=//p')
+    if [ -n "$codigo" ] && [ -f "$REDE/codigos/$codigo" ]; then
+      responde 200 "$(printf '<html><body><p>Here is your out-of-band token</p><code>%s</code></body></html>' "$codigo")"
+    else
+      erro_json 400 "invalid code"
+    fi
     exit 0
     ;;
   /oauth/token)
