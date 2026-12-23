@@ -193,6 +193,27 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
    alice --email alice@probe.local --password <do .env>` —
    que já nasce confirmada (documentação oficial do GtS).
    Rodar de novo não duplica: o lookup vem antes.
+   **E o create é seguido de restart**: o CLI roda como
+   processo separado sobre o SQLite e **não invalida o
+   cache em memória do daemon** em execução — a conta fica
+   gravada no banco e invisível pro servidor, que segue
+   devolvendo 404 no WebFinger e no ator (causa raiz
+   observada na 4ª rodada do tulipa-infra#303, correção do
+   ticket #27). Logo após o create, o provisionamento faz
+   `docker compose restart gotosocial` e espera o boot de
+   novo, com nome próprio (`GTS_REINICIO`), antes da
+   espera da usuária (`GTS_USUARIA`). A régua é geral:
+   **toda escrita administrativa pela CLI, por fora do
+   daemon, é seguida de restart do serviço e de nova
+   espera de boot nomeada, antes de qualquer sonda que
+   dependa da escrita** — quem escreve por fora é quem
+   paga o restart, nunca a sonda esperando um cache que
+   não se invalida sozinho. Quem já existe não recria
+   **nem** reinicia: o restart só acontece no caminho do
+   create. Hoje o script tem uma escrita administrativa só
+   (o create; confirmar/promover não existem — a conta
+   nasce confirmada); comando administrativo futuro já
+   nasce sob a régua.
 3. **Token da API**: o fluxo OAuth documentado pelo GtS,
    scriptado: `POST /api/v1/apps` (aplicação `bancada-e2e`,
    redirect out-of-band, escopos `read write`), login pelo
@@ -325,7 +346,15 @@ Esta VM não tem runtime de contêiner, e a prova viva é na
   graváveis por todos, estado criado pelo script (dono =
   quem roda o teste). A mesma prova roda o harness copiado
   **sozinho** (sem `E2E_GTS_DRIVER`) e exige a morte
-  nomeada `ERR_PROVISIONAMENTO_ARVORE`.
+  nomeada `ERR_PROVISIONAMENTO_ARVORE`. E confere a
+  **ordem do #27**: o stub do docker registra a sequência
+  de chamadas do compose e simula o cache do daemon — a
+  conta criada pela CLI com o daemon de pé fica fora da
+  vista dele (WebFinger e ator em 404 no stub da API) até
+  o `restart` limpar a sujeira; a prova exige o restart
+  registrado **depois** do create e **um só** no total
+  (a repetição, com a alice já visível, não recria nem
+  reinicia).
 - **Compose**: sem binário `docker`/`docker compose` nesta
   VM, a validação é a do YAML (parse completo) + a
   conferência dos pinos e limites contra este documento;
@@ -351,8 +380,16 @@ e TLS íntegros por dentro da rede, sonda chamando
 de **permissões dos artefatos montados** (CA 0600 do
 `compose cp`, tmp 700 do `mktemp`, estado criado pelo
 daemon como root), cuja correção é o ticket #24,
-desenhado acima. Roteiro exato, pra **redespachar pelo
-#303 depois do merge do #24**:
+desenhado acima. A 4ª (main pós-merge do #24) teve o
+passo 1 verde completo — `GTS_CA` em 0s, `GTS_BOOT` em
+14s, a régua do #24 conferida por `stat`, o passo 0 ao
+vivo verde — e parou no passo 2: a conta criada pela CLI
+ficou gravada no SQLite e **invisível pro daemon em
+execução**, que não invalida o próprio cache (WebFinger
+e ator em 404 pelos 120s da espera `GTS_USUARIA`); a
+correção é o ticket #27, desenhado acima (restart do
+serviço após o create). Roteiro exato, pra **redespachar
+pelo #303 depois do merge do #27**:
 
 1. Na área `/home/lumen/stacks/trama-bancada/` do obizero,
    copiar o **checkout inteiro** deste repo (main
@@ -370,7 +407,11 @@ desenhado acima. Roteiro exato, pra **redespachar pelo
    passando (WebFinger, ator com `publicKey`, P1
    observável). É ele quem extrai a CA interna e monta o
    wrapper da sonda: nenhum passo manual de resolução, de
-   certificado ou de porta entra no roteiro. Conferir de
+   certificado ou de porta entra no roteiro. Na saída, o
+   restart pós-create do #27 aparece nomeado
+   (`GTS_REINICIO` confirmado entre o create da alice e a
+   espera `GTS_USUARIA`): é a prova ao vivo de que a conta
+   nasceu enxergável pelo daemon. Conferir de
    quebra a classe do #24 ao vivo: `stat` de
    `.bancada/ca-raiz.crt` em 644 e do diretório de estado
    da rodada com dono `lumen` (nascido do script, não do
@@ -396,6 +437,22 @@ real anexada ao ticket — nunca contornar com token manual.
 
 ## Decisões recusadas
 
+- **Criar a conta antes do `up`, por one-off
+  `docker compose run --rm`** (alternativa ao restart
+  pós-create, recusada no #27): a existência da conta só
+  é observável pela API pública com o daemon de pé; antes
+  do `up`, conferir existência exigiria parsear a saída
+  do `admin account list` (frágil), e a reexecução sobre
+  um volume já provisionado faria o `create` errar por
+  duplicidade — o script acabaria tolerando erro por
+  texto, e a idempotência (não duplicar nada) é cláusula
+  do provisionamento desde o #5. A reorganização do boot
+  em volta do one-off (migrações no processo efêmero,
+  `depends_on` do Caddy, ordem da extração da CA) é maior
+  que o defeito: o restart é operação definida do
+  compose, reaproveita a sonda de boot e mantém o
+  pre-check de visibilidade como única fonte de verdade
+  sobre a existência da conta.
 - **Caddy em segunda rede bridge pra publicação valer**
   (hipótese do laudo da 2ª rodada do tulipa-infra#303,
   recusada no #22): bridge comum dá ao caddy gateway, NAT
