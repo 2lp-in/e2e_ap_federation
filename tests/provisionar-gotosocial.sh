@@ -561,6 +561,30 @@ else
 fi
 confere "allowlist divergente: nenhum up aconteceu (morte no preflight)" \
   bash -c "[ \$(grep -c '^seq up' '$TMP/rede/docker.log') -eq $UPS_ANTES ]"
+# e o terceiro lugar da coerência, o trusted-proxies
+# divergente (reforço da ph7: a mutação cobriu subnet e
+# allowlist; a comparação é dos TRÊS lugares, e o
+# cenário do proxies é a perna que faltava) — mesma
+# morte nomeada, mesmo preflight
+mkdir -p "$TMP/proxies-divergente"
+cp -r "$RAIZ/servidores/gotosocial/." "$TMP/proxies-divergente/"
+sed -i 's|GTS_TRUSTED_PROXIES: 172.30.10.0/24|GTS_TRUSTED_PROXIES: 172.30.99.0/24|' \
+  "$TMP/proxies-divergente/compose.yaml"
+printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
+  >"$TMP/proxies-divergente/.env"
+if E2E_GTS_DIRETORIO="$TMP/proxies-divergente" \
+  "$TMP/proxies-divergente/provisionar.sh" >"$TMP/proxies.log" 2>&1; then
+  printf 'FALHA - trusted-proxies divergente NÃO podia provisionar\n'
+  FALHOU=1
+elif grep -q 'ERR_PROVISIONAMENTO_REDE' "$TMP/proxies.log"; then
+  printf 'ok - trusted-proxies divergente morre com ERR_PROVISIONAMENTO_REDE\n'
+else
+  printf 'FALHA - trusted-proxies divergente morreu sem o erro nomeado:\n'
+  cat "$TMP/proxies.log"
+  FALHOU=1
+fi
+confere "trusted-proxies divergente: nenhum up aconteceu (morte no preflight)" \
+  bash -c "[ \$(grep -c '^seq up' '$TMP/rede/docker.log') -eq $UPS_ANTES ]"
 
 # e a simulação do stub é a do servidor real (ticket
 # #29), provada direto contra o stub da API: a dança FORA
