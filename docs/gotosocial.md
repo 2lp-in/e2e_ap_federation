@@ -620,6 +620,16 @@ rodada futura falhar de novo nesse passo, o defeito é do
 provisionamento: corrigir aqui, com a saída real anexada
 ao ticket — nunca contornar com token manual.
 
+O passo 6 falhou na leitura anônima do ator na 6ª
+rodada (a superfície que a documentação tratava como
+pública e o Authorized Fetch do 0.22.6 protege), com a
+saída real anexada ao #303 e a correção no ticket #31 —
+sem contorno com leitura local autenticada. Se uma
+rodada futura falhar de novo nesse passo, o defeito é
+da verificação: corrigir aqui, com a saída real anexada
+ao ticket — nunca enfraquecer o servidor sob prova pra
+a sonda passar.
+
 ## Decisões recusadas
 
 - **Desligar o Authorized Fetch na configuração do GtS
