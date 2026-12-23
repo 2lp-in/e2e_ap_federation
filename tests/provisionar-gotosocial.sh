@@ -320,6 +320,14 @@ confere "uma abertura só por rodada (3 no total)" \
 confere "busca do ator assinada com a identidade-sonda" \
   grep -q '^assinatura keyId=https://sonda\.local/users/sonda#main-key$' \
   "$TMP/rede/chamadas.log"
+# e TODA busca do ator foi assinada: 3 rodadas verdes até
+# aqui, uma busca por rodada (a sonda acerta de primeira
+# contra o stub), 3 assinaturas da sonda — uma busca
+# anônima no meio (assinar só às vezes, cache de
+# assinatura, sonda que assina uma vez só) aparece na
+# contagem antes de virar a próxima rodada viva perdida
+confere "toda busca do ator foi assinada (3 buscas, 3 assinaturas)" \
+  bash -c "[ \$(grep -cxF 'url https://probe.local/users/alice' '$TMP/rede/chamadas.log') -eq 3 ] && [ \$(grep -c '^assinatura keyId=https://sonda\.local/users/sonda#main-key\$' '$TMP/rede/chamadas.log') -eq 3 ]"
 confere ".bancada existia antes do up (nasce do script)" \
   grep -q '^seq up bancada=presente$' \
   "$TMP/rede/docker.log"
