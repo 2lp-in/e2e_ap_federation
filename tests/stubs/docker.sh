@@ -171,9 +171,13 @@ case "${1:-}" in
       esac
     done
     printf 'seq restart %s\n' "${1:-}" >>"$REDE/docker.log"
-    # o restart relê o banco: a vista do daemon volta a
-    # enxergar o que a CLI gravou por fora dele (ticket #27)
-    rm -f "$REDE/cache-sujo"
+    # só o restart DO GOTOSOCIAL relê o banco: a vista do
+    # daemon volta a enxergar o que a CLI gravou por fora
+    # dele (ticket #27). Restart de outro serviço (o
+    # caddy, por exemplo) não toca no cache dele.
+    if [ "${1:-}" = "gotosocial" ]; then
+      rm -f "$REDE/cache-sujo"
+    fi
     exit 0
     ;;
   config | ps)

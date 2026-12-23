@@ -241,6 +241,12 @@ confere "um create só no total (repetição não recria)" \
   bash -c "[ \$(grep -c '^seq exec admin account create$' '$TMP/rede/docker.log') -eq 1 ]"
 confere "um restart só no total (repetição não reinicia)" \
   bash -c "[ \$(grep -c '^seq restart gotosocial$' '$TMP/rede/docker.log') -eq 1 ]"
+# e a espera de boot do restart é NOMEADA e rodou: o log
+# da 1ª execução carrega a confirmação do GTS_REINICIO
+# (é ela que separa "não voltou do restart" de "a usuária
+# não apareceu" no diagnóstico da rodada real)
+confere "espera GTS_REINICIO confirmada no log da 1ª execução" \
+  grep -q 'GTS_REINICIO' "$TMP/prov-1.log"
 
 # o harness copiado sozinho (a árvore sem drivers/, lib/
 # e corpus/, e sem E2E_GTS_DRIVER pra salvá-lo) morre com
