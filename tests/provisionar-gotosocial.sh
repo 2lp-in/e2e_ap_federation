@@ -62,6 +62,35 @@
 # da 6ª rodada (ERR_PROVISIONAMENTO_VERIFICACAO: ator
 # da alice sem publicKey).
 #
+# E a correção do ticket #33 (pós-7ª rodada do
+# tulipa-infra#303): a busca assinada do #31 aconteceu,
+# mas o httpclient do GoToSocial 0.22.6 bloqueou a
+# desreferência da chave da sonda — sonda.local resolve
+# pro IP privado da rede da bancada e a proteção SSRF
+# dele recusa discar pra faixa privada/reservada
+# ("dial within blocked / reserved IP range"), então o
+# daemon respondeu 401 à busca assinada e a espera
+# GTS_ATOR expirou sem a publicKey que ele não pôde ir
+# buscar. A correção é fiação declarada: a knob da
+# versão pinada (http-client.allow-ips, flag
+# --http-client-allow-ips conferida no --help do
+# binário) entra no compose como
+# GTS_HTTP_CLIENT_ALLOW_IPS com a sub-rede exata da
+# bancada — a mesma do ipam e do trusted-proxies —, e o
+# provisionamento ganha um preflight de coerência de
+# rede, antes do boot: subnet do compose, allow-ips e
+# trusted-proxies têm que ser o mesmo CIDR, senão a
+# morte é ERR_PROVISIONAMENTO_REDE, antes de qualquer
+# `up`. O que se prova AQUI é a fiação (a allowlist
+# presente, com o CIDR certo, e a coerência dos três
+# lugares conferida do compose) e a morte nomeada da
+# divergência; o comportamento do httpclient real — a
+# desreferência aceita — stub nenhum simula: é a
+# rodada viva do #303 pós-merge, pendência nomeada do
+# ticket. Sem o preflight, os cenários de divergência
+# abaixo provisionam verdes contra os stubs (a fiação
+# errada passaria em silêncio até a rodada viva).
+#
 # E a correção do ticket #24 (pós-3ª rodada do
 # tulipa-infra#303): a classe de permissões dos artefatos
 # montados na sonda (uid 100) — o stub do docker simula o
@@ -362,6 +391,24 @@ confere "keyId do ator da sonda é o da identidade" \
   bash -c "[ \"\$(jq -r '.publicKey.id' '$RAIZ/servidores/gotosocial/sonda/www/users/sonda')\" = 'https://sonda.local/users/sonda#main-key' ]"
 confere "WebFinger da sonda aponta o self pro ator" \
   bash -c "jq -e '.subject == \"acct:sonda@sonda.local\" and ([.links[] | select(.rel == \"self\") | .href] == [\"https://sonda.local/users/sonda\"])' '$RAIZ/servidores/gotosocial/sonda/www/.well-known/webfinger' >/dev/null"
+# a fiação da allowlist SSRF do #33 (a prova ao vivo é a
+# rodada; aqui, a fiação declarada): a sub-rede da
+# bancada está fixada no ipam, e o allow-ips do cliente
+# HTTP do daemon declara exatamente ela — o mesmo CIDR
+# que o trusted-proxies já declarava. Os três lugares
+# coerentes é o que o preflight de rede do
+# provisionamento confere a cada rodada; aqui a prova
+# fixa o valor de hoje, pra troca de sub-rede ser
+# emenda deliberada dos três lugares, nunca deriva.
+confere "compose: sub-rede da bancada fixada no ipam" \
+  grep -q 'subnet: 172\.30\.10\.0/24' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
+confere "compose: gotosocial com allow-ips da sub-rede da bancada" \
+  grep -q 'GTS_HTTP_CLIENT_ALLOW_IPS: "172\.30\.10\.0/24"' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
+confere "compose: trusted-proxies com o mesmo CIDR da allowlist" \
+  grep -q 'GTS_TRUSTED_PROXIES: 172\.30\.10\.0/24' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
 
 # o harness copiado sozinho (a árvore sem drivers/, lib/
 # e corpus/, e sem E2E_GTS_DRIVER pra salvá-lo) morre com
@@ -462,6 +509,58 @@ else
   cat "$TMP/sem-chave.log"
   FALHOU=1
 fi
+
+# e a fiação de rede divergente morre NOMEADA antes do
+# boot (ticket #33): sem a allowlist no compose, o
+# daemon real se recusaria a desreferenciar a
+# identidade-sonda e a rodada viva morreria no passo 6
+# — aqui, o provisionamento tem que morrer com
+# ERR_PROVISIONAMENTO_REDE no preflight, sem subir
+# contêiner nenhum (a contagem de `seq up` do stub do
+# docker não se move)
+UPS_ANTES=$(grep -c '^seq up' "$TMP/rede/docker.log")
+mkdir -p "$TMP/sem-allowlist"
+cp -r "$RAIZ/servidores/gotosocial/." "$TMP/sem-allowlist/"
+sed -i '/GTS_HTTP_CLIENT_ALLOW_IPS/d' \
+  "$TMP/sem-allowlist/compose.yaml"
+printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
+  >"$TMP/sem-allowlist/.env"
+if E2E_GTS_DIRETORIO="$TMP/sem-allowlist" \
+  "$TMP/sem-allowlist/provisionar.sh" >"$TMP/sem-allowlist.log" 2>&1; then
+  printf 'FALHA - harness sem allowlist NÃO podia provisionar\n'
+  FALHOU=1
+elif grep -q 'ERR_PROVISIONAMENTO_REDE' "$TMP/sem-allowlist.log"; then
+  printf 'ok - sem allowlist morre com ERR_PROVISIONAMENTO_REDE\n'
+else
+  printf 'FALHA - sem allowlist morreu sem o erro nomeado:\n'
+  cat "$TMP/sem-allowlist.log"
+  FALHOU=1
+fi
+confere "sem allowlist: nenhum up aconteceu (morte no preflight)" \
+  bash -c "[ \$(grep -c '^seq up' '$TMP/rede/docker.log') -eq $UPS_ANTES ]"
+# e a allowlist presente mas DIVERGENTE da sub-rede
+# declarada (o CIDR trocado num lugar só) morre do
+# mesmo jeito: a coerência é dos três lugares, não a
+# presença de uma linha qualquer
+mkdir -p "$TMP/allowlist-divergente"
+cp -r "$RAIZ/servidores/gotosocial/." "$TMP/allowlist-divergente/"
+sed -i 's|GTS_HTTP_CLIENT_ALLOW_IPS: "172.30.10.0/24"|GTS_HTTP_CLIENT_ALLOW_IPS: "172.30.99.0/24"|' \
+  "$TMP/allowlist-divergente/compose.yaml"
+printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
+  >"$TMP/allowlist-divergente/.env"
+if E2E_GTS_DIRETORIO="$TMP/allowlist-divergente" \
+  "$TMP/allowlist-divergente/provisionar.sh" >"$TMP/divergente.log" 2>&1; then
+  printf 'FALHA - allowlist divergente NÃO podia provisionar\n'
+  FALHOU=1
+elif grep -q 'ERR_PROVISIONAMENTO_REDE' "$TMP/divergente.log"; then
+  printf 'ok - allowlist divergente morre com ERR_PROVISIONAMENTO_REDE\n'
+else
+  printf 'FALHA - allowlist divergente morreu sem o erro nomeado:\n'
+  cat "$TMP/divergente.log"
+  FALHOU=1
+fi
+confere "allowlist divergente: nenhum up aconteceu (morte no preflight)" \
+  bash -c "[ \$(grep -c '^seq up' '$TMP/rede/docker.log') -eq $UPS_ANTES ]"
 
 # e a simulação do stub é a do servidor real (ticket
 # #29), provada direto contra o stub da API: a dança FORA
