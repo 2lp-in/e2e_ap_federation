@@ -87,6 +87,38 @@ E a sonda, idem (registro, 2026-12-22, correção do ticket
   caminhos dos dois lados da chamada. A URL volta a ser
   `https://probe.local` pura, sem porta (`E2E_GTS_URL`
   explícita, quando dada, segue vencendo).
+- **Permissões dos artefatos montados** (correção do
+  ticket #24, pós-3ª rodada do tulipa-infra#303): a sonda
+  roda como **uid 100** (`curlimages/curl`), e a 3ª rodada
+  provou que o transporte funcionava — quem quebrou foi
+  permissão de arquivo, numa classe só de defeito, em
+  três pontos: (1) o `docker compose cp` extrai a raiz da
+  CA **preservando o modo 0600** do arquivo dentro do
+  contêiner do Caddy, e a sonda não lê `/ca/ca-raiz.crt`
+  (curl erro 77, até o `GTS_BOOT` expirar); (2) o tmp do
+  provisionamento nasce 700 do `mktemp -d` e é montado na
+  sonda, que não escreve `-o`/`-c`/`-b` lá dentro (curl
+  erro 23); (3) o diretório de estado montado **antes de
+  existir** é criado pelo daemon como root:root, e o
+  driver (como lumen) não escreve `posts.tsv`/
+  `bloqueios.txt` nele. A regra que fecha a classe:
+  **todo artefato que o provisionamento monta na sonda
+  nasce legível/gravável pro uid da sonda, com o modo
+  conferido depois de aplicado; e o diretório de estado
+  nasce do script, como lumen, antes de qualquer
+  montagem — nunca do daemon.** Na prática: CA extraída e
+  posta em 644, diretório `.bancada/` em 755, tmp do
+  provisionamento em 777 (é efêmero, some no fim da
+  rodada, e o jar de cookies vive só dentro dele),
+  diretório de estado criado pelo `provisionar.sh` em 777
+  antes de o wrapper ser gerado, e a foto do corpus — que
+  a sonda lê pela montagem da raiz, no `-F @arquivo` do
+  avatar e da mídia — com o 644 garantido no lugar (o
+  checkout nasce com o umask de quem copiou: 660 sob
+  umask 007, e o git não versiona modo fora do bit
+  executável). Permissão que não puder ser garantida
+  é `ERR_PROVISIONAMENTO_PERMISSAO`, nomeada — nunca
+  contorno silencioso.
 - **Passo 0 continua de pé — e mais forte**: a rede
   segue `internal: true`, sem gateway nenhum; a tentativa
   de egresso do passo 0 da coreografia passa a ser feita
@@ -144,7 +176,14 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
    `.bancada/curl-bancada.sh`, ao lado da raiz da CA, pra
    rodada reusar o mesmo transporte depois do
    provisionamento. Extração que falha é
-   `ERR_PROVISIONAMENTO_CA`, nunca `-k`. Só então a
+   `ERR_PROVISIONAMENTO_CA`, nunca `-k`. Antes de o
+   wrapper ser gerado, o provisionamento **garante as
+   permissões da classe do #24**: tmp em 777, `.bancada/`
+   em 755, a raiz extraída em 644, o diretório de estado
+   criado por ele (nunca pelo daemon) em 777 e a foto do
+   corpus em 644 no lugar — modo aplicado e conferido,
+   senão `ERR_PROVISIONAMENTO_PERMISSAO`.
+   Só então a
    espera nomeada `GTS_BOOT` sonda
    `GET /api/v1/instance` — **por dentro da rede**, pela
    sonda — até responder.
@@ -267,15 +306,24 @@ Esta VM não tem runtime de contêiner, e a prova viva é na
 - **Provisionamento sobre stubs**
   (`tests/provisionar-gotosocial.sh`): o stub do docker
   simula `compose up/exec/cp/run` (o `cp` entrega uma raiz
-  de CA de mentira; o `run` da sonda despacha pro stub da
-  API e registra a invocação) e o stub da API registra os
-  argumentos das chamadas — a prova confere o
-  provisionamento verde **duas vezes** (repetição sem
-  duplicar) com o **transporte novo exercitado**: o
-  registro do stub mostra o `run` do serviço `sonda`, o
-  `--cacert /ca/ca-raiz.crt` e a URL `https://probe.local`
-  sem porta — e **nenhum** `--resolve` em chamada nenhuma
-  (correção do #22). A mesma prova roda o harness copiado
+  de CA de mentira **com o modo 0600 preservado**, como o
+  daemon real faz — correção do #24; o `run` da sonda
+  despacha pro stub da API e registra a invocação **e os
+  modos/donos das origens montadas**, marcando
+  `volume-ausente` a origem que não existe na hora do
+  `run`, que é o que o daemon criaria como root) e o stub
+  da API registra os argumentos das chamadas — a prova
+  confere o provisionamento verde **duas vezes**
+  (repetição sem duplicar) com o **transporte novo
+  exercitado**: o registro do stub mostra o `run` do
+  serviço `sonda`, o `--cacert /ca/ca-raiz.crt` e a URL
+  `https://probe.local` sem porta — e **nenhum**
+  `--resolve` em chamada nenhuma (correção do #22). A
+  mesma prova confere a **classe de permissões do #24**
+  sobre o registro do stub: nenhuma montagem com origem
+  ausente, CA legível por todos no destino, tmp e estado
+  graváveis por todos, estado criado pelo script (dono =
+  quem roda o teste). A mesma prova roda o harness copiado
   **sozinho** (sem `E2E_GTS_DRIVER`) e exige a morte
   nomeada `ERR_PROVISIONAMENTO_ARVORE`.
 - **Compose**: sem binário `docker`/`docker compose` nesta
@@ -296,9 +344,15 @@ fixa, resolução+CA, árvore); a 2ª (main `f699995`) subiu
 tudo e respondeu por dentro, mas a porta publicada nunca
 abriu no host — a causa raiz (rede `internal: true` sem
 gateway nem encaminhamento de `ports:` no Engine 29.2.1)
-e a correção são o ticket #22, desenhado acima. Roteiro
-exato, pra **redespachar pelo #303 depois do merge do
-#22**:
+e a correção são o ticket #22, desenhado acima. A 3ª
+(main pós-merge do #22) provou o transporte — Caddy, GtS
+e TLS íntegros por dentro da rede, sonda chamando
+`/api/v1/instance` com a CA legível — e parou na classe
+de **permissões dos artefatos montados** (CA 0600 do
+`compose cp`, tmp 700 do `mktemp`, estado criado pelo
+daemon como root), cuja correção é o ticket #24,
+desenhado acima. Roteiro exato, pra **redespachar pelo
+#303 depois do merge do #24**:
 
 1. Na área `/home/lumen/stacks/trama-bancada/` do obizero,
    copiar o **checkout inteiro** deste repo (main
@@ -316,7 +370,11 @@ exato, pra **redespachar pelo #303 depois do merge do
    passando (WebFinger, ator com `publicKey`, P1
    observável). É ele quem extrai a CA interna e monta o
    wrapper da sonda: nenhum passo manual de resolução, de
-   certificado ou de porta entra no roteiro.
+   certificado ou de porta entra no roteiro. Conferir de
+   quebra a classe do #24 ao vivo: `stat` de
+   `.bancada/ca-raiz.crt` em 644 e do diretório de estado
+   da rodada com dono `lumen` (nascido do script, não do
+   daemon).
 4. **Passo 0 ao vivo**: com o conjunto de pé, a tentativa
    de egresso de dentro da rede falha — pela sonda:
    `docker compose --profile sonda run --rm sonda https://example.com`
@@ -362,3 +420,13 @@ real anexada ao ticket — nunca contornar com token manual.
 - **Reusar os harnesses herdados de setembro**: são stubs
   de referência (inventário do #2); a peça nasce na árvore
   própria do instrumento.
+- **Sonda como root (`--user 0`) ou chmod só na CA**
+  (recusadas no #24): rodar a sonda privilegiada apagaria
+  a fronteira de privilégio dela e esconderia a classe de
+  permissões em vez de fechá-la; e o chmod pontual no
+  ponto do laudo deixaria tmp, estado e corpus pra
+  quebrarem um de cada vez nas rodadas seguintes. A
+  régua é por montagem, com o modo conferido — e a foto
+  do corpus é garantida no lugar, não copiada pra
+  `.bancada/`, porque o driver lê o mesmo arquivo pela
+  mesma montagem no upload de mídia da rodada.

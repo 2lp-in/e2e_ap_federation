@@ -14,6 +14,15 @@
 # o provisionamento DUAS vezes tem que dar verde nas duas
 # (a segunda não duplica conta nem P1).
 #
+# E a correção do ticket #24 (pós-3ª rodada do
+# tulipa-infra#303): a classe de permissões dos artefatos
+# montados na sonda (uid 100) — o stub do docker simula o
+# `cp` preservando 0600 e registra modo/dono de cada
+# origem montada (e a origem ausente, que o daemon real
+# criaria como root); a prova confere CA legível, tmp e
+# estado graváveis por todos, estado nascido do script e
+# a morte nomeada ERR_PROVISIONAMENTO_PERMISSAO.
+#
 # E a correção do ticket #22 (pós-2ª rodada do
 # tulipa-infra#303): NÃO há porta publicada — o stub do
 # docker registra as invocações `compose run` da sonda e
@@ -37,7 +46,8 @@ STUB_CURL=$RAIZ/tests/stubs/gotosocial-curl.sh
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/bin" "$TMP/rede" "$TMP/harness" "$TMP/estado"
+mkdir -p "$TMP/bin" "$TMP/rede" "$TMP/harness" "$TMP/estado" \
+  "$TMP/host-tmp"
 cp "$RAIZ/tests/stubs/docker.sh" "$TMP/bin/docker"
 chmod +x "$TMP/bin/docker"
 cp "$RAIZ/servidores/gotosocial/provisionar.sh" \
@@ -59,6 +69,11 @@ export E2E_RUN_ID=provisionamento-teste
 export E2E_ESPERA_INTERVALO=0.2
 export E2E_TIMEOUT_BOOT=15
 export E2E_TIMEOUT_PROPAGACAO=15
+# TMPDIR controlado: é dele que o provisionamento deriva
+# o tmp (mktemp) e o diretório de estado da rodada — a
+# prova da classe de permissões (ticket #24) confere os
+# dois caminhos pelo nome
+export TMPDIR="$TMP/host-tmp"
 
 FALHOU=0
 confere() {
@@ -116,6 +131,40 @@ confere "wrapper persistido em .bancada/ pro reuso da rodada" \
 confere "raiz da CA persistida em .bancada/" \
   grep -q 'raiz-de-ca-de-mentira-da-bancada' \
   "$TMP/harness/.bancada/ca-raiz.crt"
+
+# a classe de permissões do ticket #24 (3ª rodada do
+# tulipa-infra#303): a sonda roda como uid 100 e lê/escreve
+# os artefatos montados — a prova é sobre o registro de
+# modos/donos do stub do docker e sobre os artefatos em
+# disco, não sobre os três pontos um a um
+ESTADO_RODADA=$TMP/host-tmp/e2e-gotosocial-provisionamento-teste
+modo_e() {
+  # modo_e <caminho> <modo-esperado>
+  [ "$(stat -c %a "$1")" = "$2" ]
+}
+volume_com_modo() {
+  # volume_com_modo <trecho-da-origem> <modo>: alguma
+  # montagem registrada com aquela origem e aquele modo
+  grep '^run volume-modo ' "$TMP/rede/docker.log" \
+    | grep -F "src=$1" | grep -q " modo=$2 "
+}
+confere "stub extraiu a CA com o 0600 preservado (como o daemon)" \
+  grep -q '^cp destino=.* modo=600$' "$TMP/rede/docker.log"
+confere "CA em .bancada legível por todos depois da extração (644)" \
+  modo_e "$TMP/harness/.bancada/ca-raiz.crt" 644
+confere "CA montada em /ca legível pela sonda (644 no registro)" \
+  grep -q '^run volume-arquivo dst=/ca/ca-raiz.crt modo=644$' \
+  "$TMP/rede/docker.log"
+confere "montagem /ca com origem atravessável por todos (755)" \
+  volume_com_modo "$TMP/harness/.bancada" 755
+confere "tmp montado gravável pro uid da sonda (777 no registro)" \
+  volume_com_modo "$TMP/host-tmp/tmp." 777
+confere "estado montado gravável por todos (777 no registro)" \
+  volume_com_modo "$ESTADO_RODADA" 777
+confere "nenhuma montagem com origem ausente (nada nasce do daemon)" \
+  bash -c "! grep -q '^run volume-ausente=' '$TMP/rede/docker.log'"
+confere "estado da rodada criado pelo script (dono = quem roda)" \
+  bash -c "[ -d '$ESTADO_RODADA' ] && [ \"\$(stat -c %u '$ESTADO_RODADA')\" = \"\$(id -u)\" ]"
 confere "compose sem porta publicada e sem interpolação de porta" \
   bash -c "! grep -qE '^[[:space:]]+ports:|\\\$\\{E2E_GTS_PORTA' '$RAIZ/servidores/gotosocial/compose.yaml'"
 confere "env.example sem a chave E2E_GTS_PORTA" \
@@ -181,6 +230,63 @@ elif grep -q 'ERR_PROVISIONAMENTO_ARVORE' "$TMP/so.log"; then
 else
   printf 'FALHA - harness sozinho morreu sem o erro da árvore:\n'
   cat "$TMP/so.log"
+  FALHOU=1
+fi
+
+# e a morte nomeada da classe: com o caminho do estado da
+# rodada ocupado por um ARQUIVO, o diretório de estado não
+# pode nascer do script — o provisionamento tem que morrer
+# com ERR_PROVISIONAMENTO_PERMISSAO, nunca deixar o daemon
+# (ou o improviso) decidir
+mkdir -p "$TMP/host-tmp2"
+: >"$TMP/host-tmp2/e2e-gotosocial-provisionamento-teste"
+if TMPDIR="$TMP/host-tmp2" \
+  "$TMP/harness/provisionar.sh" >"$TMP/perm.log" 2>&1; then
+  printf 'FALHA - estado impossível NÃO podia provisionar\n'
+  FALHOU=1
+elif grep -q 'ERR_PROVISIONAMENTO_PERMISSAO' "$TMP/perm.log"; then
+  printf 'ok - estado impossível morre com ERR_PROVISIONAMENTO_PERMISSAO\n'
+else
+  printf 'FALHA - estado impossível morreu sem o erro nomeado:\n'
+  cat "$TMP/perm.log"
+  FALHOU=1
+fi
+
+# e a conferência do garante_modo: um chmod que ACEITA o
+# pedido mas NÃO aplica o modo (sistema de arquivos que
+# ignora modo) não pode passar — quem garante é a
+# conferência do modo resultante, e a morte é a nomeada.
+# O cenário injeta um chmod de mentira no PATH que faz
+# exatamente isso com a CA.
+mkdir -p "$TMP/bin-mudo"
+cat >"$TMP/bin-mudo/chmod" <<'EOF'
+#!/usr/bin/env bash
+# chmod de mentira do cenário: pro caminho da CA, finge
+# sucesso sem aplicar modo nenhum; pro resto, o de verdade
+for a in "$@"; do
+  case $a in
+    *ca-raiz.crt)
+      exit 0
+      ;;
+  esac
+done
+exec /usr/bin/chmod "$@"
+EOF
+chmod +x "$TMP/bin-mudo/chmod"
+# a CA persistida das rodadas anteriores já está em 644 —
+# o cenário a devolve ao 600 do daemon, que é o estado de
+# onde a garantia parte (o cp do stub preserva o modo do
+# arquivo que já existe)
+chmod 600 "$TMP/harness/.bancada/ca-raiz.crt"
+if PATH="$TMP/bin-mudo:$PATH" \
+  "$TMP/harness/provisionar.sh" >"$TMP/mudo.log" 2>&1; then
+  printf 'FALHA - chmod que não aplica NÃO podia provisionar\n'
+  FALHOU=1
+elif grep -q 'ERR_PROVISIONAMENTO_PERMISSAO' "$TMP/mudo.log"; then
+  printf 'ok - chmod que não aplica morre com ERR_PROVISIONAMENTO_PERMISSAO\n'
+else
+  printf 'FALHA - chmod que não aplica morreu sem o erro nomeado:\n'
+  cat "$TMP/mudo.log"
   FALHOU=1
 fi
 

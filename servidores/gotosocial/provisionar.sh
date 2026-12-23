@@ -49,6 +49,19 @@
 #                      "provisionamento").
 # Do .env do harness: E2E_GTS_SENHA_ALICE (obrigatória)
 # e E2E_GTS_TOKEN (este script preenche).
+#
+# Permissões (ticket #24, pós-3ª rodada do
+# tulipa-infra#303): a sonda roda como uid 100
+# (curlimages/curl) e lê/escreve os artefatos montados
+# nela — a CA em /ca, o corpo/jar no tmp, a mídia do
+# corpus pela montagem da raiz. Todo artefato montado
+# nasce com o modo garantido e conferido por este
+# script (CA 644, .bancada 755, tmp 777, estado 777), e
+# o diretório de estado é criado AQUI, como quem roda o
+# script, antes de o wrapper existir — montagem de
+# caminho inexistente nasceria do daemon como root:root
+# e o driver não escreveria o estado. Sem garantia de
+# permissão, o erro é ERR_PROVISIONAMENTO_PERMISSAO.
 
 set -u
 
@@ -62,6 +75,22 @@ BIO="Usuária padrão do test server da bancada e2e de federação."
 morrer() {
   printf 'ERR_PROVISIONAMENTO_%s: %s\n' "$1" "$2" >&2
   exit 2
+}
+
+garante_modo() {
+  # garante_modo <caminho> <modo>: aplica o modo e confere
+  # o resultado — é a garantia da classe de permissões do
+  # ticket #24: a sonda (uid 100) só acessa o artefato
+  # montado se o modo estiver de pé. Aplicar sem conferir
+  # não é garantia; conferir sem aplicar não fecha a
+  # classe (umask de quem roda decide o padrão). Sem o
+  # modo conferido, erro nomeado.
+  local caminho=$1 modo=$2 atual
+  chmod "$modo" "$caminho" 2>/dev/null \
+    || morrer PERMISSAO "chmod $modo falhou em $caminho — sem o modo garantido a sonda (uid 100) não acessa o artefato montado"
+  atual=$(stat -c %a "$caminho" 2>/dev/null) || atual=""
+  [ "$atual" = "$modo" ] \
+    || morrer PERMISSAO "modo de $caminho é ${atual:-<ilegível>}, não $modo — sem o modo garantido a sonda (uid 100) não acessa o artefato montado"
 }
 
 le_env() {
@@ -109,11 +138,25 @@ FALTA=""
 [ -z "$FALTA" ] \
   || morrer ARVORE "árvore incompleta (falta:$FALTA) a partir de ${RAIZ_DRV:-<desconhecida>} — o provisionamento precisa do checkout inteiro do repo (drivers/, lib/, corpus/): copie a árvore completa pra área da rodada, ou aponte E2E_GTS_DRIVER pro driver dentro de um checkout completo"
 CORPUS_DIR=$RAIZ_DRV/corpus
+# a foto do corpus atravessa a montagem da raiz e é lida
+# pela sonda (o -F do avatar na seção 4, e o upload de
+# mídia do driver na rodada): o modo dela é garantido
+# AQUI, no lugar — checkout nasce com o umask de quem
+# copiou (660 sob umask 007) e a sonda não pode ser quem
+# descobre isso no meio da rodada (ticket #24). O git
+# não versiona modo fora do bit executável: garantir o
+# 644 não suja a árvore.
+garante_modo "$CORPUS_DIR/P3.png" 644
 # shellcheck source=../../lib/esperar.sh
 . "$RAIZ_DRV/lib/esperar.sh"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+# o tmp é montado na sonda, que escreve o corpo e o jar
+# lá dentro como uid 100: o 700 do mktemp é a classe do
+# ticket #24 (curl erro 23 na 3ª rodada) — nasce 777,
+# garantido e conferido (é efêmero: some no fim da rodada)
+garante_modo "$TMP" 777
 CORPO=$TMP/corpo
 JAR=$TMP/cookies
 
@@ -197,7 +240,11 @@ sonda_p1() {
 # Sem a raiz, erro nomeado — nunca -k, nunca --resolve,
 # nunca /etc/hosts, nunca porta.
 BANCADA_DIR=$DIR/.bancada
-mkdir -p "$BANCADA_DIR"
+mkdir -p "$BANCADA_DIR" \
+  || morrer PERMISSAO "não criei $BANCADA_DIR — é a origem da montagem /ca da sonda"
+# a origem da montagem /ca tem que ser atravessável pelo
+# uid 100 da sonda, qualquer que seja o umask de quem roda
+garante_modo "$BANCADA_DIR" 755
 CA=$BANCADA_DIR/ca-raiz.crt
 extrai_ca() {
   (cd "$DIR" && docker compose cp \
@@ -206,11 +253,24 @@ extrai_ca() {
 }
 esperar GTS_CA extrai_ca "$ESPERA_TIMEOUT_BOOT" >/dev/null \
   || morrer CA "não extraí a raiz da CA interna do Caddy (docker compose cp) em $DIR — sem ela não há chamada HTTP confiável pro test server"
+# o compose cp preserva o modo do arquivo dentro do
+# contêiner (0600 na PKI do Caddy): extraída, a raiz é
+# ilegível pra sonda (curl erro 77 — a causa raiz do
+# GTS_BOOT da 3ª rodada). Nasce legível por garantia
+# deste script, nunca por acaso (ticket #24).
+garante_modo "$CA" 644
 # montagens de identidade de caminho do `run`: os
 # caminhos que as chamadas usam (-o e jar no tmp, mídia
 # do corpus na raiz, estado do driver) valem iguais dos
 # dois lados
 ESTADO_DIR=${E2E_GTS_ESTADO:-${TMPDIR:-/tmp}/e2e-gotosocial-$RUN_ID}
+# o estado nasce AQUI, como quem roda o script, antes de
+# o wrapper existir: montado antes de existir, o daemon
+# o criaria como root:root e o driver não escreveria
+# posts.tsv/bloqueios.txt (3ª rodada, ticket #24)
+mkdir -p "$ESTADO_DIR" \
+  || morrer PERMISSAO "não criei o diretório de estado $ESTADO_DIR — ele tem que nascer do provisionamento, nunca do daemon"
+garante_modo "$ESTADO_DIR" 777
 WRAPPER=$BANCADA_DIR/curl-bancada.sh
 {
   printf '#!/usr/bin/env bash\n'
