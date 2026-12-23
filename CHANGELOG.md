@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Harness do GoToSocial pós-4ª rodada da prova viva (#27,
+  laudo do tulipa-infra#303): o passo 1 ficou verde
+  inteiro e a rodada parou no passo 2 — a conta criada
+  pelo `admin account create` ficou gravada no SQLite e
+  **invisível pro daemon em execução**, que não invalida
+  o próprio cache em memória (WebFinger e ator em 404
+  pelos 120s da espera `GTS_USUARIA`). O provisionamento
+  agora **reinicia o serviço depois de qualquer escrita
+  administrativa pela CLI** (`docker compose restart
+  gotosocial` + espera de boot nomeada `GTS_REINICIO`),
+  antes da sonda que depende da escrita; quem já existe
+  não recria nem reinicia. A alternativa de criar a
+  conta antes do `up` (one-off `compose run`) foi
+  recusada com motivo registrado. Os testes sobre stubs
+  simulam a causa raiz (o stub do docker registra a
+  sequência do compose e suja o cache simulado no
+  create; o stub da API responde 404 com o cache sujo) e
+  a mutação manual foi 4/4.
 - Harness do GoToSocial pós-3ª rodada da prova viva (#24,
   laudo do tulipa-infra#303): o transporte do #22
   funcionou e quem quebrou foi **permissão de arquivo pro
