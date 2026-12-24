@@ -195,6 +195,21 @@ else
   falha "postar P3 (rc=$RC, out: $OUT, err: $ERR)"
 fi
 
+# e nenhuma sonda sai pro GET da mídia v2 (a rota
+# inexistente): o registro de chamadas do stub
+# prova que o driver fez SÓ o POST do upload — a
+# prontidão não foi sondada em rota nenhuma
+# (reforço da ph7: a guarda no nível da chamada,
+# não só no comportamento)
+if grep -qx 'url https://tested.local/api/v2/media' \
+  "$TMP/rede/chamadas.log" \
+  && ! grep -q 'url https://tested.local/api/v2/media/' \
+    "$TMP/rede/chamadas.log"; then
+  ok "postar P3 não sonda GET de mídia: a prontidão veio do upload"
+else
+  falha "postar P3 sondou a mídia: $(grep 'api/v2/media' "$TMP/rede/chamadas.log")"
+fi
+
 # e o upload que devolve 200 SEM a URL pronta (o
 # knob do stub) morre NOMEADO, sem postar: a
 # prontidão mora na resposta do upload — sem ela,
