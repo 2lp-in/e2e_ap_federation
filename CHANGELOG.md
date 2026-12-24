@@ -8,6 +8,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Correção pós-rodada inaugural na main `58b4632`
+  (#43, do laudo do tulipa-infra#378): o
+  provisionamento do Trama buscava as superfícies
+  ActivityPub do SUT (`/ap/actor` e `/ap/outbox`)
+  **sem** `Accept: application/activity+json` — e o
+  Trama faz negociação de conteúdo: sem o cabeçalho,
+  responde 307 pra `/` com corpo vazio. A rodada
+  morreu na confirmação do ator com tudo o resto
+  verde (identidade criada, WebFinger confirmado):
+  a espera `TRAMA_ATOR` queimou os 60s contra o
+  redirecionamento e a captura do ator voltou vazia
+  (`ERR_PROVISIONAMENTO_ATOR`). As buscas AP do
+  provisionamento ganham a `sonda_ap` e o cabeçalho
+  na captura, no molde dos chamadores que já o
+  mandavam (a busca assinada do ator no harness do
+  GoToSocial e o `http_publico` do driver); saúde e
+  WebFinger ficam fora da classe. A varredura de
+  todas as buscas AP dos dois harnesses (scripts e
+  drivers) está registrada no ticket. E a guarda é
+  mecânica: os stubs de curl registram o `Accept` de
+  cada chamada e as suítes o afirmam nas buscas de
+  ator dos dois harnesses — e afirmam também que as
+  buscas fora da classe **não** o declaram.
 - Correções pós-rodada inaugural na main `909c472`
   (#41, do laudo do tulipa-infra#378): a extração da
   raiz da CA no provisionamento do Trama rodava uma
