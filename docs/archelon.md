@@ -243,13 +243,43 @@ todas (mapa no ticket #19):
   erros são os nomeados do contrato
   (`ERR_DRIVER_ARGUMENTO`, `ERR_DRIVER_HTTP`,
   `ERR_DRIVER_RESPOSTA`, `ERR_DRIVER_TIMEOUT`).
-- `seguir` e `bloquear` resolvem o par pelo
-  lookup de conta da API (que resolve o handle
-  remoto por WebFinger, o caminho de federação de
-  verdade, não um atalho local); referências
+- `seguir` e `bloquear` resolvem o par pela
+  conta: primeiro o `lookup` da API (que **só
+  enxerga conta já conhecida** — ver o fato
+  medido abaixo), e no 404 a **busca com
+  resolução** (`GET /api/v2/search?type=accounts
+  &resolve=true`), que é o caminho de federação
+  de verdade do archelon: com `resolve` e um
+  handle exato, a busca resolve por WebFinger e
+  devolve a conta resolvida primeiro
+  (`search_accounts` na fonte). Toda resolução
+  de conta por handle do driver passa por esse
+  um ponto (`conta_id_de`) — `seguir`,
+  `bloquear` e a resolução do par pras
+  observações e reações por corpus. Referências
   de post seguem o molde dos outros drivers:
   estado local primeiro, busca com resolve depois,
   sem presumir o formato de URI de ninguém.
+- **Fato medido (rodada viva, tulipa-infra#406,
+  2ª tentativa; correção no ticket #55)**: o
+  `accounts/lookup` do archelon 26.12.9 **não
+  resolve handle remoto** — é busca no banco
+  local e 404 pro desconhecido, sem disparar
+  WebFinger nenhum (o handler na fonte diz o
+  mesmo: "só contas já conhecidas, sem
+  WebFinger"). A primeira versão deste driver
+  presumia o contrário e a rodada mediu o erro:
+  o passo 2 (`seguir`) chamou o lookup da alice,
+  o archelon respondeu sem conta e os passos
+  3–9 caíram como dependentes. A presunção
+  passava offline porque as suítes semeiam as
+  usuárias como pré-existentes na rede do stub;
+  a guarda do #55 faz o stub distinguir
+  *existir no mundo* de *ser conhecida desta
+  instância* — lookup só acha conta local ou já
+  resolvida por esta instância, e a busca com
+  `resolve=true` é quem resolve e marca
+  conhecida.
 - Mídia pela **v2** (`POST /api/v2/media`), que é
   assíncrona: o driver espera a mídia ficar pronta
   sob espera nomeada antes de postar o P3 — postar
@@ -292,6 +322,21 @@ todas (mapa no ticket #19):
   mundo. O veredito honesto esperado é a
   coreografia inteira verde (o archelon declara
   as 13 operações) — quem decide é a suíte.
+- O stub simula a resolução de contas como o
+  archelon real (fato medido do #55): a rede
+  guarda quem *existe* (`contas/`) e, por
+  instância (o host da URL), quem ela já
+  *conhece* (`conhecidas/<host>/`). O `lookup`
+  só responde conta local da instância ou remota
+  já conhecida dela — handle remoto desconhecido
+  é 404, sem resolução nem efeito colateral. A
+  busca v2 com `resolve=true` e handle exato é
+  quem resolve: marca a conta conhecida da
+  instância e a devolve; sem `resolve`, a busca
+  de contas só enxerga o que a instância já
+  conhece. É esta simulação que faz a presunção
+  antiga (lookup resolve) quebrar a suíte se
+  voltar.
 
 ## Executor (`runner/rodada.sh`, ticket #50)
 
@@ -396,6 +441,18 @@ instrumento, corrigido no ticket #53 (com o
 temporário de download órfão no aborto, da
 mesma seção). A pendência segue a mesma: o
 redespacho do tulipa-infra#406 pós-merge do #53.
+
+A segunda tentativa (redespacho na main
+`736f610`, pós-merge do #53) teve os dois
+provisionamentos verdes e a coreografia rodando:
+3 passam (0, 1, 10), 8 falham, 0 não suportados —
+o passo 2 mediu o fato do `accounts/lookup` sem
+resolução (acima, no driver) e os passos 3–9
+caíram como dependentes dele. Defeito do
+instrumento (a presunção era do driver, não do
+archelon), corrigido no ticket #55. A pendência
+segue a mesma: o redespacho do tulipa-infra#406
+pós-merge do #55.
 
 ## Decisões recusadas
 
