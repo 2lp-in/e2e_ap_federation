@@ -534,6 +534,21 @@ Accept de AP) e guarda mecânica no registro de
 cabeçalhos dos stubs. A prova dela ao vivo é o
 quinto redespacho do #378, na seção seguinte.
 
+As correções do ticket #45 nasceram do laudo da
+rodada inaugural na main `29887a7` (tulipa-infra#378):
+a primeira rodada com os dois provisionamentos
+verdes e a coreografia executada — passo 0 e passo
+10 verdes, e os outros 9 passos caindo de três
+defeitos do caminho do runner (o restart conjunto
+sem espera de boot, os logs coletados depois da
+derrubada, a causa da falha perdida no subshell).
+Os três viraram as réguas da seção do executor
+(quem reinicia paga a espera do boot; coletar
+antes de derrubar; a causa viaja pelo arquivo,
+como a linha nomeada) e guardas mecânicas nos
+stubs e na suíte do runner. A prova delas ao vivo
+é o sexto redespacho do #378, na seção seguinte.
+
 ## Pendência nomeada: a rodada viva (pós-merge, via AGY)
 
 A rodada viva **não** roda desta VM (sem runtime de
