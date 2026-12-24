@@ -650,6 +650,33 @@ tulipa-infra#406 pós-merge do #64 — com o
 passo 9 verde, a rodada fecha o placar cheio
 que o mapa do #19 prometia.
 
+A quinta tentativa (redespacho na main
+`b9495f3`, pós-merge do #64) fechou a rodada:
+**RODADA: SEM FALHAS** — exit 0, 2m29s
+(20:14:11–20:16:40 -03:00), **11 passam / 0
+falham / 0 não suportados**, a primeira rodada
+de placar cheio da bancada. Os dois
+provisionamentos verdes e a coreografia
+inteira de ponta a ponta: o passo 2 com a
+relação materializada (a prova viva do #62) e
+o passo 9 verde com a prontidão da mídia lida
+da resposta do upload (a prova viva do #64) —
+o P3 da bia não chegou ao test server dentro
+do timeout curto (31s): o bloqueio vale. O
+pacote da rodada está arquivado no #19
+(asset 42, SHA-256
+`48bde5b6df3988495545d4ae4e0c7c5de8a8172584034b008192ea4bf1033c6a`),
+conferido aberto, com a varredura de segredos
+limpa (os tokens entram no pacote só como
+`<redacted>` nos wrappers, por construção). A
+linha desta rodada na tabela de
+interoperabilidade foi gravada dos dados do
+pacote no ciclo do ticket #66, no molde do
+#47. Com ela, a rodada viva do #19 está
+executada, medida e registrada — o que resta
+é o fechamento do #19 com a nota de entrega,
+pendência nomeada no #66.
+
 ## Decisões recusadas
 
 - **Buildar o archelon da fonte no harness**
