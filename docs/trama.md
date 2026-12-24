@@ -68,6 +68,23 @@ CLI, adapter, fetcher) está no ticket #6 (comentários
   (`SSL_CERT_FILE`, no molde do #31): sem ela, o
   fetcher do Trama não confere o TLS do test server.
   Nenhuma porta publicada no host, como no #22.
+  O **nome canônico** da rede é
+  `bancada-gotosocial_bancada` — quem a declara é o
+  dono: o projeto `bancada-gotosocial` do compose do
+  GoToSocial (é esse o nome das oito rodadas vivas do
+  tulipa-infra#303). A primeira preparação da rodada
+  inaugural (tulipa-infra#378) achou este harness
+  esperando `e2e-gotosocial_bancada`, nome que nunca
+  existiu ao vivo; a correção é do ticket #37 e a
+  coerência virou preflight **nos dois lados**, no
+  molde do #33: o provisionamento do GoToSocial
+  confere o `name:` do próprio compose contra a
+  constante canônica, e o do Trama confere o nome
+  externo que o compose dele declara contra a mesma
+  constante — divergência morre
+  `ERR_PROVISIONAMENTO_REDE` antes do `up`, nunca no
+  meio da rodada. O provisionamento solo do
+  GoToSocial não muda: o nome já era o dele.
 - **Provisionamento** (`provisionar.sh`): pré-checagens
   nomeadas (árvore do repo, checkout do Trama no commit
   pinado, rede da bancada presente), sobe o conjunto,
@@ -80,6 +97,29 @@ CLI, adapter, fetcher) está no ticket #6 (comentários
   por presunção), grava o token no `.env` da rodada e
   verifica a superfície do passo 1 **do lado do SUT**:
   WebFinger, actor com `publicKey` e outbox respondem.
+  O **wrapper** que ele gera (`curl-bancada.sh`) tem
+  paridade funcional com o do GoToSocial (correção do
+  ticket #37; o da primeira versão era pobre: sem
+  profile, sem montagens, CA errada): roda a sonda com
+  `--project-directory`, `--profile sonda`,
+  `-T --no-deps`, monta `.bancada` em `/ca` (só
+  leitura), a raiz do repo, o tmp efêmero e o
+  diretório de estado — os dois últimos criados por
+  este script, com o modo conferido, na régua do #24
+  (o estado nasce aqui, nunca do daemon; é nele que o
+  driver grava `-D`/`-o` das chamadas) — e valida o
+  TLS pelo **bundle** da fiação conjunta
+  (`/ca/ca-bundle.crt`: a raiz deste harness e a do
+  GoToSocial), porque o lado do Trama também consulta
+  `https://probe.local`. O pino do Trama mora
+  preenchido no `env.example` (SHA completo do HEAD
+  da main do `lumen/trama`, conferido na forja), e
+  `E2E_TRAMA_REPO` é o **caminho** do checkout irmão
+  na área da bancada (`/home/lumen/stacks/trama-bancada/trama`,
+  ao lado do checkout deste repo) — o código consome
+  o valor como caminho (preflight com `git -C`, build
+  context do compose), nunca como URL; pino vazio ou
+  malformado quebra a suíte de testes (ticket #37).
 
 ## Driver (`drivers/trama/driver.sh`)
 
@@ -185,6 +225,30 @@ falha, com o veredito registrado antes de derrubar.
   `docs/INTEROPERABILIDADE.md` (nunca reescrita): uma
   linha por rodada, com veredito por passo e as
   idiossincrasias/lacunas na nota.
+- **O pacote não carrega segredo — por construção e
+  por varredura** (correção do ticket #37; a primeira
+  versão gravava os tokens dos dois drivers em texto
+  plano nos wrappers `bin/drv-a`/`drv-b` do pacote, e
+  o pacote é justamente o artefato que se anexa a
+  ticket e se referencia em commit). Por construção:
+  os wrappers que o runner monta **não trazem o valor
+  do token** — eles o resolvem na invocação, lendo o
+  `.env` do harness (que mora fora do pacote); o
+  mesmo arquivo é o wrapper vivo da rodada e o modelo
+  que o pacote guarda. Por varredura: antes de
+  escrever a linha da tabela, o fechamento do pacote
+  procura os valores de `E2E_GTS_TOKEN`,
+  `E2E_GTS_SENHA_ALICE`, `E2E_TRAMA_TOKEN` e
+  `E2E_TRAMA_SENHA_BIA` (lidos dos `.env` dos dois
+  harnesses) em **todos** os arquivos do pacote —
+  logs, transcrição, corpus, `rodada.json`; achou
+  qualquer um, a rodada morre nomeada
+  `ERR_PACOTE_SEGREDO`, listando os arquivos
+  ofensores (nunca os valores), e a tabela não ganha
+  linha de um pacote sujo. A prova negativa faz parte
+  da suíte: tokens canário não aparecem em arquivo
+  nenhum do pacote, e um vazamento plantado na
+  transcrição dispara o erro nomeado.
 
 ## Provas offline (sem contêiner)
 
@@ -206,14 +270,23 @@ falha, com o veredito registrado antes de derrubar.
   booleanas das observações.
 - `tests/provisionar-trama.sh` — o provisionamento
   sobre o stub do docker, no molde do
-  `provisionar-gotosocial.sh`.
+  `provisionar-gotosocial.sh`; cobre também o pino
+  (o `env.example` versionado tem que trazer o pino
+  preenchido em SHA completo) e a geração do wrapper
+  em paridade com o do GoToSocial (ticket #37).
 - `tests/runner.sh` — o executor roda a coreografia
   **inteira** contra stubs dos dois lados (falso ×
   falso e gotosocial-stub × trama-stub) e o pacote de
   auditoria é conferido peça por peça: `rodada.json`,
   `passos.jsonl` com veredito por passo, transcrição,
   logs e a linha acrescentada à tabela (numa cópia
-  temporária dela).
+  temporária dela). Na configuração de provisionamento
+  real sobre stubs (sem `E2E_PULAR_PROVISIONAMENTO`),
+  cobre o pacote sem segredo do ticket #37: a rodada
+  com tokens canário fecha verde sem canário em
+  arquivo nenhum do pacote, e o vazamento plantado
+  na transcrição morre `ERR_PACOTE_SEGREDO` antes da
+  linha da tabela.
 
 ## Pendência nomeada: a rodada viva (pós-merge, via AGY)
 
@@ -246,7 +319,17 @@ molde das rodadas do tulipa-infra#303. Roteiro:
 5. Sem contorno manual: defeito novo do instrumento
    volta pra este repo com a saída real; defeito do
    Trama vira ticket no `lumen/trama` (os cinco
-   iniciais são #101–#105). A expectativa registrada
+   iniciais são #101–#105).
+6. A primeira preparação desta rodada (tulipa-infra#378,
+   2026-12-23) parou antes de subir contêiner e achou
+   três defeitos do instrumento — o pino vazio, a rede
+   divergente com o wrapper pobre, e os tokens em
+   texto plano no pacote — corrigidos no ticket #37
+   (pino preenchido com teste anti-vazio, nome
+   canônico conferido nos dois preflights, wrapper em
+   paridade, pacote sem segredo por construção e por
+   varredura). O redespacho do #378, com esta correção
+   mergeada, é a prova viva dela. A expectativa registrada
    **antes** da rodada: sem o trama#103, a federação
    entre os dois lados é barrada pelo fetcher do
    Trama na fonte — a rodada mede exatamente onde,

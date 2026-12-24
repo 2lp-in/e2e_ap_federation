@@ -409,6 +409,14 @@ confere "compose: gotosocial com allow-ips da sub-rede da bancada" \
 confere "compose: trusted-proxies com o mesmo CIDR da allowlist" \
   grep -q 'GTS_TRUSTED_PROXIES: 172\.30\.10\.0/24' \
   "$RAIZ/servidores/gotosocial/compose.yaml"
+# e o nome do projeto (ticket #37): é DESTE compose que
+# sai a rede bancada-gotosocial_bancada que o harness do
+# SUT consome como externa na rodada conjunta — o nome
+# canônico é do dono da rede, e a troca dele é emenda
+# deliberada dos dois harnesses, nunca deriva de um lado
+confere "compose: o projeto declara o nome canônico da rede" \
+  grep -q '^name: bancada-gotosocial$' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
 
 # o harness copiado sozinho (a árvore sem drivers/, lib/
 # e corpus/, e sem E2E_GTS_DRIVER pra salvá-lo) morre com
@@ -584,6 +592,33 @@ else
   FALHOU=1
 fi
 confere "trusted-proxies divergente: nenhum up aconteceu (morte no preflight)" \
+  bash -c "[ \$(grep -c '^seq up' '$TMP/rede/docker.log') -eq $UPS_ANTES ]"
+# e o quarto lugar da coerência (ticket #37): o NOME do
+# projeto divergente — a rede nasceria com outro nome e
+# o harness do SUT, que a consome como externa por
+# bancada-gotosocial_bancada, morreria no preflight dele
+# no meio da rodada conjunta (foi o que a preparação da
+# rodada inaugural achou, tulipa-infra#378, com os lados
+# trocados). Aqui o dono confere o próprio nome antes do
+# boot: mesma morte nomeada, mesmo preflight
+mkdir -p "$TMP/nome-divergente"
+cp -r "$RAIZ/servidores/gotosocial/." "$TMP/nome-divergente/"
+sed -i 's|^name: bancada-gotosocial$|name: bancada-outra|' \
+  "$TMP/nome-divergente/compose.yaml"
+printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
+  >"$TMP/nome-divergente/.env"
+if E2E_GTS_DIRETORIO="$TMP/nome-divergente" \
+  "$TMP/nome-divergente/provisionar.sh" >"$TMP/nome.log" 2>&1; then
+  printf 'FALHA - nome do projeto divergente NÃO podia provisionar\n'
+  FALHOU=1
+elif grep -q 'ERR_PROVISIONAMENTO_REDE' "$TMP/nome.log"; then
+  printf 'ok - nome do projeto divergente morre com ERR_PROVISIONAMENTO_REDE\n'
+else
+  printf 'FALHA - nome divergente morreu sem o erro nomeado:\n'
+  cat "$TMP/nome.log"
+  FALHOU=1
+fi
+confere "nome divergente: nenhum up aconteceu (morte no preflight)" \
   bash -c "[ \$(grep -c '^seq up' '$TMP/rede/docker.log') -eq $UPS_ANTES ]"
 
 # e a simulação do stub é a do servidor real (ticket

@@ -295,7 +295,15 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
    `GTS_TRUSTED_PROXIES` do serviço `gotosocial` têm que
    declarar o mesmo CIDR — divergência ou allowlist
    ausente é `ERR_PROVISIONAMENTO_REDE`, antes de subir
-   contêiner.
+   contêiner. O mesmo preflight confere também o
+   **nome canônico da rede** (correção do #37): o
+   `name:` do projeto neste compose tem que declarar
+   `bancada-gotosocial`, de onde sai a rede
+   `bancada-gotosocial_bancada` que o harness do SUT
+   consome como externa na rodada conjunta — o nome é
+   deste dono, e divergência aqui quebra o outro lado
+   em silêncio até a rodada; a morte é a mesma
+   `ERR_PROVISIONAMENTO_REDE`, antes do boot.
    E o diretório `.bancada/` nasce aqui, do script, com
    o modo 755 garantido — **antes** do `docker compose
    up -d`, porque ele é origem da montagem `/ca` da

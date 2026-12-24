@@ -7,9 +7,16 @@
 #   (E2E_TRAMA_COMMIT) antes de subir qualquer coisa.
 # - Rede: a bancada NÃO ganha uma rede nova — o SUT
 #   entra na rede selada que o harness do GoToSocial
-#   declara (projeto e2e-gotosocial, rede bancada), como
-#   rede externa. Os dois harnesses sobem no mesmo
-#   compose de rodada; nenhuma porta é publicada.
+#   declara (projeto bancada-gotosocial, rede
+#   bancada-gotosocial_bancada), como rede externa. O
+#   nome canônico é do dono da rede (correção do
+#   ticket #37: a primeira versão deste harness
+#   declarava e2e-gotosocial_bancada, nome que nunca
+#   existiu ao vivo — a preparação da rodada inaugural
+#   morreu nele, tulipa-infra#378); os preflights dos
+#   dois provisionamentos conferem o nome antes do up.
+#   Os dois harnesses sobem no mesmo compose de
+#   rodada; nenhuma porta é publicada.
 # - O TLS de tested.local é do Caddy deste harness
 #   (tls internal); a raiz da CA dele é extraída pelo
 #   provisionamento e montada nos contêineres que
@@ -81,7 +88,7 @@ services:
 networks:
   bancada:
     external: true
-    name: e2e-gotosocial_bancada
+    name: bancada-gotosocial_bancada
 
 volumes:
   trama-data:

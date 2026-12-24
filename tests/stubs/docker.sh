@@ -55,6 +55,15 @@
 #       real criaria o diretório como root:root — a prova
 #       confere a classe de permissões sobre esse registro.
 #
+#   Na rodada CONJUNTA (os dois harnesses de pé, ticket
+#   #37), o mesmo stub do docker atende os wrappers dos
+#   dois lados — e cada lado tem o seu stub de API. O
+#   despacho é pelo compose da invocação: se o -f cai
+#   sob E2E_TRAMA_STUB_DIR, quem responde é
+#   E2E_TRAMA_STUB_CURL; senão, o de sempre
+#   (E2E_GTS_STUB_CURL ou E2E_CURL). Sem as duas
+#   variáveis do Trama, o comportamento é o histórico.
+#
 # Qualquer outra chamada é erro nomeado no stderr: o stub
 # não finge o que o provisionamento não usa.
 
@@ -82,10 +91,17 @@ fi
 shift
 
 # globais do compose, antes do subcomando: pula flag e, nas
-# que têm valor, o valor junto
+# que têm valor, o valor junto — e guarda o arquivo do
+# compose, que é quem diz de que harness é a invocação
+# (o despacho do `run` entre os stubs de API, ticket #37)
+ARQ_COMPOSE=""
 while [ $# -gt 0 ]; do
   case $1 in
-    --project-directory | --file | -f | --profile | --env-file | --project-name | -p | --ansi | --parallel)
+    --file | -f)
+      ARQ_COMPOSE=$2
+      shift 2
+      ;;
+    --project-directory | --profile | --env-file | --project-name | -p | --ansi | --parallel)
       shift 2
       ;;
     -*)
@@ -152,6 +168,14 @@ case "${1:-}" in
     printf 'run servico=%s\n' "$servico" >>"$REDE/docker.log"
     printf 'run comando=%s\n' "$*" >>"$REDE/docker.log"
     CURL_STUB=${E2E_GTS_STUB_CURL:-${E2E_CURL:-}}
+    # rodada conjunta (ticket #37): o compose do harness
+    # do Trama despacha pro stub de API dele
+    if [ -n "${E2E_TRAMA_STUB_CURL:-}" ] \
+      && [ -n "${E2E_TRAMA_STUB_DIR:-}" ]; then
+      case $ARQ_COMPOSE in
+        "$E2E_TRAMA_STUB_DIR"/*) CURL_STUB=$E2E_TRAMA_STUB_CURL ;;
+      esac
+    fi
     if [ -z "$CURL_STUB" ]; then
       printf 'stub docker: run sem E2E_GTS_STUB_CURL/E2E_CURL\n' >&2
       exit 1
