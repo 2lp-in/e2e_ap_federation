@@ -1,5 +1,7 @@
 .env
 servidores/gotosocial/.bancada/
+servidores/archelon/.bancada/
+servidores/archelon/bin/
 harnesses/.env
 harnesses/data/
 harnesses/*/data/
