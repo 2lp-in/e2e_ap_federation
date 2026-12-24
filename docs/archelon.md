@@ -386,6 +386,17 @@ Roteiro:
    caminho inverso; o caminho do SUT é da rodada)
    e os rate limits ligados.
 
+A primeira tentativa da rodada (tulipa-infra#406,
+run `archelon-gts-ensaio-1`, 2026-12-24) parou
+no provisionamento do archelon, antes da
+coreografia: o tarball baixado e conferido
+empacota tudo num subdiretório de topo e a
+extração presumia o binário na raiz — defeito do
+instrumento, corrigido no ticket #53 (com o
+temporário de download órfão no aborto, da
+mesma seção). A pendência segue a mesma: o
+redespacho do tulipa-infra#406 pós-merge do #53.
+
 ## Decisões recusadas
 
 - **Buildar o archelon da fonte no harness**
