@@ -106,6 +106,21 @@
 # .bancada): dentro da rede selada, a CA da bancada é a
 # âncora, como o desenho do Caddyfile previa desde o #5.
 #
+# Nome da rede (ticket #37, pós-preparação da rodada
+# inaugural no tulipa-infra#378): a rede da bancada
+# nasce do `name:` deste compose (projeto
+# bancada-gotosocial → rede bancada-gotosocial_bancada)
+# e o harness do SUT a consome como externa por esse
+# nome. A primeira versão do harness do Trama declarava
+# outro nome (e2e-gotosocial_bancada, que nunca existiu
+# ao vivo) e a preparação da rodada inaugural morreu
+# nele. Régua: o nome canônico é conferido nos
+# preflights dos DOIS provisionamentos, antes do boot —
+# aqui, o dono confere o próprio `name:`; lá, o
+# consumidor confere o nome externo que declara. A
+# morte é a do preflight de rede:
+# ERR_PROVISIONAMENTO_REDE.
+#
 # SSRF (ticket #33, pós-7ª rodada do
 # tulipa-infra#303): desreferenciar o keyId também é
 # DISCAGEM do cliente HTTP do daemon, e o 0.22.6 recusa
@@ -296,6 +311,18 @@ PROXIES_BANCADA=$(extrai_do_compose \
 [ "$ALLOW_BANCADA" = "$SUBNET_BANCADA" ] \
   && [ "$PROXIES_BANCADA" = "$SUBNET_BANCADA" ] \
   || morrer REDE "fiação de rede divergente no compose de $DIR (subnet=$SUBNET_BANCADA, allow-ips=$ALLOW_BANCADA, trusted-proxies=$PROXIES_BANCADA) — os três lugares declaram a sub-rede da bancada e têm que dizer o mesmo CIDR (ticket #33)"
+# e o nome do projeto (ticket #37): é do `name:` DESTE
+# compose que sai a rede bancada-gotosocial_bancada,
+# que o harness do SUT consome como externa na rodada
+# conjunta — o nome canônico é do dono da rede, e
+# divergência aqui só apareceria no preflight do outro
+# lado, no meio da rodada. Confere-se aqui, antes do
+# boot, com a mesma morte nomeada (a preparação da
+# rodada inaugural, tulipa-infra#378, achou os lados
+# divergentes com o nome que nunca existiu ao vivo)
+NOME_PROJETO=$(extrai_do_compose 's/^name:[[:space:]]*//p')
+[ "$NOME_PROJETO" = "bancada-gotosocial" ] \
+  || morrer REDE "o projeto do compose de $DIR é ${NOME_PROJETO:-<ausente>}, não bancada-gotosocial — a rede da bancada é bancada-gotosocial_bancada e o harness do SUT a consome por esse nome (ticket #37)"
 
 cod_http() {
   # cod_http <metodo> <url> [args do curl...]: imprime o

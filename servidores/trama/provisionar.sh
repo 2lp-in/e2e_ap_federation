@@ -11,7 +11,16 @@
 #      é o commit pinado no .env (ERR_PROVISIONAMENTO_PINO)
 #      e a rede selada da bancada existe — ela é do
 #      harness do GoToSocial, que sobe primeiro
-#      (ERR_PROVISIONAMENTO_REDE);
+#      (ERR_PROVISIONAMENTO_REDE). O nome da rede é
+#      canônico e conferido dos dois lados (correção do
+#      ticket #37): bancada-gotosocial_bancada, o nome
+#      que o projeto bancada-gotosocial do dono cria —
+#      a primeira versão deste harness declarava
+#      e2e-gotosocial_bancada, nome que nunca existiu ao
+#      vivo, e a preparação da rodada inaugural
+#      (tulipa-infra#378) morreu nele. Este preflight
+#      confere o nome que o compose DESTE harness
+#      declara contra a constante antes de qualquer up;
 #   1. sobe os contêineres (compose up -d) SEM publicar
 #      porta nenhuma;
 #   2. extrai a raiz da CA interna do Caddy DESTE
@@ -22,7 +31,20 @@
 #      pronto;
 #   3. espera o boot por sonda DENTRO da rede selada
 #      (contêiner sonda efêmero — o host não alcança a
-#      rede internal, ticket #22): /healthz respondendo;
+#      rede internal, ticket #22): /healthz respondendo.
+#      O wrapper que fala com a sonda tem paridade
+#      funcional com o do GoToSocial (correção do ticket
+#      #37; o da primeira versão era pobre: sem profile,
+#      sem montagens, CA errada): --profile sonda,
+#      -T --no-deps, montagens de identidade de caminho
+#      (.bancada em /ca, a raiz do repo, o tmp efêmero e
+#      o diretório de estado — os dois últimos criados
+#      AQUI, com o modo conferido, na régua do #24: é no
+#      estado que o driver grava -D/-o das chamadas, e
+#      montagem nascida do daemon seria root:root) e o
+#      TLS validado pelo BUNDLE da fiação conjunta
+#      (/ca/ca-bundle.crt), porque este lado também
+#      consulta https://probe.local;
 #   4. a identidade: se o WebFinger ainda não responde,
 #      roda o trama-identity setup pela CLI (a senha vai
 #      por -e, nunca por argumento) e espera o ator
@@ -57,6 +79,19 @@ BANCADA_DIR=$DIR/.bancada
 CA=$BANCADA_DIR/ca-raiz.crt
 BUNDLE=$BANCADA_DIR/ca-bundle.crt
 WRAPPER=$BANCADA_DIR/curl-bancada.sh
+RUN_ID=${E2E_RUN_ID:-provisionamento}
+
+# o tmp efêmero e o diretório de estado que o wrapper
+# monta na sonda (paridade com o harness do GoToSocial,
+# ticket #37): nascem AQUI, como quem roda o script,
+# com o modo garantido e conferido (a régua do ticket
+# #24 — a sonda roda como uid 100 e escreve o corpo e
+# os -D/-o do driver nesses caminhos; montagem de
+# caminho inexistente nasceria do daemon como root:root
+# e o driver não escreveria o estado)
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+ESTADO_DIR=${E2E_TRAMA_ESTADO:-${TMPDIR:-/tmp}/e2e-trama-$RUN_ID}
 
 TIMEOUT_BOOT=${E2E_TIMEOUT_BOOT:-120}
 TIMEOUT_PROPAGACAO=${E2E_TIMEOUT_PROPAGACAO:-60}
@@ -115,12 +150,18 @@ CA_EXTRA=$(le_config E2E_BANCADA_CA_EXTRA)
 
 COMPOSE=(docker compose --env-file "$ENV_ARQ" -f "$DIR/compose.yaml")
 
-# garante_modo <arquivo> <modo>: a régua do ticket #24
-# — arquivo que outro uid precisa ler nasce com o modo
-# conferido por stat, e divergência é erro nomeado.
+# garante_modo <caminho> <modo>: a régua do ticket #24
+# — caminho que outro uid precisa ler/escrever nasce
+# com o modo conferido por stat, e divergência é erro
+# nomeado. Vale pra arquivo E pra diretório (correção
+# do ticket #37: a primeira versão só agia sobre
+# arquivo regular e devolvia 0 em silêncio pra
+# diretório — o tmp e o estado do wrapper teriam
+# nascido com o modo do umask, e a sonda (uid 100) não
+# escreveria neles).
 garante_modo() {
   local arq=$1 modo=$2 atual
-  [ -f "$arq" ] || return 0
+  [ -e "$arq" ] || return 0
   atual=$(stat -c %a "$arq")
   if [ "$atual" != "$modo" ]; then
     chmod "$modo" "$arq" 2>/dev/null || true
@@ -143,9 +184,21 @@ HEAD_ATUAL=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || true)
 [ "$HEAD_ATUAL" = "$PINO" ] \
   || erro ERR_PROVISIONAMENTO_PINO \
     "o checkout do Trama está em ${HEAD_ATUAL:-?} e a rodada pinou $PINO — confira o checkout ou atualize o pino de propósito"
-docker network inspect e2e-gotosocial_bancada >/dev/null 2>&1 \
+# o nome canônico da rede (ticket #37): quem a cria é o
+# dono — o projeto bancada-gotosocial do harness do
+# GoToSocial — e o nome que ESTE compose declara como
+# externa tem que ser o dele, conferido aqui, antes do
+# up (a régua do #33, agora nos dois lados: divergência
+# morre nomeada no preflight, nunca no meio da rodada)
+REDE_CANONICA=bancada-gotosocial_bancada
+REDE_DECLARADA=$(sed -n 's/^[[:space:]][[:space:]]*name:[[:space:]]*//p' \
+  "$DIR/compose.yaml" | tail -n 1 | tr -d '"[:space:]')
+[ "$REDE_DECLARADA" = "$REDE_CANONICA" ] \
   || erro ERR_PROVISIONAMENTO_REDE \
-    "a rede selada e2e-gotosocial_bancada não existe: o harness do GoToSocial sobe primeiro (ele é o dono da rede)"
+    "o compose deste harness declara a rede externa como ${REDE_DECLARADA:-<ausente>}, mas a rede canônica da bancada é $REDE_CANONICA (quem a cria é o harness do GoToSocial, projeto bancada-gotosocial — ticket #37)"
+docker network inspect "$REDE_CANONICA" >/dev/null 2>&1 \
+  || erro ERR_PROVISIONAMENTO_REDE \
+    "a rede selada $REDE_CANONICA não existe: o harness do GoToSocial sobe primeiro (ele é o dono da rede)"
 "${COMPOSE[@]}" config -q \
   || erro ERR_PROVISIONAMENTO_CONFIG \
     "o compose do harness não valida (docker compose config -q)"
@@ -155,6 +208,14 @@ docker network inspect e2e-gotosocial_bancada >/dev/null 2>&1 \
 # ----------------------------------------------------------------
 
 mkdir -p "$BANCADA_DIR"
+# o tmp e o estado que o wrapper monta nascem antes de
+# qualquer chamada da sonda, com o modo conferido
+# (régua do #24, no molde do harness do GoToSocial)
+garante_modo "$TMP" 777
+mkdir -p "$ESTADO_DIR" \
+  || erro ERR_PROVISIONAMENTO_PERMISSAO \
+    "não criei o diretório de estado $ESTADO_DIR — ele tem que nascer do provisionamento, nunca do daemon"
+garante_modo "$ESTADO_DIR" 777
 : >"$BUNDLE"
 passo "TRAMA_SOBE"
 "${COMPOSE[@]}" up -d --build \
@@ -187,13 +248,30 @@ garante_modo "$BUNDLE" 644
     "docker compose restart trama falhou após montar o bundle"
 
 # o wrapper HTTP da bancada: sonda efêmera dentro da
-# rede selada, validando pela raiz DESTE harness
-cat >"$WRAPPER" <<EOF
-#!/usr/bin/env bash
-# Gerado por servidores/trama/provisionar.sh — não edite.
-exec docker compose --env-file "$ENV_ARQ" -f "$DIR/compose.yaml" \\
-  run --rm sonda --cacert /ca/ca-raiz.crt "\$@"
-EOF
+# rede selada, em paridade funcional com o wrapper do
+# GoToSocial (ticket #37) — profile da sonda, run
+# efêmero sem dependências, as montagens de identidade
+# de caminho (.bancada em /ca, a raiz do repo, o tmp e
+# o estado, pra os caminhos valerem iguais dos dois
+# lados) e o TLS validado pelo BUNDLE da fiação
+# conjunta: este lado também consulta
+# https://probe.local, cuja raiz é a do outro harness.
+# O --env-file fica: o compose deste harness interpola
+# ${E2E_TRAMA_REPO:?} do .env.
+{
+  printf '#!/usr/bin/env bash\n'
+  printf '# Gerado por servidores/trama/provisionar.sh — não edite.\n'
+  printf '# Roda o curl DENTRO da rede selada, pelo serviço sonda\n'
+  printf '# do compose — tested.local e probe.local resolvem pelos\n'
+  printf '# aliases da rede e o TLS é conferido pelo bundle da\n'
+  printf '# fiação conjunta montado em /ca. Sem porta publicada.\n'
+  printf 'exec docker compose --env-file %q --project-directory %q -f %q --profile sonda run --rm -T --no-deps -v %q -v %q -v %q -v %q sonda --cacert /ca/ca-bundle.crt "$@"\n' \
+    "$ENV_ARQ" "$DIR" "$DIR/compose.yaml" \
+    "$BANCADA_DIR:/ca:ro" \
+    "$RAIZ:$RAIZ" \
+    "$TMP:$TMP" \
+    "$ESTADO_DIR:$ESTADO_DIR"
+} >"$WRAPPER"
 chmod +x "$WRAPPER"
 export E2E_TRAMA_CURL=$WRAPPER
 

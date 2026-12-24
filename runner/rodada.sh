@@ -14,6 +14,23 @@
 # pé é ERR_BANCADA_OCUPADA; RAM livre abaixo do teto do
 # conjunto + 1 GiB de reserva é ERR_BANCADA_SEM_JANELA.
 #
+# O pacote não carrega segredo (correção do ticket #37;
+# a primeira versão gravava os tokens dos dois drivers
+# em texto plano nos wrappers bin/drv-a e drv-b — e o
+# pacote é o artefato que se anexa a ticket e se
+# referencia em commit). Duas trancas: por construção,
+# os wrappers que o runner monta NÃO trazem o valor do
+# token — resolvem na invocação, lendo o .env do
+# harness, que mora fora do pacote; e por varredura, o
+# fechamento procura os valores dos tokens e das
+# senhas dos dois .env em todos os arquivos do pacote
+# depois de todas as escritas e ANTES da linha da
+# tabela — achou, a rodada morre ERR_PACOTE_SEGREDO
+# listando os arquivos ofensores, nunca os valores. A
+# varredura lê os .env nos dois modos do runner (com e
+# sem provisionamento): vazamento de driver na
+# transcrição também é pacote sujo.
+#
 # Configuração (ambiente):
 #   E2E_RUN_ID          obrigatório, o id da rodada
 #   E2E_SAIDA_DIR       onde os pacotes nascem
@@ -160,13 +177,17 @@ provisiona() {
 
 monta_drivers() {
   mkdir -p "$PACOTE/bin"
-  local tok_a tok_b
-  tok_a=$(le_env "$GTS_DIR/.env" E2E_GTS_TOKEN)
-  tok_b=$(le_env "$TRAMA_DIR/.env" E2E_TRAMA_TOKEN)
+  # os wrappers NÃO trazem o valor do token (ticket
+  # #37): eles o resolvem na invocação, lendo o .env do
+  # harness — que mora fora do pacote. O mesmo arquivo
+  # é o wrapper vivo da rodada e o modelo que o pacote
+  # guarda: nenhum valor de segredo é escrito no pacote
+  # por construção (a varredura do fechamento é a
+  # segunda tranca, pras vias que não são esta)
   cat >"$PACOTE/bin/drv-a" <<EOF
 #!/usr/bin/env bash
 export E2E_GTS_URL=https://probe.local
-export E2E_GTS_TOKEN=$tok_a
+export E2E_GTS_TOKEN=\$(sed -n 's/^E2E_GTS_TOKEN=//p' "$GTS_DIR/.env" | tail -n 1)
 export E2E_GTS_ESTADO=$PACOTE/estado-a
 export E2E_GTS_CURL=$GTS_DIR/.bancada/curl-bancada.sh
 exec $RAIZ/drivers/gotosocial/driver.sh "\$@"
@@ -174,7 +195,7 @@ EOF
   cat >"$PACOTE/bin/drv-b" <<EOF
 #!/usr/bin/env bash
 export E2E_TRAMA_URL=https://tested.local
-export E2E_TRAMA_TOKEN=$tok_b
+export E2E_TRAMA_TOKEN=\$(sed -n 's/^E2E_TRAMA_TOKEN=//p' "$TRAMA_DIR/.env" | tail -n 1)
 export E2E_TRAMA_ESTADO=$PACOTE/estado-b
 export E2E_TRAMA_CURL=$TRAMA_DIR/.bancada/curl-bancada.sh
 export E2E_TRAMA_PAR_URL=https://probe.local
@@ -183,6 +204,45 @@ EOF
   chmod +x "$PACOTE/bin/drv-a" "$PACOTE/bin/drv-b"
   DRV_A=$PACOTE/bin/drv-a
   DRV_B=$PACOTE/bin/drv-b
+}
+
+varre_pacote() {
+  # varre_pacote: a segunda tranca do pacote sem
+  # segredo (ticket #37) — procura os valores dos
+  # tokens e das senhas da rodada, lidos dos .env dos
+  # dois harnesses, em TODOS os arquivos do pacote
+  # (logs, transcrição, corpus, rodada.json, wrappers,
+  # estado). Roda no fechamento, depois de todas as
+  # escritas do pacote e antes da linha da tabela — e
+  # lê os .env nos dois modos do runner: com
+  # E2E_PULAR_PROVISIONAMENTO o runner não monta
+  # wrapper nenhum, mas a transcrição de um driver que
+  # vaze continua sendo pacote, e o .env continua
+  # existindo. Achou qualquer valor: morre
+  # ERR_PACOTE_SEGREDO listando os arquivos ofensores
+  # — os valores, nunca.
+  local ofensores="" chave valor achados
+  for chave in E2E_GTS_TOKEN E2E_GTS_SENHA_ALICE; do
+    valor=$(le_env "$GTS_DIR/.env" "$chave")
+    [ -n "$valor" ] || continue
+    achados=$(grep -rF -l -e "$valor" "$PACOTE" 2>/dev/null || true)
+    [ -n "$achados" ] && ofensores="$ofensores$achados
+"
+  done
+  for chave in E2E_TRAMA_TOKEN E2E_TRAMA_SENHA_BIA; do
+    valor=$(le_env "$TRAMA_DIR/.env" "$chave")
+    [ -n "$valor" ] || continue
+    achados=$(grep -rF -l -e "$valor" "$PACOTE" 2>/dev/null || true)
+    [ -n "$achados" ] && ofensores="$ofensores$achados
+"
+  done
+  if [ -n "$ofensores" ]; then
+    # lista os ofensores uma vez cada, sem os valores
+    local lista
+    lista=$(printf '%s' "$ofensores" | sort -u | tr '\n' ' ')
+    erro ERR_PACOTE_SEGREDO \
+      "o pacote da rodada $RUN_ID contém valor de token/senha da rodada nos arquivos: $lista— pacote com segredo não se anexa nem se referencia: o fechamento foi recusado antes da linha da tabela"
+  fi
 }
 
 # _drv <lado> <driver> <op...>: invoca o driver no
@@ -552,6 +612,11 @@ fecha_pacote() {
       passos: {passa: $passa, falha: $falha,
         nao_suportado: $nao_suportado}}' \
     >"$PACOTE/rodada.json"
+  # a varredura do pacote (ticket #37): depois de TODAS
+  # as escritas do pacote (logs, corpus, rodada.json) e
+  # ANTES da linha da tabela — pacote sujo não ganha
+  # linha nem se declara pronto
+  varre_pacote
   # a linha da tabela: acrescenta, nunca reescreve
   local notas="" i
   for i in 0 1 2 3 4 5 6 7 8 9 10; do
