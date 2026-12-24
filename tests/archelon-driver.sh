@@ -321,6 +321,113 @@ espera_erro "sumiu? de referência nunca vista é ERR_DRIVER_ALVO" \
 espera_erro "referência própria sem post é ERR_DRIVER_ALVO" \
   ERR_DRIVER_ALVO drv curtidas "https://tested.local/@bia/inexistente"
 
+# --- resolução de conta remota (o fato medido do #55) ---
+#
+# Na rodada viva (tulipa-infra#406, 2ª tentativa), o
+# passo 2 morreu porque o driver presumia que o
+# accounts/lookup resolve handle remoto — ele NÃO
+# resolve (só enxerga conta já conhecida; quem
+# resolve é a busca com resolve=true). O stub agora
+# simula o medido; os mundos abaixo são FRESCOS: a
+# alice EXISTE no mundo (registro em contas/), mas a
+# instância tested.local NÃO a conhece — nenhuma
+# resolução aconteceu ainda. É a fotografia da
+# rodada viva, que a semente antiga escondia
+# (registrava as duas como conhecidas de saída).
+
+mundo_fresco() {
+  # mundo_fresco <dir>: monta rede+estado novos com a
+  # bia local e a alice existindo sem ser conhecida;
+  # a alice já tem o P1 dela na rede (id 90)
+  local d=$1
+  mkdir -p "$d/rede/posts" "$d/rede/tokens" \
+    "$d/rede/contas" "$d/rede/curtidas" \
+    "$d/rede/reposts" "$d/rede/bloqueios" \
+    "$d/rede/seguidos" "$d/estado"
+  printf 'bia@tested.local\n' >"$d/rede/tokens/$TOK_BIA"
+  printf 'username=bia\ndomain=tested.local\n' \
+    >"$d/rede/contas/bia@tested.local"
+  printf 'username=alice\ndomain=probe.local\n' \
+    >"$d/rede/contas/alice@probe.local"
+  {
+    printf 'autor=alice@probe.local\n'
+    printf 'corpus=P1\n'
+    printf 'resposta_a=\n'
+    printf 'apagado=0\n'
+    printf 'cw=\n'
+    printf 'midia=\n'
+  } >"$d/rede/posts/90.meta"
+  texto_corpus P1 >"$d/rede/posts/90.txt"
+  printf '91\n' >"$d/rede/contador"
+}
+
+drv_em() {
+  # drv_em <dir> <args...>: o driver contra o mundo
+  # fresco de <dir>
+  local d=$1
+  shift
+  env E2E_RUN_ID=$RUN E2E_USUARIA=bia@tested.local E2E_PAR=alice@probe.local E2E_CORPUS_DIR="$RAIZ/corpus" E2E_ARCHELON_URL=https://tested.local E2E_ARCHELON_TOKEN=$TOK_BIA E2E_ARCHELON_ESTADO="$d/estado" E2E_ARCHELON_CURL="$STUB" E2E_ARCHELON_STUB_REDE="$d/rede" E2E_ESPERA_INTERVALO=0.2 "$DRV" "$@"
+}
+
+# seguir a remota DESCONHECIDA: só passa resolvendo
+# pela busca — o lookup sozinho devolve 404
+F1=$TMP/fresco-seguir
+mundo_fresco "$F1"
+cap drv_em "$F1" seguir alice@probe.local
+if [ "$RC" -eq 0 ] \
+  && [ -f "$F1/rede/seguidos/bia@tested.local/alice@probe.local" ]; then
+  ok "seguir a remota desconhecida resolve e registra o follow"
+else
+  falha "seguir a remota desconhecida (rc=$RC, err: $ERR)"
+fi
+
+# a resolução foi pela BUSCA com resolve=true (o
+# caminho real da fonte), não por presunção do lookup
+if grep 'url .*api/v2/search' "$F1/rede/chamadas.log" \
+  | grep -q 'type=accounts' \
+  && grep 'url .*api/v2/search' "$F1/rede/chamadas.log" \
+    | grep -q 'resolve=true'; then
+  ok "a resolução passou pela busca com resolve=true (type=accounts)"
+else
+  falha "a resolução não passou pela busca com resolve=true"
+fi
+
+# resolvida uma vez, a conta ficou conhecida desta
+# instância (é o que o lookup passa a enxergar)
+if [ -f "$F1/rede/conhecidas/tested.local/alice@probe.local" ]; then
+  ok "a resolução marca a conta conhecida desta instância"
+else
+  falha "a conta resolvida não ficou conhecida da instância"
+fi
+
+espera_erro "seguir handle inexistente segue ERR_DRIVER_ALVO" \
+  ERR_DRIVER_ALVO drv_em "$F1" seguir ninguem@agora.local
+
+# a classe dependente: curtir por corpus resolve o
+# post do par por conta_id_de (resolve_par) — no
+# mundo fresco, a alice também é desconhecida
+F2=$TMP/fresco-curtir
+mundo_fresco "$F2"
+cap drv_em "$F2" curtir P1
+if [ "$RC" -eq 0 ] \
+  && [ -f "$F2/rede/curtidas/90/bia@tested.local" ]; then
+  ok "curtir por corpus resolve o par desconhecido e registra a curtida"
+else
+  falha "curtir por corpus com o par desconhecido (rc=$RC, err: $ERR)"
+fi
+
+# bloquear a remota desconhecida: o outro chamador
+# direto de conta_id_de, no mundo fresco dele
+F3=$TMP/fresco-bloquear
+mundo_fresco "$F3"
+cap drv_em "$F3" bloquear alice@probe.local
+if [ "$RC" -eq 0 ] \
+  && [ -f "$F3/rede/bloqueios/bia@tested.local/alice@probe.local" ]; then
+  ok "bloquear a remota desconhecida resolve e registra o bloqueio"
+else
+  falha "bloquear a remota desconhecida (rc=$RC, err: $ERR)"
+fi
+
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"
 if [ "$FALHAS" -eq 0 ]; then
