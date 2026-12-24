@@ -8,6 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Registro da 3ª tentativa da rodada viva do
+  archelon (#57, investigação sobre o pacote da
+  tentativa, arquivado no e2e#19): com os dois
+  provisionamentos verdes e a correção do #55
+  provada ao vivo, o Follow da bia foi entregue
+  e aceito pelo GoToSocial (202, processamento
+  registrado no log dele) — e a relação nunca se
+  materializou (sem `Accept`, sem erro, sem
+  rastro posterior), num no-op silencioso do
+  processamento de Follow do GoToSocial 0.22.6
+  pinado. O veredito honesto do passo 2 fica
+  falha com a causa medida no test server,
+  registrado no `docs/archelon.md`; nenhuma
+  correção de código decorre do achado — nem do
+  instrumento (a confirmação lê a superfície
+  canônica), nem do SUT (o Follow é bem-formado
+  na fonte da release pinada 26.12.9).
 - Primeira linha da tabela de
   interoperabilidade (#47, entrega do e2e#6): a
   rodada inaugural `trama-gts-inaugural-1`

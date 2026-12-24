@@ -459,6 +459,67 @@ o comportamento medido (existir ≠ ser conhecida)
 pendência segue a mesma: o redespacho do
 tulipa-infra#406 pós-merge do #55.
 
+A terceira tentativa (redespacho na main
+`c8deaa1`, pós-merge do #55) teve os dois
+provisionamentos verdes e a coreografia rodando,
+no mesmo placar: 3 passam (0, 1, 10), 8 falham,
+0 não suportados. O passo 2 avançou a camada
+inteira que o #55 corrigiu — o handle resolveu
+pela busca com `resolve=true`, o archelon buscou
+o WebFinger da alice e o GoToSocial
+desreferenciou a bia inteira — e o `seguir`
+voltou rc=0 com o Follow **entregue**: o POST ao
+inbox da alice respondeu 202. A confirmação
+`PASSO2_SEGUIDORAS` expirou nos 120s sem a bia
+aparecer nas seguidoras da alice, e os passos
+3–9 caíram como dependentes. A investigação do
+ticket #57, sobre o pacote da tentativa
+(arquivado no #19), mediu o resto no log do
+GoToSocial: no mesmo segundo do POST, o worker
+dele registrou o processamento do Follow
+(`ProcessFromFediAPI`, a dupla interna (Create,
+Follow) que o GtS usa pra criação de relação) —
+e depois **nada**: nenhuma materialização na API
+de followers da alice (lida sem parar pelos
+120s), nenhum `Accept` de volta, nenhum erro,
+nenhum rastro posterior. Não é tempo (o
+processamento começou no mesmo segundo e o
+desreferenciamento completo da bia, na mesma
+rodada, levou menos de 1s) e não é a forma do
+Follow: na fonte da release pinada 26.12.9, o
+archelon constrói o Follow canônico (tipo,
+ator, objeto e `to` na alice, `@context`
+padrão), o pipeline atribui o `id`, assina em
+draft-cavage e posta como
+`application/activity+json` — e a suíte de
+federação do próprio archelon passa o follow
+contra o GoToSocial 0.22.1 no laboratório do
+autor. O veredito honesto do passo 2 é **falha,
+com causa medida no test server**: o GoToSocial
+0.22.6 pinado recebeu, verificou a assinatura,
+enfileirou e registrou o processamento do
+Follow — e a relação não se materializou, num
+no-op silencioso do processamento dele pra esta
+entrega. A bancada não conserta o SUT nem
+remenda o test server pinado: registra. (Limite
+da evidência, registrado no #57: o corpo exato
+do JSON entregue não é gravado no pacote; a
+forma foi conferida pela fonte da release
+pinada e pelo comportamento observado do GtS. A
+superfície de pedidos de follow pendentes do
+GtS não foi lida nesta rodada — um Follow
+estacionado como pedido também não é a relação
+que o passo 2 mede, então a hipótese não muda o
+veredito, só a legenda.) Com isso, a rodada viva
+do #19 está **executada e medida**: o que resta
+não é execução, é decisão — o veredito vale pro
+par pinado (GoToSocial 0.22.6 × archelon
+26.12.9) e se revisita quando um dos dois lados
+mudar de versão. A investigação completa, com a
+linha do tempo medida e as três perguntas
+respondidas uma a uma, está no ticket #57 (o
+achado foi registrado lá antes deste registro).
+
 ## Decisões recusadas
 
 - **Buildar o archelon da fonte no harness**
