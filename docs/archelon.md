@@ -450,9 +450,14 @@ o passo 2 mediu o fato do `accounts/lookup` sem
 resolução (acima, no driver) e os passos 3–9
 caíram como dependentes dele. Defeito do
 instrumento (a presunção era do driver, não do
-archelon), corrigido no ticket #55. A pendência
-segue a mesma: o redespacho do tulipa-infra#406
-pós-merge do #55.
+archelon), corrigido no ticket #55. A correção
+pousou neste repo no ciclo do #55: o driver
+resolve o handle remoto pela busca com
+`resolve=true` no 404 do lookup, e o stub simula
+o comportamento medido (existir ≠ ser conhecida)
+— a presunção antiga quebra a suíte se voltar. A
+pendência segue a mesma: o redespacho do
+tulipa-infra#406 pós-merge do #55.
 
 ## Decisões recusadas
 
