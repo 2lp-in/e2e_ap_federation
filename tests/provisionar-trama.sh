@@ -12,9 +12,13 @@
 # instrumento com formato válido, e os caminhos de
 # dentro do contêiner conferidos contra a fixture do
 # layout real do Dockerfile pinado
-# (tests/fixtures/layout-trama.txt). Sem contêiner e
-# sem rede: a prova viva é a rodada no obizero
-# (docs/trama.md).
+# (tests/fixtures/layout-trama.txt). E a guarda do
+# ticket #41: a extração da CA sob a espera nomeada
+# TRAMA_CA — a CA que aparece só na N-ésima tentativa
+# provisiona verde, e a que nunca aparece morre
+# ERR_PROVISIONAMENTO_CA depois de esgotada a espera.
+# Sem contêiner e sem rede: a prova viva é a rodada
+# no obizero (docs/trama.md).
 
 set -u
 
@@ -358,6 +362,87 @@ if [ -n "$PORTA_FIX" ] && [ "$PORTA_BIND" = "$PORTA_FIX" ] \
   ok "a porta do SUT é a do layout (bind, Caddyfile e fixture: $PORTA_FIX)"
 else
   falha "portas divergentes: fixture='$PORTA_FIX' bind='$PORTA_BIND' caddy='$PORTA_CADDY'"
+fi
+
+# ================================================================
+# Ticket #41: a extração da CA espera a PKI existir
+# (a rodada inaugural na main 909c472, tulipa-infra#378)
+# ================================================================
+# A raiz da PKI local do Caddy (tls internal) nasce
+# assíncrona ao up: a primeira versão extraía uma
+# única vez, sem espera, e a rodada viva perdeu a
+# corrida — root.crt ainda não existia e o
+# provisionamento morreu ERR_PROVISIONAMENTO_CA com
+# o SUT de pé. A extração ganha a espera nomeada
+# TRAMA_CA, no molde do esperar GTS_CA extrai_ca do
+# harness do GoToSocial. Os dois cenários rodam em
+# mundo isolado (harness e rede próprios), com o
+# stub do docker falhando o cp as primeiras vezes
+# (E2E_STUB_CP_FALHA_ATE).
+
+roda_prov_em() {
+  # roda_prov_em <harness> <rede> <run_id> <err> <timeout_boot>
+  PATH="$TMP/bin:$PATH" \
+    TMPDIR="$TMP/mk" \
+    E2E_TRAMA_DIRETORIO="$1" \
+    E2E_TRAMA_REPO="$TMP/trama-fake" \
+    E2E_TRAMA_STUB_REDE="$2" \
+    E2E_GTS_STUB_REDE="$2" \
+    E2E_CURL="$STUB_CURL" \
+    E2E_RUN_ID="$3" \
+    E2E_ESPERA_INTERVALO=0.2 \
+    E2E_TIMEOUT_BOOT="$5" E2E_TIMEOUT_PROPAGACAO=10 \
+    bash "$PROV" 2>"$4"
+}
+
+prepara_cenario() {
+  # prepara_cenario <harness> <rede>: a cópia do
+  # harness com o .env da rodada e a marca da rede
+  # da bancada já de pé (o GtS subiu antes, é o dono)
+  mkdir -p "$1" "$2"
+  cp "$RAIZ/servidores/trama/"* "$1/" 2>/dev/null || true
+  touch "$2/rede-bancada"
+  {
+    printf 'E2E_TRAMA_SENHA_BIA=senha-de-teste\n'
+    printf 'E2E_TRAMA_COMMIT=%s\n' "$PINO"
+    printf 'E2E_TRAMA_TOKEN=\n'
+  } >"$1/.env"
+}
+
+# --- a CA aparece só na 3ª tentativa: espera e extrai
+prepara_cenario "$TMP/h41-tardia" "$TMP/rede41a"
+OUT=$(E2E_STUB_CP_FALHA_ATE=2 \
+  roda_prov_em "$TMP/h41-tardia" "$TMP/rede41a" \
+  prov-trama-tardia "$TMP/prov41a.err" 10) && RC=0 || RC=$?
+NFALHAS_CP=$(grep -c 'cp falhou' "$TMP/rede41a/docker.log" || true)
+if [ "$RC" -eq 0 ] \
+  && printf '%s' "$OUT" | grep -q 'PROVISIONAMENTO TRAMA: VERDE' \
+  && [ "$NFALHAS_CP" -eq 2 ] \
+  && grep -q '^cp destino=' "$TMP/rede41a/docker.log"; then
+  ok "CA tardia: a espera nomeada TRAMA_CA espera e extrai (2 falhas de cp antes do acerto)"
+else
+  falha "CA tardia (rc=$RC, cp falhou ×$NFALHAS_CP): $OUT / $(cat "$TMP/prov41a.err")"
+fi
+if [ "$(stat -c %a "$TMP/h41-tardia/.bancada/ca-raiz.crt" 2>/dev/null)" = "644" ]; then
+  ok "CA tardia: a raiz extraída nasce legível (644, régua do #24)"
+else
+  falha "CA tardia: modo da raiz: $(stat -c %a "$TMP/h41-tardia/.bancada/ca-raiz.crt" 2>/dev/null)"
+fi
+
+# --- a CA nunca aparece: morre nomeada, depois de
+# esgotada a espera (mais de uma tentativa: esperou,
+# não foi tiro único)
+prepara_cenario "$TMP/h41-nunca" "$TMP/rede41b"
+OUT=$(E2E_STUB_CP_FALHA_ATE=999 \
+  roda_prov_em "$TMP/h41-nunca" "$TMP/rede41b" \
+  prov-trama-nunca "$TMP/prov41b.err" 3) && RC=0 || RC=$?
+NFALHAS_CP=$(grep -c 'cp falhou' "$TMP/rede41b/docker.log" || true)
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_CA' "$TMP/prov41b.err" \
+  && [ "$NFALHAS_CP" -ge 3 ]; then
+  ok "CA ausente: ERR_PROVISIONAMENTO_CA só depois de esgotada a espera ($NFALHAS_CP tentativas)"
+else
+  falha "CA ausente (rc=$RC, tentativas=$NFALHAS_CP): $(cat "$TMP/prov41b.err")"
 fi
 
 printf '%s\n' '---'

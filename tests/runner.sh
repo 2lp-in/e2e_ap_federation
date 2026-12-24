@@ -38,7 +38,10 @@
 #      saída original, e a derrubada dos dois projetos
 #      acontece pelo trap de saída, sem passo 10: a
 #      limpeza é estrutural, não um passo da
-#      coreografia.
+#      coreografia. E a ordem da derrubada (ticket
+#      #41): o down do Trama antes do do GoToSocial,
+#      afirmada aqui e na configuração 3 — quem usa a
+#      rede externa sai antes de quem a possui.
 
 set -u
 
@@ -71,6 +74,16 @@ confere() {
 veredito() {
   jq -r --argjson p "$2" \
     'select(.passo == $p) | .veredito' "$1/passos.jsonl"
+}
+
+# ordem_down <docker.log>: a sequência de projetos
+# dos downs que o stub registrou (`seq down
+# projeto=`), na ordem em que aconteceram — é ela
+# que a guarda do ticket #41 confere (Trama antes
+# de GtS, não só a contagem).
+ordem_down() {
+  grep 'seq down projeto=' "$1" \
+    | sed 's/.*projeto=//' | tr '\n' ' '
 }
 
 # mundo <dir>: a base comum (stub do docker no PATH,
@@ -330,6 +343,12 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
   NDOWNS3=$(grep -c 'seq down$' "$T3/rede/docker.log" || true)
   confere "canário: a derrubada rodou uma vez só (down -v ×2)" \
     "$NDOWNS3" "2"
+  # e na ordem do ticket #41: o Trama desce antes do
+  # GoToSocial — quem usa a rede externa sai antes
+  # de quem a possui, senão a rede fica órfã (a
+  # rodada inaugural na main 909c472 deixou uma)
+  confere "canário: a ordem da derrubada é Trama antes de GtS" \
+    "$(ordem_down "$T3/rede/docker.log")" "h-trama h-gts "
 else
   falha "canário: pacote não foi gerado: $OUT / $(cat "$T3/runner.err")"
 fi
@@ -478,6 +497,11 @@ fi
 NDOWNS5=$(grep -c 'seq down$' "$T5/rede/docker.log" || true)
 confere "falha de provisionamento: o trap derrubou os dois projetos (down -v ×2)" \
   "$NDOWNS5" "2"
+# e na ordem do ticket #41: mesmo pelo trap, o Trama
+# desce antes do GoToSocial — a rede externa é do
+# GtS, e quem a usa sai antes de quem a possui
+confere "falha de provisionamento: a ordem da derrubada é Trama antes de GtS" \
+  "$(ordem_down "$T5/rede/docker.log")" "h-trama h-gts "
 if [ -f "$PACOTE/passos.jsonl" ] \
   && [ -z "$(veredito "$PACOTE" 10)" ]; then
   ok "falha de provisionamento: não há veredito de passo 10 (a derrubada foi do trap)"

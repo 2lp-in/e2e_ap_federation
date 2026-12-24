@@ -12,6 +12,11 @@
 #       do GTS_BOOT da 3ª rodada do tulipa-infra#303,
 #       ticket #24): quem chama é que tem que abrir a
 #       leitura pra sonda (uid 100) depois da extração.
+#       Com E2E_STUB_CP_FALHA_ATE=N, as N primeiras
+#       tentativas falham (a PKI local do Caddy ainda
+#       não gerou o arquivo — a corrida do TRAMA_CA da
+#       rodada inaugural na main 909c472, ticket #41),
+#       registradas como `cp falhou` no docker.log.
 #   docker compose exec -T gotosocial <bin> admin account
 #     create --username U --email E --password P
 #     → registra a conta no mundo do stub da API
@@ -35,6 +40,10 @@
 #   E2E_GTS_STUB_REDE/docker.log como linhas `seq ...`:
 #   é ela que a prova usa pra conferir a ORDEM do
 #   provisionamento (o restart depois do create, e um só).
+#   Cada `down` ganha também a linha `seq down projeto=`,
+#   com o diretório do compose da invocação: é ela que a
+#   prova usa pra conferir a ORDEM da derrubada
+#   (ticket #41).
 #   O `up` registra também se o .bancada do harness já
 #   existia (`seq up bancada=presente|ausente`): ele é a
 #   origem das montagens da sonda e do daemon, e tem que
@@ -220,6 +229,12 @@ case "${1:-}" in
     ;;
   down)
     printf 'seq down\n' >>"$REDE/docker.log"
+    # e o projeto derrubado, pelo compose da invocação:
+    # é ele que a prova usa pra conferir a ORDEM da
+    # derrubada (ticket #41 — Trama antes de GtS)
+    printf 'seq down projeto=%s\n' \
+      "$(basename "$(dirname "${ARQ_COMPOSE:-desconhecido}")")" \
+      >>"$REDE/docker.log"
     # o daemon morreu: a próxima subida é boot fresco e
     # relê o banco — nem vista nem sujeira sobrevivem
     rm -f "$REDE/daemon-no-ar" "$REDE/cache-sujo"
@@ -252,6 +267,26 @@ case "${1:-}" in
     destino=${2:-}
     if [ -z "$destino" ]; then
       printf 'stub docker: compose cp sem destino\n' >&2
+      exit 1
+    fi
+    # a PKI do Caddy é gerada assíncrona ao up: o knob
+    # E2E_STUB_CP_FALHA_ATE=N faz as N primeiras
+    # tentativas de cp desta rede falharem como no
+    # mundo real (o arquivo ainda não existe no
+    # contêiner), pra prova da espera nomeada da
+    # extração da CA (ticket #41). Sem o knob, o cp
+    # acerta de primeira, como sempre foi.
+    tent=0
+    if [ -f "$REDE/cp-tentativas" ]; then
+      tent=$(cat "$REDE/cp-tentativas")
+    fi
+    tent=$((tent + 1))
+    printf '%s' "$tent" >"$REDE/cp-tentativas"
+    if [ "$tent" -le "${E2E_STUB_CP_FALHA_ATE:-0}" ]; then
+      printf 'cp falhou tentativa=%s destino=%s\n' \
+        "$tent" "$destino" >>"$REDE/docker.log"
+      printf 'stub docker: %s ainda não existe no contêiner\n' \
+        "${1:-}" >&2
       exit 1
     fi
     printf '%s\n' '-----BEGIN CERTIFICATE-----' \
