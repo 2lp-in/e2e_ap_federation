@@ -82,7 +82,7 @@ veredito() {
 # que a guarda do ticket #41 confere (Trama antes
 # de GtS, não só a contagem).
 ordem_down() {
-  grep 'seq down projeto=' "$1" \
+  grep 'seq down projeto=' "$1" 2>/dev/null \
     | sed 's/.*projeto=//' | tr '\n' ' '
 }
 
@@ -188,6 +188,12 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
     confere "falso×falso: passo $p passa" \
       "$(veredito "$PACOTE" "$p")" "passa"
   done
+  # no modo sem provisionamento o runner não subiu
+  # nada: a derrubada estrutural é no-op (a marca
+  # SUBIU guarda a função derruba) e nenhum down é
+  # invocado — quem não subiu não derruba
+  confere "falso×falso: sem subida, nenhum down é invocado" \
+    "$(ordem_down "$T1/rede/docker.log")" ""
 else
   falha "falso×falso: pacote não foi gerado: $OUT / $(cat "$T1/runner.err")"
 fi
@@ -269,6 +275,8 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
     "$(veredito "$PACOTE" 9)" "não suportado"
   confere "gts×trama: passo 10 passa (derrubada)" \
     "$(veredito "$PACOTE" 10)" "passa"
+  confere "gts×trama: sem subida, nenhum down é invocado" \
+    "$(ordem_down "$T2/rede/docker.log")" ""
   NOTA2=$(jq -r 'select(.passo == 2) | .evidencia' "$PACOTE/passos.jsonl")
   case $NOTA2 in
     *seguir*) ok "gts×trama: a nota do passo 2 nomeia a operação" ;;
