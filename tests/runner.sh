@@ -21,6 +21,18 @@
 # renderizado) e a tabela de interoperabilidade ganha
 # exatamente uma linha — numa cópia temporária, nunca
 # na tabela de verdade.
+#
+# E duas configurações do pacote sem segredo (ticket
+# #37), a correção pós-preparação da rodada inaugural:
+#   3. provisionamento real sobre os stubs, com senhas
+#      canário — a rodada fecha verde e nenhum arquivo
+#      do pacote contém canário nem token gerado (os
+#      wrappers resolvem o token na invocação, do .env
+#      do harness, fora do pacote);
+#   4. o vazamento plantado — um driver que ecoa o
+#      token na transcrição: a varredura do fechamento
+#      morre ERR_PACOTE_SEGREDO antes da linha da
+#      tabela, sem escrever o valor no erro.
 
 set -u
 
@@ -63,8 +75,8 @@ mundo() {
     "$tmp/h-gts" "$tmp/h-trama"
   cp "$STUB_DOCKER" "$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
-  cp "$RAIZ/servidores/gotosocial/"* "$tmp/h-gts/" 2>/dev/null || true
-  cp "$RAIZ/servidores/trama/"* "$tmp/h-trama/" 2>/dev/null || true
+  cp -r "$RAIZ/servidores/gotosocial/." "$tmp/h-gts/"
+  cp -r "$RAIZ/servidores/trama/." "$tmp/h-trama/"
   rm -f "$tmp/h-gts/.env" "$tmp/h-trama/.env"
   cp "$RAIZ/docs/INTEROPERABILIDADE.md" "$tmp/tabela.md"
   # a sonda de egress: alcançar fora da rede FALHA
@@ -91,6 +103,35 @@ roda_runner() {
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
     E2E_TIMEOUT_NEGATIVO=3 E2E_TIMEOUT_BOOT=10 \
+    bash "$RODADA" 2>"$tmp/runner.err"
+}
+
+roda_runner_real() {
+  # roda_runner_real <tmp> <run_id>: o executor SEM
+  # pular o provisionamento (ticket #37) — os dois
+  # provisionamentos rodam sobre o stub do docker, os
+  # wrappers gerados falam com os stubs de API de cada
+  # lado (o despacho é pelo compose, no stub do docker)
+  # e os drivers reais executam a coreografia.
+  local tmp=$1 run=$2
+  PATH="$tmp/bin:$PATH" \
+    TMPDIR="$tmp/host-tmp" \
+    E2E_RUN_ID="$run" \
+    E2E_SAIDA_DIR="$tmp/saida" \
+    E2E_TABELA="$tmp/tabela.md" \
+    E2E_SONDA_EGRESS="$tmp/bin/egress" \
+    E2E_GTS_DIRETORIO="$tmp/h-gts" \
+    E2E_TRAMA_DIRETORIO="$tmp/h-trama" \
+    E2E_GTS_DRIVER="$DRV_GTS" \
+    E2E_GTS_STUB_REDE="$tmp/rede" \
+    E2E_TRAMA_STUB_REDE="$tmp/rede" \
+    E2E_GTS_STUB_CURL="$STUB_GTS" \
+    E2E_TRAMA_STUB_CURL="$STUB_TRAMA" \
+    E2E_TRAMA_STUB_DIR="$tmp/h-trama" \
+    E2E_MEM_LIVRE_MB=999999 \
+    E2E_ESPERA_INTERVALO=0.2 \
+    E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
+    E2E_TIMEOUT_NEGATIVO=3 E2E_TIMEOUT_BOOT=15 \
     bash "$RODADA" 2>"$tmp/runner.err"
 }
 
@@ -224,6 +265,138 @@ else
   falha "gts×trama: linha da tabela: $(grep '^| 20' "$T2/tabela.md")"
 fi
 rm -rf "$T2"
+
+# ================================================================
+# Configuração 3: provisionamento REAL sobre os stubs —
+# o pacote sem segredo do ticket #37 (por construção)
+# ================================================================
+# A rodada inaugural de verdade provisiona os dois
+# lados antes de rodar — e a primeira versão do
+# monta_drivers gravava os tokens dos dois drivers EM
+# TEXTO PLANO nos wrappers do pacote, que é o artefato
+# que se anexa a ticket. Aqui os dois provisionamentos
+# rodam sobre os stubs (docker + APIs), com senhas
+# CANÁRIO nos .env: a rodada tem que fechar verde e
+# NENHUM arquivo do pacote pode conter canário nem os
+# tokens que os provisionamentos gerarem — os wrappers
+# do pacote resolvem o token na invocação, lendo o .env
+# do harness, que mora fora do pacote.
+
+T3=$(mktemp -d)
+mundo "$T3"
+mkdir -p "$T3/host-tmp" "$T3/trama-fake"
+# a rede da bancada existe quando o harness do
+# GoToSocial sobe (o compose a cria no up real; o stub
+# do docker não cria redes — a marca é a simulação)
+touch "$T3/rede/rede-bancada"
+git -C "$T3/trama-fake" init -q
+printf 'trama de mentira\n' >"$T3/trama-fake/README.md"
+git -C "$T3/trama-fake" add README.md
+git -C "$T3/trama-fake" -c user.email=t@t -c user.name=t \
+  commit -qm 'commit pinado'
+PINO3=$(git -C "$T3/trama-fake" rev-parse HEAD)
+CAN_A='canario-37-senha-alice'
+CAN_B='canario-37-senha-bia'
+printf 'E2E_GTS_SENHA_ALICE=%s\nE2E_GTS_TOKEN=\n' "$CAN_A" \
+  >"$T3/h-gts/.env"
+{
+  printf 'E2E_TRAMA_REPO=%s\n' "$T3/trama-fake"
+  printf 'E2E_TRAMA_COMMIT=%s\n' "$PINO3"
+  printf 'E2E_TRAMA_SENHA_BIA=%s\n' "$CAN_B"
+  printf 'E2E_TRAMA_TOKEN=\n'
+} >"$T3/h-trama/.env"
+
+OUT=$(roda_runner_real "$T3" rodada-canario-1) && RC=0 || RC=$?
+PACOTE=$T3/saida/rodada-rodada-canario-1
+
+confere "canário: a rodada com provisionamento real sai 0" "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "canário: o pacote existe com passos.jsonl"
+  confere "canário: passo 1 passa (provisionamento + P1)" \
+    "$(veredito "$PACOTE" 1)" "passa"
+  confere "canário: passo 10 passa (derrubada)" \
+    "$(veredito "$PACOTE" 10)" "passa"
+else
+  falha "canário: pacote não foi gerado: $OUT / $(cat "$T3/runner.err")"
+fi
+TOK_A3=$(sed -n 's/^E2E_GTS_TOKEN=//p' "$T3/h-gts/.env" | tail -n 1)
+TOK_B3=$(sed -n 's/^E2E_TRAMA_TOKEN=//p' "$T3/h-trama/.env" | tail -n 1)
+if [ -n "$TOK_A3" ] && [ -n "$TOK_B3" ]; then
+  ok "canário: os provisionamentos geraram os dois tokens"
+else
+  falha "canário: tokens nos .env (gts='$TOK_A3', trama='$TOK_B3')"
+fi
+for SEGREDO in "$CAN_A" "$CAN_B" "$TOK_A3" "$TOK_B3"; do
+  [ -n "$SEGREDO" ] || continue
+  if grep -rqF "$SEGREDO" "$PACOTE" 2>/dev/null; then
+    falha "canário: o pacote contém um segredo da rodada ($SEGREDO)"
+  else
+    ok "canário: o pacote não contém um dos segredos da rodada"
+  fi
+done
+if [ -x "$PACOTE/bin/drv-a" ] && [ -x "$PACOTE/bin/drv-b" ]; then
+  ok "canário: os wrappers do pacote existem e são executáveis"
+else
+  falha "canário: wrappers do pacote"
+fi
+confere "canário: a tabela ganhou exatamente uma linha" \
+  "$(grep -c '^| 20' "$T3/tabela.md")" "1"
+rm -rf "$T3"
+
+# ================================================================
+# Configuração 4: o vazamento plantado — ERR_PACOTE_SEGREDO
+# (a varredura do ticket #37, nos dois modos do runner)
+# ================================================================
+# Mesmo com wrappers limpos por construção, um driver
+# pode VAZAR um segredo na transcrição (um eco, um log
+# verboso). A varredura do fechamento é a segunda
+# tranca: ela lê os .env dos dois harnesses — inclusive
+# no modo E2E_PULAR_PROVISIONAMENTO, em que o runner
+# não monta wrapper nenhum — e morre nomeada ANTES da
+# linha da tabela, sem escrever o valor no erro.
+
+T4=$(mktemp -d)
+mundo "$T4"
+mkdir -p "$T4/rede"
+CAN_TOK='canario-37-token-gts'
+printf 'E2E_GTS_SENHA_ALICE=canario-37-senha-alice\nE2E_GTS_TOKEN=%s\n' \
+  "$CAN_TOK" >"$T4/h-gts/.env"
+printf 'E2E_TRAMA_SENHA_BIA=canario-37-senha-bia\nE2E_TRAMA_TOKEN=canario-37-token-trama\n' \
+  >"$T4/h-trama/.env"
+# o driver A vaza: despeja o token do .env no stderr, e
+# o stderr de driver é evidência — vai pra transcrição
+# do pacote, como iria um vazamento de verdade
+cat >"$T4/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+sed -n 's/^E2E_GTS_TOKEN=/eco do vazamento: /p' "$T4/h-gts/.env" >&2
+export E2E_FALSO_REDE=$T4/rede
+exec $DRV_FALSO "\$@"
+EOF
+cat >"$T4/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T4/rede
+exec $DRV_FALSO "\$@"
+EOF
+chmod +x "$T4/bin/drv-a" "$T4/bin/drv-b"
+
+OUT=$(E2E_DRV_A="$T4/bin/drv-a" E2E_DRV_B="$T4/bin/drv-b" \
+  E2E_TEST_SERVER_NOME="Falso" E2E_SUT_NOME="Falso" \
+  roda_runner "$T4" rodada-vazamento-1) && RC=0 || RC=$?
+
+confere "vazamento: a rodada morre com saída 2" "$RC" "2"
+if grep -q 'ERR_PACOTE_SEGREDO' "$T4/runner.err"; then
+  ok "vazamento: a morte é nomeada ERR_PACOTE_SEGREDO"
+else
+  falha "vazamento: stderr sem o erro nomeado: $(cat "$T4/runner.err")"
+fi
+if grep -qF "$CAN_TOK" "$T4/runner.err"; then
+  falha "vazamento: o erro nomeado escreveu o valor do segredo"
+else
+  ok "vazamento: o erro nomeado não carrega o valor do segredo"
+fi
+confere "vazamento: a tabela NÃO ganhou linha de pacote sujo" \
+  "$(grep -c '^| 20' "$T4/tabela.md")" "0"
+rm -rf "$T4"
 
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"

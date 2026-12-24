@@ -20,7 +20,8 @@ PROV=$RAIZ/servidores/trama/provisionar.sh
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/bin" "$TMP/rede" "$TMP/harness" "$TMP/trama-fake"
+mkdir -p "$TMP/bin" "$TMP/rede" "$TMP/harness" "$TMP/trama-fake" \
+  "$TMP/mk"
 # a rede da bancada já existe: o harness do GoToSocial
 # subiu antes (é ele o dono da rede selada)
 touch "$TMP/rede/rede-bancada"
@@ -57,6 +58,7 @@ falha() {
 
 roda_prov() {
   PATH="$TMP/bin:$PATH" \
+    TMPDIR="$TMP/mk" \
     E2E_TRAMA_DIRETORIO="$TMP/harness" \
     E2E_TRAMA_REPO="$TMP/trama-fake" \
     E2E_TRAMA_STUB_REDE="$TMP/rede" \
@@ -120,6 +122,128 @@ if [ "$RC" -eq 2 ] && [ "$NUPS2" -eq "$NUPS" ] \
   ok "pino divergente é ERR_PROVISIONAMENTO_PINO antes do up"
 else
   falha "pino divergente (rc=$RC, ups $NUPS→$NUPS2): $(cat "$TMP/prov.err")"
+fi
+
+# ================================================================
+# Ticket #37: pino preenchido, rede canônica e wrapper em
+# paridade (a preparação da rodada inaugural, tulipa-infra#378)
+# ================================================================
+
+# o pino do env.example VERSIONADO nasceu vazio no PR
+# #35 e a preparação da rodada morreu nele: o exemplo
+# que a rodada copia tem que trazer o pino preenchido,
+# em SHA completo, e o caminho canônico do checkout
+PINO_EX=$(sed -n 's/^E2E_TRAMA_COMMIT=//p' \
+  "$RAIZ/servidores/trama/env.example" | tail -n 1)
+if printf '%s' "$PINO_EX" | grep -qxE '[0-9a-f]{40}'; then
+  ok "env.example traz o pino do Trama em SHA completo"
+else
+  falha "env.example: E2E_TRAMA_COMMIT='$PINO_EX' (esperado SHA de 40 hex)"
+fi
+REPO_EX=$(sed -n 's/^E2E_TRAMA_REPO=//p' \
+  "$RAIZ/servidores/trama/env.example" | tail -n 1)
+case $REPO_EX in
+  /home/lumen/stacks/trama-bancada/trama)
+    ok "env.example traz o caminho canônico do checkout irmão"
+    ;;
+  *)
+    falha "env.example: E2E_TRAMA_REPO='$REPO_EX' (esperado o caminho da área da bancada)"
+    ;;
+esac
+
+# a rede externa que o compose versionado declara é a
+# canônica, a do dono (projeto bancada-gotosocial do
+# harness do GoToSocial): o nome e2e-gotosocial_bancada
+# da primeira versão nunca existiu ao vivo
+if grep -q 'name: bancada-gotosocial_bancada' \
+  "$RAIZ/servidores/trama/compose.yaml"; then
+  ok "compose declara a rede externa canônica bancada-gotosocial_bancada"
+else
+  falha "compose: a rede externa não é a canônica"
+fi
+
+# o wrapper gerado tem paridade funcional com o do
+# GoToSocial: profile da sonda, run efêmero sem
+# dependências, as quatro montagens e o bundle da
+# fiação conjunta como CA (o lado do Trama também
+# consulta https://probe.local)
+WRAPPER_T=$TMP/harness/.bancada/curl-bancada.sh
+if [ -f "$WRAPPER_T" ] \
+  && grep -q -- '--profile sonda' "$WRAPPER_T" \
+  && grep -q -- '--no-deps' "$WRAPPER_T" \
+  && grep -q -- '-T' "$WRAPPER_T"; then
+  ok "wrapper roda a sonda com --profile sonda, -T e --no-deps"
+else
+  falha "wrapper sem a forma do run da sonda: $(cat "$WRAPPER_T" 2>/dev/null)"
+fi
+if [ -f "$WRAPPER_T" ] \
+  && grep -q -- '--cacert /ca/ca-bundle.crt' "$WRAPPER_T"; then
+  ok "wrapper valida o TLS pelo bundle da fiação conjunta"
+else
+  falha "wrapper não usa /ca/ca-bundle.crt"
+fi
+if [ -f "$WRAPPER_T" ] \
+  && grep -q ':/ca:ro' "$WRAPPER_T" \
+  && grep -q "$TMP/harness/.bancada:/ca:ro" "$WRAPPER_T"; then
+  ok "wrapper monta .bancada em /ca (só leitura)"
+else
+  falha "wrapper sem a montagem de /ca"
+fi
+# as montagens de identidade de caminho: a raiz do repo,
+# o tmp efêmero e o estado — os dois últimos criados
+# pelo script com o modo conferido (régua do #24), nunca
+# nascidos do daemon como root:root
+ESTADO_T=$TMP/mk/e2e-trama-prov-trama
+if grep -q "^run volume-modo src=$ESTADO_T dst=$ESTADO_T modo=777" \
+  "$TMP/rede/docker.log"; then
+  ok "o estado do driver é montado em identidade de caminho, modo 777"
+else
+  falha "estado não montado com 777: $(grep 'volume' "$TMP/rede/docker.log" | tail -n 5)"
+fi
+if grep -E "^run volume-modo src=$TMP/mk/tmp\.[^ ]+ dst=$TMP/mk/tmp\.[^ ]+ modo=777" \
+  "$TMP/rede/docker.log" >/dev/null; then
+  ok "o tmp efêmero é montado em identidade de caminho, modo 777"
+else
+  falha "tmp não montado com 777"
+fi
+if grep -q '^run volume-ausente=' "$TMP/rede/docker.log"; then
+  falha "há montagem cuja origem não existia no run (nasceria root:root)"
+else
+  ok "nenhuma montagem nasce do daemon (sem volume-ausente)"
+fi
+if grep '^run comando=' "$TMP/rede/docker.log" \
+  | grep -q -- '--cacert /ca/ca-bundle.crt'; then
+  ok "as chamadas da sonda usam o bundle como CA"
+else
+  falha "as chamadas da sonda não usam o bundle"
+fi
+
+# e a rede divergente no compose DESTE harness morre
+# nomeada no preflight, antes do up (a régua do #33,
+# agora nos dois lados): o nome errado só apareceria no
+# meio da rodada conjunta se ninguém conferisse
+mkdir -p "$TMP/harness-div"
+cp -r "$TMP/harness/." "$TMP/harness-div/"
+sed -i 's|name: .*_bancada|name: bancada-errada_bancada|' \
+  "$TMP/harness-div/compose.yaml"
+NUPS=$(grep -c 'seq up$' "$TMP/rede/docker.log" || true)
+OUT=$(PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_TRAMA_DIRETORIO="$TMP/harness-div" \
+  E2E_TRAMA_REPO="$TMP/trama-fake" \
+  E2E_TRAMA_STUB_REDE="$TMP/rede" \
+  E2E_GTS_STUB_REDE="$TMP/rede" \
+  E2E_CURL="$STUB_CURL" \
+  E2E_RUN_ID=prov-trama \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=10 E2E_TIMEOUT_PROPAGACAO=10 \
+  bash "$PROV" 2>"$TMP/prov-div.err") && RC=0 || RC=$?
+NUPS2=$(grep -c 'seq up$' "$TMP/rede/docker.log" || true)
+if [ "$RC" -eq 2 ] && [ "$NUPS2" -eq "$NUPS" ] \
+  && grep -q 'ERR_PROVISIONAMENTO_REDE' "$TMP/prov-div.err"; then
+  ok "rede divergente no compose é ERR_PROVISIONAMENTO_REDE antes do up"
+else
+  falha "rede divergente (rc=$RC, ups $NUPS→$NUPS2): $(cat "$TMP/prov-div.err")"
 fi
 
 printf '%s\n' '---'
