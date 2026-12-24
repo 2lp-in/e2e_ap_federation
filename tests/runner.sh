@@ -641,6 +641,17 @@ fi
 NRESTART6=$(grep -c 'seq restart gotosocial' "$T6/rede/docker.log" || true)
 confere "boot: o restart conjunto aconteceu (2 restarts na sequência)" \
   "$NRESTART6" "2"
+# e a espera nomeada fica registrada no pacote
+# (reforço da ph7): o registro do esperar mora no
+# log de provisionamento do pacote — é a evidência
+# de que a rodada esperou o boot, e com o gatilho
+# nomeado, não um sleep disfarçado
+if grep -q 'GTS_REINICIO_CONJUNTO: confirmado' \
+  "$PACOTE/logs/provisionamento.log"; then
+  ok "boot: a espera GTS_REINICIO_CONJUNTO está registrada no pacote"
+else
+  falha "boot: sem o registro da espera nomeada no log do pacote"
+fi
 # as sondas de instance da rodada: o boot do
 # provisionamento (1, sem janela), o reinício
 # pós-create com a janela armada (2 falhas + a
