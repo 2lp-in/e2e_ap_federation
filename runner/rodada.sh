@@ -43,6 +43,31 @@
 # sem provisionamento): vazamento de driver na
 # transcrição também é pacote sujo.
 #
+# Três garantias do caminho da rodada (correção do
+# ticket #45, da rodada inaugural na main 29887a7 —
+# a primeira com os dois provisionamentos verdes e a
+# coreografia executada; placar 2 passam, 9 falham,
+# todos do instrumento): (1) quem reinicia um daemon
+# na fiação conjunta paga a espera do boot — depois
+# de anexar a CA do Trama ao bundle, o provisiona
+# reinicia o GoToSocial e espera o GTS_REINICIO_
+# CONJUNTO (GET /api/v1/instance pelo wrapper da
+# sonda) antes de qualquer passo; sem ela, o passo 1
+# batia no daemon ainda subindo (HTTP 503) e a
+# coreografia inteira caía como dependente. (2) O
+# pacote coleta os logs ANTES de derrubar: a coleta
+# é do passo 10 (coleta_logs), anterior à derrubada —
+# coletar no fechamento, depois do down -v, era
+# coletar de contêiner removido (os logs do pacote
+# saíram com 0 bytes). (3) A causa da falha de driver
+# viaja pelo arquivo transcricao/.<lado>.err e é a
+# linha nomeada (ERR_*): a ação roda em subshell e a
+# variável de último erro não persistia no pai — o
+# passos.jsonl registrava "ação saiu 2: " sem causa;
+# e a leitura é pela linha nomeada (ou a última
+# significativa), nunca pela primeira cega, que no
+# stderr de driver é ruído de compose.
+#
 # Configuração (ambiente):
 #   E2E_RUN_ID          obrigatório, o id da rodada
 #   E2E_SAIDA_DIR       onde os pacotes nascem
@@ -155,6 +180,17 @@ le_env() {
   sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n 1
 }
 
+sonda_boot_conjunto() {
+  # a sonda do boot do GoToSocial depois do restart
+  # conjunto: GET /api/v1/instance → 200, pelo wrapper
+  # da sonda do harness (o transporte da rede selada)
+  # — é a sonda_boot do provisionamento do GtS, pelo
+  # mesmo wrapper que o passo 0 usa
+  [ "$("$GTS_DIR/.bancada/curl-bancada.sh" -s -o /dev/null \
+    -w '%{http_code}' --max-time 10 \
+    https://probe.local/api/v1/instance)" = "200" ]
+}
+
 provisiona() {
   printf '== provisionando o test server (GoToSocial) ==\n'
   E2E_GTS_DIRETORIO=$GTS_DIR \
@@ -184,6 +220,19 @@ provisiona() {
       restart gotosocial >>"$PACOTE/logs/provisionamento.log" 2>&1 \
       || erro ERR_BANCADA_PROVISIONAMENTO \
         "o restart do GoToSocial sobre o bundle conjunto falhou"
+    # quem reinicia paga a espera do boot (ticket #45):
+    # o restart retorna no Started e o daemon leva
+    # segundos pra responder (14s na rodada inaugural
+    # na main 29887a7) — sem a espera, o passo 0
+    # resolve em ~1s e o passo 1 bate no Caddy com o
+    # GtS ainda subindo (HTTP 503), e a coreografia
+    # inteira cai como dependente do passo 1. A espera
+    # é a do boot, com gatilho nomeado próprio, e o
+    # provisiona só retorna com o daemon respondendo
+    esperar GTS_REINICIO_CONJUNTO sonda_boot_conjunto "$T_BOOT" \
+      >>"$PACOTE/logs/provisionamento.log" 2>&1 \
+      || erro ERR_BANCADA_PROVISIONAMENTO \
+        "o GoToSocial não voltou do restart conjunto em ${T_BOOT}s (log no pacote)"
   fi
 }
 
@@ -260,10 +309,9 @@ varre_pacote() {
 # _drv <lado> <driver> <op...>: invoca o driver no
 # contexto do contrato e registra a chamada na
 # transcrição do pacote (stdout volta pro chamador; o
-# stderr fica em transcricao/<lado>.err e no arquivo do
-# último erro, pras evidências).
-_ultimo_erro_a=""
-_ultimo_erro_b=""
+# stderr fica em transcricao/<lado>.err — e é DESSE
+# arquivo que o ultimo_erro lê a causa da falha, ver
+# abaixo).
 _drv() {
   local lado=$1 drv=$2
   shift 2
@@ -279,21 +327,32 @@ _drv() {
     printf '[rc=%d]\n' "$rc"
     cat "$errf"
   } >>"$PACOTE/transcricao/$lado.log"
-  if [ "$lado" = a ]; then
-    _ultimo_erro_a=$(cat "$errf")
-  else
-    _ultimo_erro_b=$(cat "$errf")
-  fi
   printf '%s' "$out"
   return $rc
 }
 drv_a() { _drv a "$DRV_A" "$@"; }
 drv_b() { _drv b "$DRV_B" "$@"; }
 ultimo_erro() {
-  if [ "$1" = a ]; then
-    printf '%s' "$_ultimo_erro_a" | head -n 1
+  # ultimo_erro <lado>: a causa da última chamada do
+  # driver daquele lado, lida do arquivo de stderr
+  # que o _drv grava a cada invocação
+  # (transcricao/.<lado>.err) — nunca de variável: a
+  # ação roda em subshell (a substituição de comando
+  # da acao) e variável gravada lá dentro não persiste
+  # no pai, então o passos.jsonl registrava
+  # "ação saiu 2: " SEM a causa (ticket #45). A causa
+  # é a linha do erro nomeado (ERR_*); sem linha
+  # nomeada, a última linha significativa — nunca a
+  # primeira cega: o stderr de driver carrega ruído
+  # (o Creating do compose) antes do erro.
+  local errf=$PACOTE/transcricao/.$1.err
+  [ -f "$errf" ] || return 0
+  local nomeado
+  nomeado=$(grep -m 1 'ERR_' "$errf" || true)
+  if [ -n "$nomeado" ]; then
+    printf '%s' "$nomeado"
   else
-    printf '%s' "$_ultimo_erro_b" | head -n 1
+    grep -v '^[[:space:]]*$' "$errf" | tail -n 1
   fi
 }
 
@@ -605,12 +664,29 @@ derruba() {
   return 0
 }
 
+coleta_logs() {
+  # coleta_logs: os logs dos dois serviços pro pacote
+  # — ANTES da derrubada (ticket #45): a coleta morava
+  # no fechamento do pacote, que roda depois do passo
+  # 10, e o passo 10 derruba; contêiner removido não
+  # tem log, e os logs do pacote da rodada inaugural
+  # na main 29887a7 saíram com 0 bytes. A ordem
+  # estrutural é coletar → derrubar.
+  docker compose -f "$GTS_DIR/compose.yaml" logs \
+    >"$PACOTE/logs/gotosocial.log" 2>&1 || true
+  docker compose -f "$TRAMA_DIR/compose.yaml" logs \
+    >"$PACOTE/logs/trama.log" 2>&1 || true
+}
+
 passo10() {
   # a derrubada em si é estrutural (derruba, acima —
   # chamada também pelo trap de saída, ticket #39);
   # o passo 10 é quem registra o veredito dela no
   # caminho normal: roda também com a rodada bloqueada
-  # ou falha (SPEC-001).
+  # ou falha (SPEC-001). Antes de derrubar, a coleta
+  # dos logs (coleta_logs, ticket #45): derrubado o
+  # projeto, não há mais log pra coletar.
+  coleta_logs
   derruba
   if projeto_de_pe "$GTS_DIR/compose.yaml" \
     || projeto_de_pe "$TRAMA_DIR/compose.yaml"; then
@@ -628,10 +704,10 @@ passo10() {
 
 fecha_pacote() {
   local fim=$1
-  docker compose -f "$GTS_DIR/compose.yaml" logs \
-    >"$PACOTE/logs/gotosocial.log" 2>&1 || true
-  docker compose -f "$TRAMA_DIR/compose.yaml" logs \
-    >"$PACOTE/logs/trama.log" 2>&1 || true
+  # os logs do pacote NÃO são coletados aqui: a
+  # coleta é do passo 10, antes da derrubada
+  # (coleta_logs, ticket #45) — neste ponto os
+  # contêineres já desceram e não haveria log nenhum
   local arq
   for arq in "$CORPUS_DIR"/P*.txt; do
     local nome

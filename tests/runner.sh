@@ -706,9 +706,11 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
   EVID7=$(jq -r 'select(.passo == 1) | .evidencia' "$PACOTE/passos.jsonl")
   case $EVID7 in
     *"ERR_DRIVER_ESTADO: HTTP 503"*)
-      ok "causa: a evidência do passo 1 é a causa nomeada" ;;
+      ok "causa: a evidência do passo 1 é a causa nomeada"
+      ;;
     *)
-      falha "causa: evidência do passo 1 sem a causa nomeada: '$EVID7'" ;;
+      falha "causa: evidência do passo 1 sem a causa nomeada: '$EVID7'"
+      ;;
   esac
 else
   falha "causa: pacote não foi gerado: $OUT / $(cat "$T7/runner.err")"
