@@ -70,6 +70,12 @@
 #   atalho da URI /users/.../statuses/...): referência
 #   desconhecida resolve pelo estado local ou pela
 #   busca com resolve, nunca por recorte de caminho.
+# - O `accounts/lookup` NÃO resolve handle remoto
+#   (fato medido do #55, rodada viva do #406): só
+#   enxerga conta já conhecida desta instância. Quem
+#   resolve é a busca v2 com resolve=true (o
+#   WebFinger mora nela, na fonte) — `conta_id_de`
+#   tenta o lookup e, no 404, resolve pela busca.
 
 set -u
 
@@ -289,20 +295,58 @@ minha_conta_id() {
 
 conta_id_de() {
   # conta_id_de <handle>: imprime o id da conta; sai 1 se a
-  # conta não existe nesta instância.
-  local enc
+  # conta não existe nesta instância. É o ÚNICO ponto de
+  # resolução de conta por handle do driver — seguir,
+  # bloquear e a resolução do par pras observações e
+  # reações passam por ele.
+  #
+  # O lookup da API só enxerga conta já CONHECIDA (fato
+  # medido na rodada viva do #406 e provado na fonte do
+  # archelon 26.12.9, ticket #55: o handler é busca no
+  # banco local, "só contas já conhecidas, sem
+  # WebFinger"). Quem resolve o handle remoto é a BUSCA
+  # com resolve=true (search_accounts na fonte: com
+  # resolve e handle exato, resolve por WebFinger e
+  # devolve a conta resolvida primeiro). Então: lookup
+  # primeiro (a conhecida, barato); no 404, a busca
+  # resolve — e a conta que volta tem que casar pelo
+  # handle completo, nunca a primeira da lista.
+  local enc id linha acct dom
   enc=$(jq -rn --arg v "$1" '$v | @uri')
   http GET "/api/v1/accounts/lookup?acct=$enc"
-  if [ "$HTTP_COD" = "404" ]; then
-    return 1
+  if [ "$HTTP_COD" != "404" ]; then
+    trata_cod
+    id=$(jq_r '.id // ""')
+    if [ -n "$id" ]; then
+      printf '%s\n' "$id"
+      return 0
+    fi
   fi
+  http GET "/api/v2/search?q=$enc&type=accounts&resolve=true"
   trata_cod
-  local id
-  id=$(jq_r '.id // ""')
-  if [ -z "$id" ]; then
-    return 1
-  fi
-  printf '%s\n' "$id"
+  while IFS= read -r linha; do
+    [ -n "$linha" ] || continue
+    acct=$(printf '%s' "$linha" | jq -r '.acct // ""')
+    case $acct in
+      *@*) ;;
+      *)
+        dom=$(printf '%s' "$linha" | jq -r '.uri // ""')
+        dom=${dom#*://}
+        dom=${dom%%/*}
+        acct="$acct@$dom"
+        ;;
+    esac
+    if [ "$acct" = "$1" ]; then
+      id=$(printf '%s' "$linha" | jq -r '.id // ""')
+      if [ -n "$id" ]; then
+        printf '%s\n' "$id"
+        return 0
+      fi
+    fi
+  done <<EOF
+$(printf '%s' "$HTTP_CORPO" | jq -c '.accounts[]' 2>/dev/null)
+EOF
+  return 1
 }
 
 handle_de_status() {

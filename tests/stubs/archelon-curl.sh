@@ -63,13 +63,33 @@
 #   prontidão é a corrida que a espera nomeada do
 #   driver existe pra não correr; sem esta simulação,
 #   o driver sem espera passaria invisível.
+# - A RESOLUÇÃO DE CONTAS é a MEDIDA na rodada
+#   viva (tulipa-infra#406, 2ª tentativa; ticket
+#   #55): o `accounts/lookup` do archelon real NÃO
+#   resolve handle remoto — só enxerga conta já
+#   conhecida da instância (na fonte: "só contas
+#   já conhecidas, sem WebFinger"). O stub separa
+#   os dois fatos que a rede compartilhada mistura:
+#   `contas/` é quem EXISTE no mundo; `conhecidas/
+#   <host>/` é quem cada instância (o host da URL)
+#   já CONHECE. O lookup só responde conta local
+#   da instância ou remota já conhecida dela;
+#   handle remoto desconhecido é 404, sem
+#   resolução nem efeito colateral. Quem resolve
+#   é a busca v2 com `resolve=true` e handle
+#   exato: marca a conta conhecida da instância e
+#   a devolve; sem `resolve`, a busca de contas só
+#   enxerga o que a instância já conhece. Antes
+#   desta simulação, o stub respondia o lookup por
+#   existência do registro e a presunção "lookup
+#   resolve" passava invisível nas suítes.
 
 set -u
 
 REDE=${E2E_ARCHELON_STUB_REDE:?E2E_ARCHELON_STUB_REDE é obrigatório}
 mkdir -p "$REDE/posts" "$REDE/seguidos" "$REDE/curtidas" \
   "$REDE/reposts" "$REDE/bloqueios" "$REDE/contas" \
-  "$REDE/tokens" "$REDE/midias"
+  "$REDE/tokens" "$REDE/midias" "$REDE/conhecidas"
 
 # ----------------------------------------------------------------
 # Argumentos (a forma de chamada documentada acima)
@@ -187,6 +207,34 @@ handle_do_token() {
     return 0
   fi
   return 1
+}
+
+# ----------------------------------------------------------------
+# Conhecimento de contas por instância (o fato medido
+# do #55: existir no mundo ≠ ser conhecida desta
+# instância — o lookup só enxerga a conhecida)
+# ----------------------------------------------------------------
+
+local_da_instancia() {
+  # local_da_instancia <handle>: a conta é da própria
+  # instância (o domínio é o host da URL chamada).
+  [ "${1#*@}" = "$HOST" ]
+}
+
+conhecida_da_instancia() {
+  # conhecida_da_instância <handle>: local, ou remota
+  # que esta instância já resolveu (a busca com
+  # resolve=true é quem marca — ver o /api/v2/search).
+  local_da_instancia "$1" \
+    || [ -f "$REDE/conhecidas/$HOST/$1" ]
+}
+
+marca_conhecida() {
+  # marca_conhecida <handle>: a resolução apresenta a
+  # conta a esta instância; daí em diante o lookup a
+  # enxerga, como no archelon real.
+  mkdir -p "$REDE/conhecidas/$HOST"
+  : >"$REDE/conhecidas/$HOST/$1"
 }
 
 # Autentica a chamada de API: sai com o handle em QUEM.
@@ -444,7 +492,12 @@ case $CAMINHO in
     handle=${QUERY#*acct=}
     handle=${handle%%&*}
     handle=${handle//\%40/@}
-    if [ -f "$REDE/contas/$handle" ]; then
+    # o lookup real NÃO resolve: só conta conhecida
+    # desta instância (local ou já resolvida por ela);
+    # a remota desconhecida é 404, sem WebFinger
+    # nenhum — o fato medido do #55
+    if [ -f "$REDE/contas/$handle" ] \
+      && conhecida_da_instancia "$handle"; then
       responde 200 "$(conta_json "$handle" "$HOST")"
     else
       erro_json 404 "Record not found"
@@ -629,7 +682,11 @@ case $CAMINHO in
     q=$(printf '%s' "$QUERY" | tr '&' '\n' | sed -n 's/^q=//p')
     q=${q//\%3A/:}
     q=${q//\%2F//}
+    q=${q//\%40/@}
+    tipo=$(printf '%s' "$QUERY" | tr '&' '\n' | sed -n 's/^type=//p')
+    resolve=$(printf '%s' "$QUERY" | tr '&' '\n' | sed -n 's/^resolve=//p')
     achou='[]'
+    contas_achadas='[]'
     case $q in
       https://falso.local/posts/*)
         id=${q##*/}
@@ -639,9 +696,32 @@ case $CAMINHO in
           achou=$(jq -n --argjson s "$sj" '[$s]')
         fi
         ;;
+      *@*)
+        # handle exato: a busca de contas. Com
+        # resolve=true ela RESOLVE (WebFinger, na
+        # fonte): marca a conta conhecida desta
+        # instância e a devolve. Sem resolve, só
+        # enxerga a que a instância já conhece —
+        # a régua medida do #55
+        case $tipo in
+          "" | accounts)
+            if [ -f "$REDE/contas/$q" ]; then
+              if [ "$resolve" = "true" ]; then
+                marca_conhecida "$q"
+                contas_achadas=$(jq -n \
+                  --argjson c "$(conta_json "$q" "$HOST")" '[$c]')
+              elif conhecida_da_instancia "$q"; then
+                contas_achadas=$(jq -n \
+                  --argjson c "$(conta_json "$q" "$HOST")" '[$c]')
+              fi
+            fi
+            ;;
+        esac
+        ;;
     esac
-    responde 200 "$(jq -n --argjson st "$achou" \
-      '{accounts: [], statuses: $st, hashtags: []}')"
+    responde 200 "$(jq -n --argjson ac "$contas_achadas" \
+      --argjson st "$achou" \
+      '{accounts: $ac, statuses: $st, hashtags: []}')"
     ;;
   *)
     erro_json 404 "Record not found"

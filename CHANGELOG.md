@@ -20,6 +20,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do archelon (#55, da
+  2ª tentativa do tulipa-infra#406): com os dois
+  provisionamentos verdes, o passo 2 (`seguir`)
+  morreu porque o driver presumia que o
+  `accounts/lookup` resolve handle remoto — ele
+  não resolve (fato medido na rodada e provado
+  na fonte do archelon 26.12.9: o lookup só
+  enxerga conta já conhecida; quem resolve por
+  WebFinger é a busca com `resolve=true`). O
+  `conta_id_de` do driver — o único ponto de
+  resolução de conta por handle, por onde passam
+  `seguir`, `bloquear` e a resolução do par —
+  agora tenta o lookup e, no 404, resolve pela
+  busca (`/api/v2/search?type=accounts&
+  resolve=true`), casando a conta pelo handle
+  completo. O stub do archelon simula o medido:
+  separa quem *existe* no mundo de quem cada
+  instância *conhece* — lookup de remota
+  desconhecida é 404 sem resolução, e a busca
+  com `resolve=true` é quem resolve e marca
+  conhecida; a suíte do driver ganhou os mundos
+  frescos da remota desconhecida (seguir, curtir
+  por corpus, bloquear) e os pinos diretos da
+  semântica da busca. O `docs/archelon.md`
+  registra o fato medido onde a presunção estava
+  escrita.
 - Correção pós-rodada viva do archelon (#53, do
   laudo do tulipa-infra#406): o provisionamento
   do archelon baixou o tarball da release pinada
