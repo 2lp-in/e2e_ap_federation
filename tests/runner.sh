@@ -322,6 +322,14 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
     "$(veredito "$PACOTE" 1)" "passa"
   confere "canário: passo 10 passa (derrubada)" \
     "$(veredito "$PACOTE" 10)" "passa"
+  # e a derrubada rodou UMA vez só (reforço da ph7 do
+  # ticket #39): o passo 10 derruba pela função
+  # estrutural e o trap de saída, armado desde a
+  # subida, é no-op depois dela — sem a marca, a
+  # rodada feliz registraria down -v em dobro
+  NDOWNS3=$(grep -c 'seq down$' "$T3/rede/docker.log" || true)
+  confere "canário: a derrubada rodou uma vez só (down -v ×2)" \
+    "$NDOWNS3" "2"
 else
   falha "canário: pacote não foi gerado: $OUT / $(cat "$T3/runner.err")"
 fi
