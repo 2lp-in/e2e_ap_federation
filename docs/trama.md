@@ -425,6 +425,19 @@ digest com formato validado, caminho conferido
 contra fixture, derrubada por trap. A prova delas ao
 vivo é o novo redespacho do #378, na seção seguinte.
 
+As correções do ticket #41 nasceram do laudo da
+rodada inaugural na main `909c472` (tulipa-infra#378):
+a corrida da extração da CA contra a PKI do Caddy
+virou espera nomeada `TRAMA_CA`, a derrubada que
+funcionou mas deixou a rede órfã ganhou ordem
+(Trama antes do GtS), e a primeira espera com
+guarda do provisionamento expôs — e corrigiu — a
+âncora da árvore que faltava no harness copiado
+(`E2E_TRAMA_DRIVER`, com morte nomeada
+`ERR_PROVISIONAMENTO_ARVORE`). A prova delas ao
+vivo é o novo redespacho do #378, na seção
+seguinte.
+
 ## Pendência nomeada: a rodada viva (pós-merge, via AGY)
 
 A rodada viva **não** roda desta VM (sem runtime de
