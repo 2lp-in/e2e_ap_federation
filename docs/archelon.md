@@ -515,7 +515,10 @@ do #19 está **executada e medida**: o que resta
 não é execução, é decisão — o veredito vale pro
 par pinado (GoToSocial 0.22.6 × archelon
 26.12.9) e se revisita quando um dos dois lados
-mudar de versão.
+mudar de versão. A investigação completa, com a
+linha do tempo medida e as três perguntas
+respondidas uma a uma, está no ticket #57 (o
+achado foi registrado lá antes deste registro).
 
 ## Decisões recusadas
 
