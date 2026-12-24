@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- SUT Trama (#6, PR1): driver do Trama no contrato do
+  #4 (`drivers/trama/`) declarando 9 das 13 operações —
+  publicar/responder/curtir/repostar/deletar pelo
+  Micropub, post do par resolvido pela descoberta
+  ActivityPub pública, contagens e replies lidas da
+  página canônica (a fragilidade é lumen/trama#105);
+  seguir, bloquear, seguidoras e seguindo respondem
+  `ERR_DRIVER_NAO_SUPORTADO` nomeado, porque o Trama
+  ainda não os tem (lumen/trama#101 e lumen/trama#104).
+  Harness em `servidores/trama/` (build do checkout
+  irmão pinado por commit — o Trama não publica imagem
+  —, rede selada do harness do GoToSocial, Caddy de
+  `tested.local`, tetos de 512 MiB/1 CPU) e
+  provisionamento determinístico (preflights de pino e
+  de rede, CA com a régua de permissões do #24, setup
+  via `trama-identity`, token idempotente). A superfície
+  real do Trama, as lacunas classificadas com dono
+  (lumen/trama#101–#105, incluindo o fetcher anti-SSRF
+  que barra a federação na rede selada, #103) e o
+  desenho estão em `docs/trama.md`. O executor da
+  coreografia e a tabela de interoperabilidade vêm no
+  PR2 do #6; a rodada viva é pendência pós-merge via
+  AGY (roteiro em `docs/trama.md`).
+
 ### Fixed
 - Harness do GoToSocial pós-6ª rodada da prova viva (#31,
   laudo do tulipa-infra#303): os passos 0 a 5 ficaram

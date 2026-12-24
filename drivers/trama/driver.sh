@@ -518,7 +518,7 @@ publica() {
     local midia alt
     midia=$(sobe_midia "$alvo") || exit 2
     alt=$(cat "$CORPUS_DIR/$alvo.alt.txt")
-    args+=(--argjson photo \
+    args+=(--argjson photo
       "[{\"value\": $(jq -n --arg v "$midia" '$v'), \"alt\": $(jq -n --arg a "$alt" '$a')}]")
   fi
   local ref
