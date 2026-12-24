@@ -24,6 +24,13 @@
 # oficial) é conferido por FORMATO — a igualdade com
 # a release de verdade é fato da fonte oficial,
 # registrado no mapa do ticket #19, não desta suíte.
+# O tarball de mentira reproduz o LAYOUT REAL da
+# release oficial (ticket #53): tudo dentro do
+# subdiretório de topo da release, o binário dentro
+# dele — a fixture plana escondeu o defeito que a
+# rodada viva do tulipa-infra#406 mediu. E o aborto
+# depois do download não deixa o temporário órfão
+# (a limpeza é por trap, guarda do mesmo ticket).
 # Sem contêiner e sem rede de verdade: a prova viva
 # é a rodada no obizero (docs/archelon.md).
 
@@ -45,12 +52,15 @@ cp "$RAIZ/servidores/archelon/"* "$TMP/harness/" 2>/dev/null || true
 cp "$STUB_DOCKER" "$TMP/bin/docker"
 chmod +x "$TMP/bin/docker"
 
-# o tarball de mentira da release: um binário falso
-# chamado archelon, na raiz do tar — o layout que o
-# provisionamento extrai
-printf '#!/bin/sh\n# archelon de mentira\n' >"$TMP/pkg/archelon"
-chmod +x "$TMP/pkg/archelon"
-tar -czf "$TMP/archelon-release.tar.gz" -C "$TMP/pkg" archelon
+# o tarball de mentira da release, no layout real:
+# o subdiretório de topo archelon-<versão>-linux-amd64
+# com o binário falso dentro dele (ticket #53)
+mkdir -p "$TMP/pkg/archelon-26.12.9-linux-amd64"
+printf '#!/bin/sh\n# archelon de mentira\n' \
+  >"$TMP/pkg/archelon-26.12.9-linux-amd64/archelon"
+chmod +x "$TMP/pkg/archelon-26.12.9-linux-amd64/archelon"
+tar -czf "$TMP/archelon-release.tar.gz" -C "$TMP/pkg" \
+  archelon-26.12.9-linux-amd64
 PINO=$(sha256sum "$TMP/archelon-release.tar.gz" | cut -d' ' -f1)
 
 # o curl falso: serve o tarball de mentira quando a
@@ -142,6 +152,14 @@ if [ "$RC" -eq 0 ] \
   ok "provisionamento verde sobre os stubs"
 else
   falha "provisionamento (rc=$RC): $OUT / $(cat "$TMP/prov.err")"
+fi
+
+# o binário do tarball com o layout real pousa em
+# bin/archelon, executável (ticket #53)
+if [ -x "$TMP/harness/bin/archelon" ]; then
+  ok "o binário extraído do tarball com layout real pousa em bin/archelon"
+else
+  falha "binário extraído ausente em bin/: $(ls "$TMP/harness/bin" 2>/dev/null | tr '\n' ' ')"
 fi
 
 # a guarda do ticket #43: ator e outbox com o Accept
@@ -583,6 +601,72 @@ if [ "$RC" -eq 2 ] \
   ok "harness copiado sem âncora: ERR_PROVISIONAMENTO_ARVORE antes de qualquer chamada ao docker"
 else
   falha "harness copiado sem âncora (rc=$RC): $(cat "$TMP/prov41d.err")"
+fi
+
+# ================================================================
+# Ticket #53: o aborto depois do download (a checagem
+# do binário) não deixa o temporário de download órfão
+# — a limpeza é estrutural (trap), não o rm do
+# caminho feliz
+# ================================================================
+
+# um tarball com o layout real, mas SEM o binário: a
+# checagem nomeada aborta depois do download e da
+# extração — o mundo onde o temporário nascia órfão
+mkdir -p "$TMP/pkg-orfao/archelon-26.12.9-linux-amd64" \
+  "$TMP/bin-orfao"
+printf 'release sem binário\n' \
+  >"$TMP/pkg-orfao/archelon-26.12.9-linux-amd64/LEIAME.txt"
+tar -czf "$TMP/archelon-sembin.tar.gz" -C "$TMP/pkg-orfao" \
+  archelon-26.12.9-linux-amd64
+PINO_ORFAO=$(sha256sum "$TMP/archelon-sembin.tar.gz" | cut -d' ' -f1)
+cat >"$TMP/bin-orfao/curl" <<EOF
+#!/usr/bin/env bash
+destino=""
+url=""
+while [ \$# -gt 0 ]; do
+  case \$1 in
+    -o) destino=\$2; shift 2 ;;
+    http://*|https://*) url=\$1; shift ;;
+    *) shift ;;
+  esac
+done
+case \$url in
+  *archelon-*-linux-amd64.tar.gz)
+    cp "$TMP/archelon-sembin.tar.gz" "\$destino"
+    exit 0
+    ;;
+esac
+exit 1
+EOF
+chmod +x "$TMP/bin-orfao/curl"
+
+mkdir -p "$TMP/h-orfao" "$TMP/rede-orfao" "$TMP/mk-orfao"
+cp "$RAIZ/servidores/archelon/"* "$TMP/h-orfao/" 2>/dev/null || true
+touch "$TMP/rede-orfao/rede-bancada"
+{
+  printf 'E2E_ARCHELON_VERSAO=26.12.9\n'
+  printf 'E2E_ARCHELON_SHA256=%s\n' "$PINO_ORFAO"
+  printf 'E2E_ARCHELON_TOKEN=\n'
+} >"$TMP/h-orfao/.env"
+OUT=$(PATH="$TMP/bin-orfao:$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk-orfao" \
+  E2E_ARCHELON_DIRETORIO="$TMP/h-orfao" \
+  E2E_ARCHELON_STUB_REDE="$TMP/rede-orfao" \
+  E2E_ARCHELON_STUB_DIR="$TMP/h-orfao" \
+  E2E_ARCHELON_STUB_CURL="$STUB_CURL" \
+  E2E_GTS_STUB_REDE="$TMP/rede-orfao" \
+  E2E_RUN_ID=prov-archelon-orfao \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=10 E2E_TIMEOUT_PROPAGACAO=10 \
+  bash "$PROV" 2>"$TMP/prov-orfao.err") && RC=0 || RC=$?
+SOBRAS=$(ls -A "$TMP/mk-orfao")
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_PINO' "$TMP/prov-orfao.err" \
+  && [ -z "$SOBRAS" ]; then
+  ok "aborto na checagem do binário: ERR_PROVISIONAMENTO_PINO e nenhum temporário de download órfão"
+else
+  falha "temporário órfão (rc=$RC, sobras em TMPDIR: '$SOBRAS'): $(cat "$TMP/prov-orfao.err")"
 fi
 
 printf '%s\n' '---'
