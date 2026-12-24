@@ -74,7 +74,14 @@
 #                       (padrão: <repo>/rodadas)
 #   E2E_TABELA          a tabela (padrão:
 #                       docs/INTEROPERABILIDADE.md)
-#   E2E_GTS_DIRETORIO / E2E_TRAMA_DIRETORIO
+#   E2E_SUT             o tested server da rodada:
+#                       trama (o padrão — sem a
+#                       variável, o comportamento é o
+#                       da rodada inaugural) ou
+#                       archelon (ticket #50); outro
+#                       valor é ERR_BANCADA_CONFIG
+#   E2E_GTS_DIRETORIO / E2E_TRAMA_DIRETORIO /
+#   E2E_ARCHELON_DIRETORIO
 #                       os harnesses (padrão: os do repo)
 #   E2E_DRV_A / E2E_DRV_B
 #                       os drivers prontos (padrão: o
@@ -120,6 +127,28 @@ GTS_DIR=${E2E_GTS_DIRETORIO:-$RAIZ/servidores/gotosocial}
 TRAMA_DIR=${E2E_TRAMA_DIRETORIO:-$RAIZ/servidores/trama}
 CORPUS_DIR=${E2E_CORPUS_DIR:-$RAIZ/corpus}
 
+# o SUT selecionado (ticket #50): tudo que é do SUT
+# — diretório, nome padrão, driver, segredos, log —
+# deriva daqui; o resto do executor é o mesmo pros
+# dois. Sem E2E_SUT, o SUT é o Trama e o caminho é
+# o da rodada inaugural, sem desvio.
+SUT=${E2E_SUT:-trama}
+case $SUT in
+  trama)
+    SUT_DIR=$TRAMA_DIR
+    SUT_NOME_PADRAO=Trama
+    ;;
+  archelon)
+    SUT_DIR=${E2E_ARCHELON_DIRETORIO:-$RAIZ/servidores/archelon}
+    SUT_NOME_PADRAO=Archelon
+    ;;
+  *)
+    printf 'ERR_BANCADA_CONFIG: E2E_SUT desconhecido: %s (esperado trama ou archelon)\n' \
+      "$SUT" >&2
+    exit 2
+    ;;
+esac
+
 T_PROP=${E2E_TIMEOUT_PROPAGACAO:-120}
 T_CONT=${E2E_TIMEOUT_CONTAGEM:-60}
 T_NEG=${E2E_TIMEOUT_NEGATIVO:-30}
@@ -150,7 +179,7 @@ projeto_de_pe() {
 
 pre_checagens() {
   if projeto_de_pe "$GTS_DIR/compose.yaml" \
-    || projeto_de_pe "$TRAMA_DIR/compose.yaml"; then
+    || projeto_de_pe "$SUT_DIR/compose.yaml"; then
     erro ERR_BANCADA_OCUPADA \
       "há contêiner da bancada de pé: derrube a rodada anterior (down -v) antes de outra"
   fi
@@ -198,23 +227,40 @@ provisiona() {
     >>"$PACOTE/logs/provisionamento.log" 2>&1 \
     || erro ERR_BANCADA_PROVISIONAMENTO \
       "o provisionamento do GoToSocial falhou (log no pacote)"
-  printf '== provisionando o SUT (Trama) ==\n'
+  printf '== provisionando o SUT (%s) ==\n' "$SUT_NOME_PADRAO"
   # o SUT valida o test server pelo bundle que já nasce
-  # com a CA do outro harness (E2E_BANCADA_CA_EXTRA)
-  E2E_TRAMA_DIRETORIO=$TRAMA_DIR \
-    E2E_BANCADA_CA_EXTRA=$GTS_DIR/.bancada/ca-raiz.crt \
-    bash "$TRAMA_DIR/provisionar.sh" \
-    >>"$PACOTE/logs/provisionamento.log" 2>&1 \
-    || erro ERR_BANCADA_PROVISIONAMENTO \
-      "o provisionamento do Trama falhou (log no pacote)"
-  # e o test server valida o SUT: a CA do Trama entra
+  # com a CA do outro harness (E2E_BANCADA_CA_EXTRA);
+  # a âncora do driver é o que o provisionamento do
+  # SUT usa pra achar a árvore quando o harness é
+  # copiado pra área da rodada (a lição do #41)
+  case $SUT in
+    trama)
+      E2E_TRAMA_DIRETORIO=$SUT_DIR \
+        E2E_TRAMA_DRIVER=$RAIZ/drivers/trama/driver.sh \
+        E2E_BANCADA_CA_EXTRA=$GTS_DIR/.bancada/ca-raiz.crt \
+        bash "$SUT_DIR/provisionar.sh" \
+        >>"$PACOTE/logs/provisionamento.log" 2>&1 \
+        || erro ERR_BANCADA_PROVISIONAMENTO \
+          "o provisionamento do Trama falhou (log no pacote)"
+      ;;
+    archelon)
+      E2E_ARCHELON_DIRETORIO=$SUT_DIR \
+        E2E_ARCHELON_DRIVER=$RAIZ/drivers/archelon/driver.sh \
+        E2E_BANCADA_CA_EXTRA=$GTS_DIR/.bancada/ca-raiz.crt \
+        bash "$SUT_DIR/provisionar.sh" \
+        >>"$PACOTE/logs/provisionamento.log" 2>&1 \
+        || erro ERR_BANCADA_PROVISIONAMENTO \
+          "o provisionamento do archelon falhou (log no pacote)"
+      ;;
+  esac
+  # e o test server valida o SUT: a CA do SUT entra
   # no arquivo de confiança do daemon do GoToSocial,
   # com restart (a fiação conjunta é do runner:
-  # docs/trama.md)
-  if [ -f "$TRAMA_DIR/.bancada/ca-raiz.crt" ] \
-    && ! grep -qF "$(sed -n '2p' "$TRAMA_DIR/.bancada/ca-raiz.crt")" \
+  # docs/trama.md e docs/archelon.md)
+  if [ -f "$SUT_DIR/.bancada/ca-raiz.crt" ] \
+    && ! grep -qF "$(sed -n '2p' "$SUT_DIR/.bancada/ca-raiz.crt")" \
       "$GTS_DIR/.bancada/ca-raiz.crt" 2>/dev/null; then
-    cat "$TRAMA_DIR/.bancada/ca-raiz.crt" \
+    cat "$SUT_DIR/.bancada/ca-raiz.crt" \
       >>"$GTS_DIR/.bancada/ca-raiz.crt"
     docker compose -f "$GTS_DIR/compose.yaml" \
       restart gotosocial >>"$PACOTE/logs/provisionamento.log" 2>&1 \
@@ -253,15 +299,29 @@ export E2E_GTS_ESTADO=$PACOTE/estado-a
 export E2E_GTS_CURL=$GTS_DIR/.bancada/curl-bancada.sh
 exec $RAIZ/drivers/gotosocial/driver.sh "\$@"
 EOF
-  cat >"$PACOTE/bin/drv-b" <<EOF
+  case $SUT in
+    trama)
+      cat >"$PACOTE/bin/drv-b" <<EOF
 #!/usr/bin/env bash
 export E2E_TRAMA_URL=https://tested.local
-export E2E_TRAMA_TOKEN=\$(sed -n 's/^E2E_TRAMA_TOKEN=//p' "$TRAMA_DIR/.env" | tail -n 1)
+export E2E_TRAMA_TOKEN=\$(sed -n 's/^E2E_TRAMA_TOKEN=//p' "$SUT_DIR/.env" | tail -n 1)
 export E2E_TRAMA_ESTADO=$PACOTE/estado-b
-export E2E_TRAMA_CURL=$TRAMA_DIR/.bancada/curl-bancada.sh
+export E2E_TRAMA_CURL=$SUT_DIR/.bancada/curl-bancada.sh
 export E2E_TRAMA_PAR_URL=https://probe.local
 exec $RAIZ/drivers/trama/driver.sh "\$@"
 EOF
+      ;;
+    archelon)
+      cat >"$PACOTE/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_ARCHELON_URL=https://tested.local
+export E2E_ARCHELON_TOKEN=\$(sed -n 's/^E2E_ARCHELON_TOKEN=//p' "$SUT_DIR/.env" | tail -n 1)
+export E2E_ARCHELON_ESTADO=$PACOTE/estado-b
+export E2E_ARCHELON_CURL=$SUT_DIR/.bancada/curl-bancada.sh
+exec $RAIZ/drivers/archelon/driver.sh "\$@"
+EOF
+      ;;
+  esac
   chmod +x "$PACOTE/bin/drv-a" "$PACOTE/bin/drv-b"
   DRV_A=$PACOTE/bin/drv-a
   DRV_B=$PACOTE/bin/drv-b
@@ -290,8 +350,17 @@ varre_pacote() {
     [ -n "$achados" ] && ofensores="$ofensores$achados
 "
   done
-  for chave in E2E_TRAMA_TOKEN E2E_TRAMA_SENHA_BIA; do
-    valor=$(le_env "$TRAMA_DIR/.env" "$chave")
+  # as chaves de segredo do SUT selecionado: o Trama
+  # tem token e senha; o archelon, só o token (a
+  # automação dele é token de CLI, sem senha —
+  # docs/archelon.md)
+  local chaves_sut
+  case $SUT in
+    trama) chaves_sut="E2E_TRAMA_TOKEN E2E_TRAMA_SENHA_BIA" ;;
+    archelon) chaves_sut="E2E_ARCHELON_TOKEN" ;;
+  esac
+  for chave in $chaves_sut; do
+    valor=$(le_env "$SUT_DIR/.env" "$chave")
     [ -n "$valor" ] || continue
     achados=$(grep -rF -l -e "$valor" "$PACOTE" 2>/dev/null || true)
     [ -n "$achados" ] && ofensores="$ofensores$achados
@@ -648,16 +717,16 @@ derruba() {
   [ "$SUBIU" = "1" ] || return 0
   [ "$DERRUBADO" = "0" ] || return 0
   DERRUBADO=1
-  # a ordem importa (ticket #41): o Trama desce
+  # a ordem importa (ticket #41): o SUT desce
   # ANTES do GoToSocial. A rede selada é externa
-  # pro Trama e própria do GtS: com os contêineres
-  # do Trama ainda ligados a ela, o down do dono
-  # não a remove, e o down do Trama não remove rede
+  # pro SUT e própria do GtS: com os contêineres
+  # do SUT ainda ligados a ela, o down do dono
+  # não a remove, e o down do SUT não remove rede
   # external: true — na ordem original, a rede
   # ficava órfã na área (rodada inaugural na main
   # 909c472, tulipa-infra#378). Quem usa a rede
   # externa sai antes de quem a possui.
-  docker compose -f "$TRAMA_DIR/compose.yaml" down -v \
+  docker compose -f "$SUT_DIR/compose.yaml" down -v \
     >>"$PACOTE/logs/derrubada.log" 2>&1 || true
   docker compose -f "$GTS_DIR/compose.yaml" down -v \
     >>"$PACOTE/logs/derrubada.log" 2>&1 || true
@@ -674,8 +743,8 @@ coleta_logs() {
   # estrutural é coletar → derrubar.
   docker compose -f "$GTS_DIR/compose.yaml" logs \
     >"$PACOTE/logs/gotosocial.log" 2>&1 || true
-  docker compose -f "$TRAMA_DIR/compose.yaml" logs \
-    >"$PACOTE/logs/trama.log" 2>&1 || true
+  docker compose -f "$SUT_DIR/compose.yaml" logs \
+    >"$PACOTE/logs/${SUT}.log" 2>&1 || true
 }
 
 passo10() {
@@ -689,7 +758,7 @@ passo10() {
   coleta_logs
   derruba
   if projeto_de_pe "$GTS_DIR/compose.yaml" \
-    || projeto_de_pe "$TRAMA_DIR/compose.yaml"; then
+    || projeto_de_pe "$SUT_DIR/compose.yaml"; then
     registra 10 "derrubada (down -v nos dois projetos)" \
       "" 0 "falha" "restou contêiner da bancada de pé"
   else
@@ -727,8 +796,8 @@ fecha_pacote() {
     --arg inicio "$INICIO" --arg fim "$fim" \
     --arg ts_nome "${E2E_TEST_SERVER_NOME:-GoToSocial}" \
     --arg ts_versao "${E2E_TEST_SERVER_VERSAO:-$(versao_gts)}" \
-    --arg sut_nome "${E2E_SUT_NOME:-Trama}" \
-    --arg sut_versao "${E2E_SUT_VERSAO:-$(versao_trama)}" \
+    --arg sut_nome "${E2E_SUT_NOME:-$SUT_NOME_PADRAO}" \
+    --arg sut_versao "${E2E_SUT_VERSAO:-$(versao_sut)}" \
     --argjson passa "$passa" --argjson falha "$falha" \
     --argjson nao_suportado "$ns" \
     '{run_id: $run_id, inicio: $inicio, fim: $fim,
@@ -756,7 +825,7 @@ fecha_pacote() {
     printf '| %s | R | %s %s | %s %s |' \
       "$(date +%F)" \
       "${E2E_TEST_SERVER_NOME:-GoToSocial}" "${E2E_TEST_SERVER_VERSAO:-$(versao_gts)}" \
-      "${E2E_SUT_NOME:-Trama}" "${E2E_SUT_VERSAO:-$(versao_trama)}"
+      "${E2E_SUT_NOME:-$SUT_NOME_PADRAO}" "${E2E_SUT_VERSAO:-$(versao_sut)}"
     for i in 0 1 2 3 4 5 6 7 8 9 10; do
       printf ' %s |' "${VEREDITOS[$i]:-falha}"
     done
@@ -774,6 +843,25 @@ versao_trama() {
   pino=$(le_env "$TRAMA_DIR/.env" E2E_TRAMA_COMMIT)
   [ -n "$pino" ] || pino=${E2E_TRAMA_COMMIT:-?}
   printf '%s' "${pino:0:7}"
+}
+
+versao_sut() {
+  # versao_sut: a versão do SUT selecionado, como o
+  # pacote e a tabela a registram — o Trama é o
+  # commit curto do pino; o archelon, a versão da
+  # release do .env do harness (com o env.example
+  # como repouso, que é onde o pino mora antes da
+  # primeira rodada)
+  case $SUT in
+    trama) versao_trama ;;
+    archelon)
+      local v
+      v=$(le_env "$SUT_DIR/.env" E2E_ARCHELON_VERSAO)
+      [ -n "$v" ] || v=$(le_env "$SUT_DIR/env.example" E2E_ARCHELON_VERSAO)
+      [ -n "$v" ] || v=${E2E_ARCHELON_VERSAO:-?}
+      printf '%s' "$v"
+      ;;
+  esac
 }
 
 # ----------------------------------------------------------------
