@@ -386,7 +386,7 @@ fi
 if grep 'url .*api/v2/search' "$F1/rede/chamadas.log" \
   | grep -q 'type=accounts' \
   && grep 'url .*api/v2/search' "$F1/rede/chamadas.log" \
-    | grep -q 'resolve=true'; then
+  | grep -q 'resolve=true'; then
   ok "a resolução passou pela busca com resolve=true (type=accounts)"
 else
   falha "a resolução não passou pela busca com resolve=true"
