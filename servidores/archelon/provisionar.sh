@@ -168,7 +168,26 @@ compose config -q >/dev/null 2>&1 \
 # confere com o pino pela marca gravada ao lado dele
 # (bin/.tarball-sha256): segunda execução não baixa
 # de novo — e pino trocado baixa e confere de novo.
+# O tarball oficial empacota tudo num subdiretório
+# de topo archelon-<versão>-linux-amd64 (o layout
+# real, medido na rodada viva do tulipa-infra#406):
+# a extração desfaz esse nível com
+# --strip-components=1 e o binário pousa em
+# bin/archelon (ticket #53).
 # ----------------------------------------------------------------
+
+# a limpeza dos temporários deste provisionamento
+# é estrutural (ticket #53): um trap de saída só,
+# pros dois temporários — qualquer aborto depois
+# da criação (sha divergente, extração, a checagem
+# do binário) sai por ele, sem deixar órfão
+TMP_DL=""
+TMP_EF=""
+limpa_temporarios() {
+  [ -z "$TMP_DL" ] || rm -rf "$TMP_DL"
+  [ -z "$TMP_EF" ] || rm -rf "$TMP_EF"
+}
+trap limpa_temporarios EXIT
 
 BIN_DIR=$DIR/bin
 MARCA=$BIN_DIR/.tarball-sha256
@@ -189,13 +208,13 @@ else
     erro ERR_PROVISIONAMENTO_PINO "sha256 do tarball baixado ($SHA_REAL) difere do pino ($SHA_PINO) — release trocada ou pino errado, nada sobe"
   fi
   mkdir -p "$BIN_DIR"
-  tar --no-same-owner -xzf "$TMP_DL/archelon.tar.gz" -C "$BIN_DIR" \
+  tar --no-same-owner --strip-components=1 \
+    -xzf "$TMP_DL/archelon.tar.gz" -C "$BIN_DIR" \
     || erro ERR_PROVISIONAMENTO_PINO "o tarball da release $VERSAO não extraiu"
   [ -f "$BIN_DIR/archelon" ] \
-    || erro ERR_PROVISIONAMENTO_PINO "o tarball da release $VERSAO não traz o binário archelon na raiz"
+    || erro ERR_PROVISIONAMENTO_PINO "o tarball da release $VERSAO não traz o binário archelon (esperado sob o subdiretório de topo da release)"
   chmod +x "$BIN_DIR/archelon"
   printf '%s\n' "$SHA_PINO" >"$MARCA"
-  rm -rf "$TMP_DL"
   printf 'release %s conferida (sha256 %s)\n' \
     "$VERSAO" "$SHA_PINO"
 fi
@@ -213,7 +232,8 @@ mkdir -p "$ESTADO"
 garante_modo "$ESTADO" 777
 TMP_EF=$(mktemp -d)
 garante_modo "$TMP_EF" 777
-trap 'rm -rf "$TMP_EF"' EXIT
+# (a limpeza do TMP_EF é do trap unificado
+# limpa_temporarios, armado na seção da release)
 
 # ----------------------------------------------------------------
 # Caddy e a CA deste harness (a raiz nasce assíncrona

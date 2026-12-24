@@ -85,7 +85,19 @@ selecionável) é o ticket #50, filho B do #19.
   o sha256 (`E2E_ARCHELON_SHA256`) contra o pino
   antes de extrair — divergência é
   `ERR_PROVISIONAMENTO_PINO` nomeado — e extrai
-  o binário pra `bin/` (fora do git). O
+  o binário pra `bin/` (fora do git). O tarball
+  oficial empacota tudo num subdiretório de topo
+  `archelon-<versão>-linux-amd64/` (o binário
+  dentro dele): a extração é com
+  `--strip-components=1`, pra o binário pousar
+  em `bin/archelon`, e a checagem do binário
+  extraído segue nomeada — foi a rodada viva do
+  tulipa-infra#406 que mediu o layout real (a
+  fixture da suíte o reproduz, ticket #53). O
+  temporário do download é limpo por trap de
+  saída: qualquer aborto depois do download —
+  sha divergente, extração ou a checagem do
+  binário — não o deixa órfão. O
   `Dockerfile` do harness é o molde do
   `Containerfile` oficial: base distroless pinada
   por digest, `COPY` do binário, dados em `/data`.
@@ -373,6 +385,17 @@ Roteiro:
    Fetch do GoToSocial 0.22.6 (a sonda prova o
    caminho inverso; o caminho do SUT é da rodada)
    e os rate limits ligados.
+
+A primeira tentativa da rodada (tulipa-infra#406,
+run `archelon-gts-ensaio-1`, 2026-12-24) parou
+no provisionamento do archelon, antes da
+coreografia: o tarball baixado e conferido
+empacota tudo num subdiretório de topo e a
+extração presumia o binário na raiz — defeito do
+instrumento, corrigido no ticket #53 (com o
+temporário de download órfão no aborto, da
+mesma seção). A pendência segue a mesma: o
+redespacho do tulipa-infra#406 pós-merge do #53.
 
 ## Decisões recusadas
 

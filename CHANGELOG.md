@@ -20,6 +20,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do archelon (#53, do
+  laudo do tulipa-infra#406): o provisionamento
+  do archelon baixou o tarball da release pinada
+  com o sha conferido e morreu logo após extrair.
+  (1) O tarball oficial empacota tudo num
+  subdiretório de topo
+  `archelon-<versão>-linux-amd64/` e a extração
+  presumia o binário na raiz: agora extrai com
+  `--strip-components=1` e a checagem do binário
+  segue nomeada (`ERR_PROVISIONAMENTO_PINO`); as
+  fixtures das suítes (provisionamento e runner)
+  reproduzem o layout real — a fixture plana
+  escondia o defeito. (2) O temporário do
+  download só era removido no caminho feliz:
+  a limpeza virou estrutural, um trap de saída
+  unificado (`limpa_temporarios`) pros dois
+  temporários do script, e a suíte prova que
+  aborto na checagem do binário ou no sha
+  divergente não deixa órfão.
 - Correções pós-rodada inaugural na main `29887a7`
   (#45, do laudo do tulipa-infra#378): a primeira
   rodada com os dois provisionamentos verdes e a

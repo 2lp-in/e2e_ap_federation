@@ -899,10 +899,15 @@ touch "$T9/rede/rede-bancada"
 printf 'E2E_GTS_SENHA_ALICE=canario-50-senha-alice\nE2E_GTS_TOKEN=\n' \
   >"$T9/h-gts/.env"
 # o tarball de mentira da release e o curl falso que
-# o serve (o molde de tests/provisionar-archelon.sh)
-printf '#!/bin/sh\n# archelon de mentira\n' >"$T9/pkg/archelon"
-chmod +x "$T9/pkg/archelon"
-tar -czf "$T9/archelon-release.tar.gz" -C "$T9/pkg" archelon
+# o serve (o molde de tests/provisionar-archelon.sh),
+# no layout real da release: o subdiretório de topo
+# com o binário dentro (ticket #53)
+mkdir -p "$T9/pkg/archelon-26.12.9-linux-amd64"
+printf '#!/bin/sh\n# archelon de mentira\n' \
+  >"$T9/pkg/archelon-26.12.9-linux-amd64/archelon"
+chmod +x "$T9/pkg/archelon-26.12.9-linux-amd64/archelon"
+tar -czf "$T9/archelon-release.tar.gz" -C "$T9/pkg" \
+  archelon-26.12.9-linux-amd64
 PINO9=$(sha256sum "$T9/archelon-release.tar.gz" | cut -d' ' -f1)
 cat >"$T9/bin/curl" <<EOF
 #!/usr/bin/env bash
