@@ -58,6 +58,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção do provisionamento do GoToSocial
+  (#62, da investigação do #59 e da decisão da
+  Lumen): a alice nasce `locked` por desenho do
+  GtS 0.22.6 (o create via admin não preenche o
+  campo e o default do modelo é `true`) e o
+  provisionamento nunca a destravava — todo
+  Follow pra ela estacionava como FollowRequest
+  em silêncio, que foi o bloqueio medido na 3ª
+  tentativa da rodada viva do archelon. A seção
+  de perfil do provisionamento agora destrava a
+  alice pelo `update_credentials` com
+  `locked=false` e afirma o resultado pelo
+  `verify_credentials` antes de declarar o test
+  server pronto: destrave que não pegou é
+  `ERR_PROVISIONAMENTO_DESTRAVE`. Os stubs
+  modelam o default medido (conta nasce
+  `locked=true`; registro sem o campo vale
+  `true`; o knob `E2E_GTS_STUB_SEM_DESTRAVE=1`
+  simula o destrave que não pega) e a suíte do
+  provisionamento afirma o destrave. A varredura
+  do mesmo default nos harnesses do archelon e
+  do Trama deu negativa com evidência de fonte
+  (registrada no #62): só o GtS nasce trancado.
+  A prova viva é o redespacho do
+  tulipa-infra#406 pós-merge.
 - Correção pós-rodada viva do archelon (#55, da
   2ª tentativa do tulipa-infra#406): com os dois
   provisionamentos verdes, o passo 2 (`seguir`)
