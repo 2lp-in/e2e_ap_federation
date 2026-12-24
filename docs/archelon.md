@@ -280,11 +280,38 @@ todas (mapa no ticket #19):
   resolvida por esta instância, e a busca com
   `resolve=true` é quem resolve e marca
   conhecida.
-- Mídia pela **v2** (`POST /api/v2/media`), que é
-  assíncrona: o driver espera a mídia ficar pronta
-  sob espera nomeada antes de postar o P3 — postar
-  com mídia em processamento é corrida, não
-  federação.
+- **Fato medido (rodada viva, tulipa-infra#406,
+  4ª tentativa; correção no ticket #64)**: a
+  mídia do archelon 26.12.9 é **síncrona** — o
+  `POST /api/v2/media` processa em processo e
+  responde **200** com a mídia pronta, `url`
+  preenchida já na resposta do upload (doc do
+  módulo `routes/media.rs` na fonte: "o
+  processamento é síncrono, então a v2 responde
+  200 como a v1, nunca 202"; o teste de contrato
+  do autor sobe pela v2 e usa o `id` na hora,
+  afirmando a fixture com `url` preenchida). E
+  **não existe** `GET /api/v2/media/{id}`: a
+  leitura de mídia solta é só a v1
+  (`GET /api/v1/media/{id}`). A primeira versão
+  deste driver presumia a semântica do Mastodon
+  (upload 202 com `url: null`, prontidão sondada
+  na v2) — presunção que a prosa do próprio
+  autor alimenta (o README e o `docs/design.md`
+  dele chamam a v2 de "async", contra o código
+  e os contratos dele) — e a espera nomeada
+  `ARCHELON_MIDIA` sondou por 120s uma rota
+  inexistente, com a mídia pronta desde o
+  upload: o passo 9 da 4ª tentativa morreu
+  nomeado (`ERR_ESPERA_ARCHELON_MIDIA`) sem um
+  erro sequer no log do archelon, que é o
+  retrato de 404 de rota não registrada. A
+  prontidão passa a ser lida **da resposta do
+  upload** (`id` + `url` não nula; sem `url`
+  pronta, erro nomeado, sem sondar o que não
+  existe), e o stub reproduz a forma medida —
+  POST 200 com `url`, GET na v2 respondendo
+  404 — pra presunção não voltar invisível.
 - O perfil da bia (`display_name`) é do config do
   harness, não do driver: `update_credentials`
   sem `allow_api_edits` é só-leitura no archelon,
@@ -337,6 +364,21 @@ todas (mapa no ticket #19):
   conhece. É esta simulação que faz a presunção
   antiga (lookup resolve) quebrar a suíte se
   voltar.
+- O stub simula a mídia como a real medida
+  (fato do #64): o `POST /api/v2/media`
+  responde 200 com a mídia pronta e a `url` na
+  resposta; o `GET /api/v2/media/{id}` responde
+  404 (a rota não existe — a leitura de mídia
+  solta é só a v1); e o knob
+  `E2E_ARCHELON_STUB_MIDIA_SEM_URL=1` devolve o
+  upload sem a URL pronta. A suíte do driver
+  afirma a prontidão lida do upload, a morte
+  nomeada sem postar no cenário do knob, os
+  pinos diretos da forma e o pino no nível da
+  chamada (nenhum GET de mídia sai do driver):
+  é esta simulação que faz a presunção antiga
+  (mídia assíncrona sondada na v2) quebrar a
+  suíte se voltar.
 
 ## Executor (`runner/rodada.sh`, ticket #50)
 
@@ -583,6 +625,31 @@ redespacho do tulipa-infra#406 pós-merge do
 o passo 2 materializa a relação e nenhum
 FollowRequest fica estacionado.
 
+A quarta tentativa (redespacho na main
+`dc51cd2`, pós-merge do #62) cumpriu a
+confirmação do #59 e rodou a coreografia
+**inteira** pela primeira vez: **10 passam / 1
+falha / 0 não suportados**. O passo 2
+materializou a relação (a prova do destrave da
+alice está cumprida) e os passos 3–8, que
+nunca tinham rodado ao vivo, passaram todos. A
+única falha é o passo 9 (postar o P3), pelo
+fato medido da mídia síncrona registrado acima
+no driver: a espera `ARCHELON_MIDIA` sondou
+por 120s o `GET /api/v2/media/{id}` — rota que
+a 26.12.9 não tem — e morreu nomeada
+(`ERR_ESPERA_ARCHELON_MIDIA`) com a mídia
+pronta desde o upload e o log do archelon sem
+um erro sequer. Defeito do instrumento (a
+presunção era do driver e do stub, não do
+archelon), corrigido no ticket #64: a
+prontidão passa a ser lida da resposta do
+upload e o stub reproduz a forma medida. A
+pendência segue a mesma: o redespacho do
+tulipa-infra#406 pós-merge do #64 — com o
+passo 9 verde, a rodada fecha o placar cheio
+que o mapa do #19 prometia.
+
 ## Decisões recusadas
 
 - **Buildar o archelon da fonte no harness**
@@ -631,3 +698,16 @@ FollowRequest fica estacionado.
   da 0.22.6); trocar a versão revalidaria o
   harness inteiro sem mudar o comportamento
   medido.
+- **Aumentar o timeout da espera da mídia**
+  (#64): não há processamento posterior pra
+  esperar — a fonte mede a prontidão na resposta
+  do upload; timeout maior só demoraria a mesma
+  morte nomeada sobre uma rota inexistente.
+- **Trocar a sonda da mídia pra v1 mantendo a
+  espera** (#64): a leitura
+  `GET /api/v1/media/{id}` existe, mas sondá-la
+  esperaria por um fato que a resposta do
+  upload já entrega; a forma medida é a
+  síncrona, e a espera nomeada fica pras
+  propagações de federação, que são os fatos
+  que de fato andam no tempo.

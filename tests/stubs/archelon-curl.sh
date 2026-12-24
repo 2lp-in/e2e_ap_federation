@@ -56,13 +56,24 @@
 #   ensinaria a bancada a esperar o que a rodada viva
 #   não encontra (o contraste com o stub do
 #   GoToSocial, tickets #29/#31, é deliberado).
-# - A MÍDIA V2 É ASSÍNCRONA, como a real: o POST
-#   responde 202 com `url: null` (processando) e a
-#   URL só aparece na SEGUNDA sonda do
-#   GET /api/v2/media/<id> — postar sem esperar a
-#   prontidão é a corrida que a espera nomeada do
-#   driver existe pra não correr; sem esta simulação,
-#   o driver sem espera passaria invisível.
+# - A MÍDIA V2 É SÍNCRONA, como a real MEDIDA
+#   (rodada viva, tulipa-infra#406, 4ª tentativa;
+#   ticket #64): o POST responde 200 com a mídia
+#   pronta, `url` preenchida já na resposta — na
+#   fonte da 26.12.9 o processamento é em processo
+#   e o doc do módulo de mídia diz "nunca 202". E
+#   NÃO EXISTE GET /api/v2/media/<id>: cai no 404
+#   do roteador, como o real; a leitura de mídia
+#   solta é só a v1. A forma anterior deste stub
+#   (202, `url: null`, URL na segunda sonda)
+#   reproduzia a semântica do Mastodon que a
+#   prosa do autor sugere — e escondia a
+#   presunção do driver, que sondou a rota
+#   inexistente por 120s na rodada viva. O knob
+#   E2E_ARCHELON_STUB_MIDIA_SEM_URL=1 faz o POST
+#   responder 200 com `url: null`: é o mundo em
+#   que o driver tem que morrer nomeado, sem
+#   postar com mídia não pronta.
 # - A RESOLUÇÃO DE CONTAS é a MEDIDA na rodada
 #   viva (tulipa-infra#406, 2ª tentativa; ticket
 #   #55): o `accounts/lookup` do archelon real NÃO
@@ -639,41 +650,39 @@ case $CAMINHO in
     esac
     ;;
   /api/v2/media)
-    # POST assíncrono, como o real: 202 e url null — a
-    # mídia está processando; a URL nasce na sonda
+    # POST síncrono, como o real medido (#64): 200
+    # com a mídia pronta, a URL já na resposta do
+    # upload — não há processamento posterior
     id="midia-$(proximo_id)"
     printf '%s\n' "$FORM_DESC" >"$REDE/midias/$id"
-    printf '0' >"$REDE/midias/$id.sondas"
-    responde 202 "$(jq -n --arg id "$id" \
-      --arg desc "$FORM_DESC" \
-      '{id: $id, type: "image", url: null,
-        description: $desc}')"
+    if [ "${E2E_ARCHELON_STUB_MIDIA_SEM_URL:-}" = "1" ]; then
+      responde 200 "$(jq -n --arg id "$id" \
+        --arg desc "$FORM_DESC" \
+        '{id: $id, type: "image", url: null,
+          preview_url: null, description: $desc}')"
+    else
+      responde 200 "$(jq -n --arg id "$id" \
+        --arg url "https://$HOST/files/$id.png" \
+        --arg desc "$FORM_DESC" \
+        '{id: $id, type: "image", url: $url,
+          preview_url: $url, description: $desc}')"
+    fi
     ;;
-  /api/v2/media/* | /api/v1/media/*)
-    id=${CAMINHO#/api/v2/media/}
-    id=${id#/api/v1/media/}
-    case $CAMINHO in
-      /api/v1/media/*) id=${CAMINHO#/api/v1/media/} ;;
-    esac
+  /api/v2/media/*)
+    # a rota NÃO EXISTE na 26.12.9 (a leitura de
+    # mídia solta é só a v1): 404 do roteador,
+    # como o real — quem sondar aqui espera pra
+    # sempre, que foi a morte do passo 9 ao vivo
+    erro_json 404 "Record not found"
+    ;;
+  /api/v1/media/*)
+    id=${CAMINHO#/api/v1/media/}
     if [ -f "$REDE/midias/$id" ]; then
-      sondas=$(cat "$REDE/midias/$id.sondas" 2>/dev/null || printf '0')
-      sondas=$((sondas + 1))
-      printf '%s' "$sondas" >"$REDE/midias/$id.sondas"
-      if [ "$sondas" -ge 2 ]; then
-        responde 200 "$(jq -n --arg id "$id" \
-          --arg url "https://$HOST/files/$id.png" \
-          --arg desc "$(cat "$REDE/midias/$id")" \
-          '{id: $id, type: "image", url: $url,
-            description: $desc}')"
-      else
-        # ainda processando: 200 com url null, como o
-        # Mastodon devolve enquanto a mídia não fica
-        # pronta — é ela que a espera do driver sonda
-        responde 200 "$(jq -n --arg id "$id" \
-          --arg desc "$(cat "$REDE/midias/$id")" \
-          '{id: $id, type: "image", url: null,
-            description: $desc}')"
-      fi
+      responde 200 "$(jq -n --arg id "$id" \
+        --arg url "https://$HOST/files/$id.png" \
+        --arg desc "$(cat "$REDE/midias/$id")" \
+        '{id: $id, type: "image", url: $url,
+          preview_url: $url, description: $desc}')"
     else
       erro_json 404 "Record not found"
     fi

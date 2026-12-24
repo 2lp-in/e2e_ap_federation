@@ -58,6 +58,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do archelon (#64, da
+  4ª tentativa do tulipa-infra#406 — a primeira
+  com a coreografia inteira, 10 passam / 1
+  falha): o passo 9 (`postar P3`) morreu com
+  `ERR_ESPERA_ARCHELON_MIDIA` porque o driver
+  presumia a mídia v2 assíncrona do Mastodon
+  (upload 202 com `url: null`, prontidão sondada
+  no `GET /api/v2/media/<id>`) — e na 26.12.9 o
+  processamento é **síncrono** (o `POST
+  /api/v2/media` responde 200 com a mídia
+  pronta, `url` preenchida na resposta, como a
+  fonte e os testes de contrato do autor
+  provam) e **não existe** `GET
+  /api/v2/media/{id}`: a espera sondou por 120s
+  uma rota inexistente, com a mídia pronta
+  desde o upload e o log do archelon sem um
+  erro sequer. A prontidão passa a ser lida da
+  resposta do upload (`id` + `url` não nula;
+  sem ela, `ERR_DRIVER_ESTADO` nomeado, sem
+  postar), a espera `ARCHELON_MIDIA` e a sonda
+  saem do driver, e o stub reproduz a forma
+  medida (POST 200 com `url`; GET na v2 404;
+  leitura só na v1; knob
+  `E2E_ARCHELON_STUB_MIDIA_SEM_URL=1` pro
+  upload sem URL pronta), com pinos diretos da
+  forma e pino no nível da chamada (nenhum GET
+  de mídia sai do driver). A prosa do autor
+  (README e design chamam a v2 de "async",
+  contra o código dele) fica registrada no
+  `docs/archelon.md` como a origem da
+  presunção. A prova viva é o redespacho do
+  tulipa-infra#406 pós-merge.
 - Correção do provisionamento do GoToSocial
   (#62, da investigação do #59 e da decisão da
   Lumen): a alice nasce `locked` por desenho do
