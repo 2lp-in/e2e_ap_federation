@@ -370,6 +370,14 @@ abaixo.
   `down -v` dos **dois** projetos, executado pelo
   trap, sem passo 10 no `passos.jsonl`.
 
+As três correções do ticket #39 nasceram do laudo da
+rodada inaugural redespachada (tulipa-infra#378): a
+rodada mediu o instrumento antes de medir a
+federação, e cada defeito virou guarda mecânica —
+digest com formato validado, caminho conferido
+contra fixture, derrubada por trap. A prova delas ao
+vivo é o novo redespacho do #378, na seção seguinte.
+
 ## Pendência nomeada: a rodada viva (pós-merge, via AGY)
 
 A rodada viva **não** roda desta VM (sem runtime de
