@@ -428,6 +428,39 @@ else
   falha "bloquear a remota desconhecida (rc=$RC, err: $ERR)"
 fi
 
+# a semântica medida do stub, direta na superfície
+# (reforço da ph7): no mundo fresco, a busca SEM
+# resolve não resolve ninguém — a alice existe, mas
+# a instância não a conhece e a busca comum só
+# enxerga conhecida
+F4=$TMP/fresco-busca
+mundo_fresco "$F4"
+RESP=$(env E2E_ARCHELON_STUB_REDE="$F4/rede" "$STUB" \
+  -sS -X GET "https://tested.local/api/v2/search?q=alice%40probe.local&type=accounts" \
+  -H "Authorization: Bearer $TOK_BIA" -w $'\n%{http_code}')
+if [ "$(printf '%s' "$RESP" | tail -n 1)" = "200" ] \
+  && [ "$(printf '%s' "$RESP" | head -n -1 \
+    | jq -r '.accounts | length')" = "0" ] \
+  && [ ! -e "$F4/rede/conhecidas/tested.local/alice@probe.local" ]; then
+  ok "a busca sem resolve não resolve a remota desconhecida"
+else
+  falha "a busca sem resolve resolveu quem não devia: $RESP"
+fi
+
+# e a busca COM resolve=true, no mesmo mundo fresco:
+# resolve, devolve a conta e a marca conhecida
+RESP=$(env E2E_ARCHELON_STUB_REDE="$F4/rede" "$STUB" \
+  -sS -X GET "https://tested.local/api/v2/search?q=alice%40probe.local&type=accounts&resolve=true" \
+  -H "Authorization: Bearer $TOK_BIA" -w $'\n%{http_code}')
+if [ "$(printf '%s' "$RESP" | tail -n 1)" = "200" ] \
+  && [ "$(printf '%s' "$RESP" | head -n -1 \
+    | jq -r '.accounts[0].acct // ""')" = "alice@probe.local" ] \
+  && [ -f "$F4/rede/conhecidas/tested.local/alice@probe.local" ]; then
+  ok "a busca com resolve=true resolve a remota e a marca conhecida"
+else
+  falha "a busca com resolve=true não resolveu: $RESP"
+fi
+
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"
 if [ "$FALHAS" -eq 0 ]; then
