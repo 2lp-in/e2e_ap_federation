@@ -307,11 +307,14 @@ else
 fi
 # todo caminho de binário do Trama citado no
 # provisionamento (e no compose) tem que ser um
-# binario= da fixture
+# binario= da fixture — a varredura é sobre o CÓDIGO:
+# linhas de comentário ficam fora (a prosa dos
+# cabeçalhos registra o caminho errado histórico de
+# propósito, como registro da classe)
 CAM_DIVERGENTES=""
 for arq in "$PROV" "$RAIZ/servidores/trama/compose.yaml"; do
-  for caminho in $(grep -oE \
-    '/[A-Za-z0-9_/.-]*trama-(identity|server)' "$arq" \
+  for caminho in $(grep -v '^[[:space:]]*#' "$arq" \
+    | grep -oE '/[A-Za-z0-9_/.-]*trama-(identity|server)' \
     | sort -u); do
     if ! grep -qxF "binario=$caminho" "$FIXTURE"; then
       CAM_DIVERGENTES="$CAM_DIVERGENTES $caminho"
