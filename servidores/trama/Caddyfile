@@ -1,0 +1,17 @@
+# Caddy do harness do Trama (ticket #6): serve o
+# domínio do SUT, tested.local, com o certificado da CA
+# interna dele — a raiz é extraída pelo provisionamento
+# e distribuída aos contêineres da bancada que precisam
+# validar este lado (docs/trama.md). O resto do mundo
+# não existe: a rede é selada e nenhum outro site é
+# servido.
+
+{
+	admin off
+	auto_https disable_redirects
+}
+
+tested.local {
+	tls internal
+	reverse_proxy trama:3000
+}
