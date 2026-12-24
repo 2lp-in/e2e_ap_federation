@@ -8,6 +8,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Correções pós-rodada inaugural redespachada (#39,
+  do laudo do tulipa-infra#378): o digest do Caddy no
+  compose do Trama tinha 66 caracteres hex (o válido
+  tem 64) e matava o `TRAMA_SOBE` — corrigido pro
+  mesmo digest válido do harness do GoToSocial, e a
+  suíte passa a validar o formato de **todo** digest
+  pinado nos composes do instrumento. O
+  provisionamento do Trama invocava a CLI por um
+  caminho presumido (`/app/trama-identity`) que não
+  existe na imagem: corrigido pro caminho que o
+  `Dockerfile` do commit pinado instala
+  (`/usr/local/bin/trama-identity`), com a varredura
+  dos demais caminhos registrada no ticket e a
+  conferência guardada numa fixture do layout real
+  (`tests/fixtures/layout-trama.txt`) contra a qual a
+  suíte confere caminhos, diretórios e porta. E a
+  derrubada do runner vira estrutural: uma função
+  única de `down -v` dos dois projetos, chamada pelo
+  passo 10 no caminho normal e por um **trap de
+  saída** armado quando a subida começa — falha de
+  provisionamento (ou de passo, ou sinal) não deixa
+  mais o lado que subiu de pé na área, preservando o
+  pacote e o código de saída original.
 - Correções pós-preparação da rodada inaugural (#37,
   do laudo do tulipa-infra#378): o `env.example` do
   harness do Trama traz o pino preenchido
