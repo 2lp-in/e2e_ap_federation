@@ -32,6 +32,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   PR2 do #6; a rodada viva é pendência pós-merge via
   AGY (roteiro em `docs/trama.md`).
 
+- Executor da coreografia (#6, PR2): `runner/rodada.sh`
+  roda os passos 0–10 da SPEC-001 só pela interface dos
+  drivers, com pré-checagens nomeadas
+  (`ERR_BANCADA_OCUPADA`, `ERR_BANCADA_SEM_JANELA`),
+  wait triggers nomeados, vereditos por passo com
+  dependências nomeadas, derrubada incondicional e o
+  pacote de auditoria completo; a fiação conjunta das
+  CAs dos dois harnesses é dele (o bundle do SUT nasce
+  com a CA do test server, e a CA do SUT entra no
+  arquivo de confiança do GoToSocial com restart).
+  `docs/INTEROPERABILIDADE.md` nasce com o cabeçalho da
+  tabela permanente — a primeira linha é da rodada
+  viva, pós-merge, via AGY.
+
 ### Fixed
 - Harness do GoToSocial pós-7ª rodada da prova viva (#33,
   laudo do tulipa-infra#303): os passos 0 a 5 ficaram

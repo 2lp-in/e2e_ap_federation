@@ -183,6 +183,17 @@ case "${1:-}" in
     fi
     exit 0
     ;;
+  ps)
+    # ps -q: nenhum contêiner, salvo a marca de ocupação
+    if [ -f "$REDE/ocupada" ]; then
+      printf 'conteiner-falso\n'
+    fi
+    exit 0
+    ;;
+  logs)
+    printf 'stub: log falso do projeto\n'
+    exit 0
+    ;;
   down)
     printf 'seq down\n' >>"$REDE/docker.log"
     # o daemon morreu: a próxima subida é boot fresco e
