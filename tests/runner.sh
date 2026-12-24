@@ -142,6 +142,7 @@ roda_runner_real() {
     E2E_GTS_DIRETORIO="$tmp/h-gts" \
     E2E_TRAMA_DIRETORIO="$tmp/h-trama" \
     E2E_GTS_DRIVER="$DRV_GTS" \
+    E2E_TRAMA_DRIVER="$DRV_TRAMA" \
     E2E_GTS_STUB_REDE="$tmp/rede" \
     E2E_TRAMA_STUB_REDE="$tmp/rede" \
     E2E_GTS_STUB_CURL="$STUB_GTS" \

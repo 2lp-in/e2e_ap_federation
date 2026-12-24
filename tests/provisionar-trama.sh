@@ -445,6 +445,63 @@ else
   falha "CA ausente (rc=$RC, tentativas=$NFALHAS_CP): $(cat "$TMP/prov41b.err")"
 fi
 
+# --- o defeito derivado que a correção expôs: o
+# harness COPIADO pra fora da árvore (o mundo do
+# runner, que copia os dois harnesses pra área da
+# rodada) derivava a raiz da árvore do próprio
+# caminho — servidores/trama tem dois níveis, a
+# cópia tem um — e a fonte da lib/esperar.sh falhava
+# em silêncio: `esperar` não existia e as esperas
+# sem guarda passavam por cima (no mundo instantâneo
+# dos stubs, ninguém percebia). A correção do
+# TRAMA_CA, primeira espera COM guarda do script,
+# cobrou a função ausente e a suíte do runner
+# quebrou nela. A âncora da árvore, no molde do
+# E2E_GTS_DRIVER do harness do GoToSocial, é o
+# E2E_TRAMA_DRIVER; sem árvore, a morte é nomeada
+# ERR_PROVISIONAMENTO_ARVORE, antes de tudo.
+prepara_cenario "$TMP/h41-copia" "$TMP/rede41c"
+OUT=$(PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_TRAMA_DIRETORIO="$TMP/h41-copia" \
+  E2E_TRAMA_REPO="$TMP/trama-fake" \
+  E2E_TRAMA_STUB_REDE="$TMP/rede41c" \
+  E2E_GTS_STUB_REDE="$TMP/rede41c" \
+  E2E_CURL="$STUB_CURL" \
+  E2E_RUN_ID=prov-trama-copia \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=10 E2E_TIMEOUT_PROPAGACAO=10 \
+  E2E_TRAMA_DRIVER="$RAIZ/drivers/trama/driver.sh" \
+  bash "$TMP/h41-copia/provisionar.sh" \
+  2>"$TMP/prov41c.err") && RC=0 || RC=$?
+if [ "$RC" -eq 0 ] \
+  && printf '%s' "$OUT" | grep -q 'PROVISIONAMENTO TRAMA: VERDE'; then
+  ok "harness copiado: com E2E_TRAMA_DRIVER, a árvore se ancora e provisiona verde"
+else
+  falha "harness copiado com âncora (rc=$RC): $OUT / $(cat "$TMP/prov41c.err")"
+fi
+
+prepara_cenario "$TMP/h41-solto" "$TMP/rede41d"
+OUT=$(PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_TRAMA_DIRETORIO="$TMP/h41-solto" \
+  E2E_TRAMA_REPO="$TMP/trama-fake" \
+  E2E_TRAMA_STUB_REDE="$TMP/rede41d" \
+  E2E_GTS_STUB_REDE="$TMP/rede41d" \
+  E2E_CURL="$STUB_CURL" \
+  E2E_RUN_ID=prov-trama-solto \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=10 E2E_TIMEOUT_PROPAGACAO=10 \
+  bash "$TMP/h41-solto/provisionar.sh" \
+  2>"$TMP/prov41d.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_ARVORE' "$TMP/prov41d.err" \
+  && [ ! -f "$TMP/rede41d/docker.log" ]; then
+  ok "harness copiado sem âncora: ERR_PROVISIONAMENTO_ARVORE antes de qualquer chamada ao docker"
+else
+  falha "harness copiado sem âncora (rc=$RC): $(cat "$TMP/prov41d.err")"
+fi
+
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"
 if [ "$FALHAS" -eq 0 ]; then
