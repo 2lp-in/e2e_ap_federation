@@ -468,6 +468,18 @@ guarda do provisionamento expôs — e corrigiu — a
 vivo é o novo redespacho do #378, na seção
 seguinte.
 
+A correção do ticket #43 nasceu do laudo da rodada
+inaugural na main `58b4632` (tulipa-infra#378): com
+as correções do #41 todas provadas ao vivo, o
+provisionamento do Trama foi até a confirmação do
+ator e morreu nela — a busca sem o Accept de
+ActivityPub, contra a negociação de conteúdo do
+SUT. O defeito virou a régua da seção de
+provisionamento (superfície AP se busca com o
+Accept de AP) e guarda mecânica no registro de
+cabeçalhos dos stubs. A prova dela ao vivo é o
+quinto redespacho do #378, na seção seguinte.
+
 ## Pendência nomeada: a rodada viva (pós-merge, via AGY)
 
 A rodada viva **não** roda desta VM (sem runtime de
