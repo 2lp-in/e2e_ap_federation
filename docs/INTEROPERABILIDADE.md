@@ -1,0 +1,18 @@
+# Interoperabilidade — o histórico das rodadas
+
+A tabela permanente da bancada (SPEC-001, seção
+«Pacote de auditoria e tabela»): uma linha por rodada
+executada, **acrescentada** pelo executor
+(`runner/rodada.sh`) ao fim de cada rodada — nunca
+reescrita, nunca editada à mão. A tabela é o resumo; a
+prova é o pacote de auditoria de cada rodada
+(`rodada-<run_id>/`, arquivado onde a rodada rodou).
+
+Colunas de passo: o veredito da coreografia padrão
+(passos 0–10 da SPEC-001) — `passa`, `falha` ou
+`não suportado` (este sempre com a justificativa na
+nota da linha). Idiossincrasia nomeada entra na nota,
+não some.
+
+| Data | Estágio | Test server | SUT | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Notas |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

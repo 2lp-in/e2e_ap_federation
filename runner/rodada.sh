@@ -1,0 +1,632 @@
+#!/usr/bin/env bash
+# runner/rodada.sh — o executor da coreografia padrão
+# (SPEC-001) da bancada de federação: provisiona os
+# dois lados, roda os passos 0–10 falando SÓ com os
+# drivers (contrato do ticket #4), gera o pacote de
+# auditoria e acrescenta a linha da rodada à tabela de
+# interoperabilidade. Desenho em docs/trama.md (a
+# rodada inaugural) e na SPEC-001.
+#
+# Um SUT por vez, sobe-roda-derruba — também em caso de
+# falha (o passo 10 derruba sempre, e o veredito é
+# registrado antes). Pré-checagens nomeadas antes de
+# subir qualquer contêiner: projeto da bancada ainda de
+# pé é ERR_BANCADA_OCUPADA; RAM livre abaixo do teto do
+# conjunto + 1 GiB de reserva é ERR_BANCADA_SEM_JANELA.
+#
+# Configuração (ambiente):
+#   E2E_RUN_ID          obrigatório, o id da rodada
+#   E2E_SAIDA_DIR       onde os pacotes nascem
+#                       (padrão: <repo>/rodadas)
+#   E2E_TABELA          a tabela (padrão:
+#                       docs/INTEROPERABILIDADE.md)
+#   E2E_GTS_DIRETORIO / E2E_TRAMA_DIRETORIO
+#                       os harnesses (padrão: os do repo)
+#   E2E_DRV_A / E2E_DRV_B
+#                       os drivers prontos (padrão: o
+#                       runner monta os wrappers a
+#                       partir dos .env dos harnesses)
+#   E2E_PULAR_PROVISIONAMENTO=1
+#                       não provisiona nem monta
+#                       wrappers (os testes offline e
+#                       uma rodada retomada à mão)
+#   E2E_SONDA_EGRESS    o comando da tentativa de
+#                       egress do passo 0 (padrão: a
+#                       sonda do harness do GoToSocial
+#                       contra um endereço de fora)
+#   E2E_TETO_CONJUNTO_MB / E2E_MEM_LIVRE_MB
+#                       o teto do conjunto (padrão:
+#                       1024, a linha do GoToSocial na
+#                       tabela da SPEC) e a RAM livre
+#                       medida (o padrão lê o
+#                       /proc/meminfo; o override é dos
+#                       testes)
+#   E2E_TIMEOUT_PROPAGACAO / _CONTAGEM / _NEGATIVO /
+#   _BOOT               os timeouts nomeados das
+#                       esperas (padrão: os da
+#                       lib/esperar.sh e 30 pro negativo)
+#
+# Saída: 0 sem nenhum passo falho ("não suportado" não
+# reprova a rodada: é veredito com nota); 1 com algum
+# passo falho; 2 nas pré-checagens nomeadas.
+
+set -u
+
+RAIZ=$(cd "$(dirname "$0")/.." && pwd)
+
+RUN_ID=${E2E_RUN_ID:-}
+[ -n "$RUN_ID" ] || {
+  printf 'ERR_BANCADA_CONFIG: E2E_RUN_ID é obrigatório\n' >&2
+  exit 2
+}
+SAIDA=${E2E_SAIDA_DIR:-$RAIZ/rodadas}
+PACOTE=$SAIDA/rodada-$RUN_ID
+TABELA=${E2E_TABELA:-$RAIZ/docs/INTEROPERABILIDADE.md}
+GTS_DIR=${E2E_GTS_DIRETORIO:-$RAIZ/servidores/gotosocial}
+TRAMA_DIR=${E2E_TRAMA_DIRETORIO:-$RAIZ/servidores/trama}
+CORPUS_DIR=${E2E_CORPUS_DIR:-$RAIZ/corpus}
+
+T_PROP=${E2E_TIMEOUT_PROPAGACAO:-120}
+T_CONT=${E2E_TIMEOUT_CONTAGEM:-60}
+T_NEG=${E2E_TIMEOUT_NEGATIVO:-30}
+T_BOOT=${E2E_TIMEOUT_BOOT:-180}
+export E2E_ESPERA_INTERVALO=${E2E_ESPERA_INTERVALO:-2}
+
+HANDLE_A=alice@probe.local
+HANDLE_B=bia@tested.local
+
+# shellcheck source=../lib/esperar.sh
+. "$RAIZ/lib/esperar.sh"
+
+erro() {
+  printf '%s: %s\n' "$1" "$2" >&2
+  exit 2
+}
+
+# ----------------------------------------------------------------
+# Pré-checagens nomeadas (antes de qualquer contêiner)
+# ----------------------------------------------------------------
+
+projeto_de_pe() {
+  # projeto_de_pe <arquivo-compose>: 0 se há contêiner
+  local lista
+  lista=$(docker compose -f "$1" ps -q 2>/dev/null || true)
+  [ -n "$lista" ]
+}
+
+pre_checagens() {
+  if projeto_de_pe "$GTS_DIR/compose.yaml" \
+    || projeto_de_pe "$TRAMA_DIR/compose.yaml"; then
+    erro ERR_BANCADA_OCUPADA \
+      "há contêiner da bancada de pé: derrube a rodada anterior (down -v) antes de outra"
+  fi
+  local livre teto
+  teto=${E2E_TETO_CONJUNTO_MB:-1024}
+  if [ -n "${E2E_MEM_LIVRE_MB:-}" ]; then
+    livre=$E2E_MEM_LIVRE_MB
+  else
+    livre=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' \
+      /proc/meminfo)
+  fi
+  if [ "${livre:-0}" -lt $((teto + 1024)) ]; then
+    erro ERR_BANCADA_SEM_JANELA \
+      "RAM livre de ${livre:-0} MiB é menos que o teto do conjunto ($teto MiB) + 1 GiB de reserva pro host de produção"
+  fi
+  [ ! -e "$PACOTE" ] \
+    || erro ERR_BANCADA_OCUPADA \
+      "já existe pacote pra rodada $RUN_ID em $PACOTE"
+}
+
+# ----------------------------------------------------------------
+# Provisionamento e drivers
+# ----------------------------------------------------------------
+
+le_env() {
+  # le_env <arquivo> <nome>
+  sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n 1
+}
+
+provisiona() {
+  printf '== provisionando o test server (GoToSocial) ==\n'
+  E2E_GTS_DIRETORIO=$GTS_DIR \
+    bash "$GTS_DIR/provisionar.sh" \
+    >>"$PACOTE/logs/provisionamento.log" 2>&1 \
+    || erro ERR_BANCADA_PROVISIONAMENTO \
+      "o provisionamento do GoToSocial falhou (log no pacote)"
+  printf '== provisionando o SUT (Trama) ==\n'
+  # o SUT valida o test server pelo bundle que já nasce
+  # com a CA do outro harness (E2E_BANCADA_CA_EXTRA)
+  E2E_TRAMA_DIRETORIO=$TRAMA_DIR \
+    E2E_BANCADA_CA_EXTRA=$GTS_DIR/.bancada/ca-raiz.crt \
+    bash "$TRAMA_DIR/provisionar.sh" \
+    >>"$PACOTE/logs/provisionamento.log" 2>&1 \
+    || erro ERR_BANCADA_PROVISIONAMENTO \
+      "o provisionamento do Trama falhou (log no pacote)"
+  # e o test server valida o SUT: a CA do Trama entra
+  # no arquivo de confiança do daemon do GoToSocial,
+  # com restart (a fiação conjunta é do runner:
+  # docs/trama.md)
+  if [ -f "$TRAMA_DIR/.bancada/ca-raiz.crt" ] \
+    && ! grep -qF "$(sed -n '2p' "$TRAMA_DIR/.bancada/ca-raiz.crt")" \
+      "$GTS_DIR/.bancada/ca-raiz.crt" 2>/dev/null; then
+    cat "$TRAMA_DIR/.bancada/ca-raiz.crt" \
+      >>"$GTS_DIR/.bancada/ca-raiz.crt"
+    docker compose -f "$GTS_DIR/compose.yaml" \
+      restart gotosocial >>"$PACOTE/logs/provisionamento.log" 2>&1 \
+      || erro ERR_BANCADA_PROVISIONAMENTO \
+        "o restart do GoToSocial sobre o bundle conjunto falhou"
+  fi
+}
+
+monta_drivers() {
+  mkdir -p "$PACOTE/bin"
+  local tok_a tok_b
+  tok_a=$(le_env "$GTS_DIR/.env" E2E_GTS_TOKEN)
+  tok_b=$(le_env "$TRAMA_DIR/.env" E2E_TRAMA_TOKEN)
+  cat >"$PACOTE/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_GTS_URL=https://probe.local
+export E2E_GTS_TOKEN=$tok_a
+export E2E_GTS_ESTADO=$PACOTE/estado-a
+export E2E_GTS_CURL=$GTS_DIR/.bancada/curl-bancada.sh
+exec $RAIZ/drivers/gotosocial/driver.sh "\$@"
+EOF
+  cat >"$PACOTE/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_TRAMA_URL=https://tested.local
+export E2E_TRAMA_TOKEN=$tok_b
+export E2E_TRAMA_ESTADO=$PACOTE/estado-b
+export E2E_TRAMA_CURL=$TRAMA_DIR/.bancada/curl-bancada.sh
+export E2E_TRAMA_PAR_URL=https://probe.local
+exec $RAIZ/drivers/trama/driver.sh "\$@"
+EOF
+  chmod +x "$PACOTE/bin/drv-a" "$PACOTE/bin/drv-b"
+  DRV_A=$PACOTE/bin/drv-a
+  DRV_B=$PACOTE/bin/drv-b
+}
+
+# _drv <lado> <driver> <op...>: invoca o driver no
+# contexto do contrato e registra a chamada na
+# transcrição do pacote (stdout volta pro chamador; o
+# stderr fica em transcricao/<lado>.err e no arquivo do
+# último erro, pras evidências).
+_ultimo_erro_a=""
+_ultimo_erro_b=""
+_drv() {
+  local lado=$1 drv=$2
+  shift 2
+  local out rc errf=$PACOTE/transcricao/.$lado.err
+  out=$(E2E_RUN_ID=$RUN_ID \
+    E2E_USUARIA=$([ "$lado" = a ] && echo "$HANDLE_A" || echo "$HANDLE_B") \
+    E2E_PAR=$([ "$lado" = a ] && echo "$HANDLE_B" || echo "$HANDLE_A") \
+    E2E_CORPUS_DIR=$CORPUS_DIR \
+    "$drv" "$@" 2>"$errf") && rc=0 || rc=$?
+  {
+    printf '$ %s %s\n' "$drv" "$*"
+    printf '%s\n' "$out"
+    printf '[rc=%d]\n' "$rc"
+    cat "$errf"
+  } >>"$PACOTE/transcricao/$lado.log"
+  if [ "$lado" = a ]; then
+    _ultimo_erro_a=$(cat "$errf")
+  else
+    _ultimo_erro_b=$(cat "$errf")
+  fi
+  printf '%s' "$out"
+  return $rc
+}
+drv_a() { _drv a "$DRV_A" "$@"; }
+drv_b() { _drv b "$DRV_B" "$@"; }
+ultimo_erro() {
+  if [ "$1" = a ]; then
+    printf '%s' "$_ultimo_erro_a" | head -n 1
+  else
+    printf '%s' "$_ultimo_erro_b" | head -n 1
+  fi
+}
+
+# ----------------------------------------------------------------
+# A máquina de passos (o mesmo modelo da suíte do #4)
+# ----------------------------------------------------------------
+
+CAP_A=""
+CAP_B=""
+declara() {
+  local caps
+  if [ "$1" = a ]; then caps=$CAP_A; else caps=$CAP_B; fi
+  printf '%s\n' "$caps" | grep -qxF "$2"
+}
+
+BLOQUEIO=""
+BLOQUEIO_CAUSA=""
+declare -a VEREDITOS=()
+declare -a NOTAS=()
+
+registra() {
+  # registra <passo> <ação> <sonda> <espera_s> <veredito> <evidência>
+  jq -nc \
+    --argjson passo "$1" --arg acao "$2" --arg sonda "$3" \
+    --argjson espera_s "$4" --arg veredito "$5" \
+    --arg evidencia "$6" \
+    '{passo: $passo, acao: $acao, sonda: $sonda,
+      espera_s: $espera_s, veredito: $veredito,
+      evidencia: $evidencia}' >>"$PACOTE/passos.jsonl"
+  VEREDITOS[$1]=$5
+  NOTAS[$1]=$6
+  printf 'passo %s: %s — %s\n' "$1" "$5" "$6"
+}
+
+veredito_bloqueado() {
+  # veredito_bloqueado <passo> <ação>: registra o passo
+  # dependente do bloqueio corrente; 0 se não há.
+  local n=$1 acao=$2
+  if [ "$BLOQUEIO" = "falha" ]; then
+    registra "$n" "$acao" "" 0 "falha" \
+      "depende de: $BLOQUEIO_CAUSA"
+    return 0
+  fi
+  if [ "$BLOQUEIO" = "suporte" ]; then
+    registra "$n" "$acao" "" 0 "não suportado" \
+      "depende de: $BLOQUEIO_CAUSA"
+    return 0
+  fi
+  return 1
+}
+
+portao() {
+  # portao <passo> <ação> <lado:op>...: 0 = o passo
+  # roda; 1 = já registrado como dependente ou como
+  # não suportado por capacidade.
+  local n=$1 acao=$2
+  shift 2
+  if veredito_bloqueado "$n" "$acao"; then
+    return 1
+  fi
+  local par lado op
+  for par in "$@"; do
+    lado=${par%%:*}
+    op=${par#*:}
+    if ! declara "$lado" "$op"; then
+      BLOQUEIO="suporte"
+      BLOQUEIO_CAUSA="operação $op não declarada pelo lado $lado (passo $n)"
+      registra "$n" "$acao" "" 0 "não suportado" "$BLOQUEIO_CAUSA"
+      return 1
+    fi
+  done
+  return 0
+}
+
+bloqueia_falha() {
+  BLOQUEIO="falha"
+  BLOQUEIO_CAUSA=$1
+}
+
+OUT=""
+RC=0
+acao() {
+  # acao <passo> <lado> <comando...>: ação de driver
+  # tem que sair 0; devolve a saída em OUT.
+  local n=$1 lado=$2
+  shift 2
+  OUT=$("$@") && RC=0 || RC=$?
+  if [ "$RC" -ne 0 ]; then
+    registra "$n" "$*" "" 0 "falha" \
+      "ação saiu $RC: $(ultimo_erro "$lado")"
+    bloqueia_falha "passo $n"
+    return 1
+  fi
+  return 0
+}
+
+confirma() {
+  # confirma <passo> <nome> <timeout> <sonda>: o wait
+  # trigger do passo; registra com o tempo decorrido.
+  local n=$1 nome=$2 timeout=$3 sonda=$4
+  local ini=$SECONDS saida rc
+  saida=$(esperar "$nome" "$sonda" "$timeout" 2>&1) && rc=0 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    registra "$n" "" "$nome" $((SECONDS - ini)) "falha" \
+      "confirmação $nome: $(printf '%s\n' "$saida" | head -n 1)"
+    bloqueia_falha "passo $n (confirmação $nome)"
+    return 1
+  fi
+  ESPERA_ULTIMA=$((SECONDS - ini))
+  return 0
+}
+
+# sondas nomeadas das contagens e das listas
+sonda_contem() {
+  local drv=$1 op=$2 handle=$3 lista
+  lista=$("$drv" "$op") || return $?
+  printf '%s\n' "$lista" | grep -qx "$handle"
+}
+# sonda_vivo <drv> <alvo>: o post existe e está vivo
+# pro próprio lado (sumiu? sai 1) — é a forma, pela
+# interface do contrato, da confirmação do passo 1 da
+# SPEC ("P1 no outbox do test server").
+sonda_vivo() {
+  local drv=$1 alvo=$2
+  "$drv" "sumiu?" "$alvo"
+  [ $? -eq 1 ]
+}
+
+sonda_contagem() {
+  local drv=$1 op=$2 alvo=$3 esperado=$4 n
+  n=$("$drv" "$op" "$alvo") || return $?
+  [ "$n" = "$esperado" ]
+}
+
+ESPERA_ULTIMA=0
+REF_B_P1=""
+REF_B_R=""
+
+# ----------------------------------------------------------------
+# Os passos 0–10 (a coreografia da SPEC-001)
+# ----------------------------------------------------------------
+
+passo0() {
+  # a prova negativa de vazamento: tentar alcançar
+  # fora da rede selada a partir da sonda TEM que
+  # falhar; alcançar é o vazamento.
+  local sonda=${E2E_SONDA_EGRESS:-}
+  if [ -z "$sonda" ]; then
+    sonda="$GTS_DIR/.bancada/curl-bancada.sh -sS --max-time 10 https://example.com/"
+  fi
+  if $sonda >/dev/null 2>&1; then
+    registra 0 "sonda tenta alcançar fora da rede selada" \
+      "egress" 0 "falha" \
+      "a sonda ALCANÇOU fora da rede: a bancada não está selada"
+    bloqueia_falha "passo 0"
+  else
+    registra 0 "sonda tenta alcançar fora da rede selada" \
+      "egress" 0 "passa" \
+      "a tentativa de egress falhou: rede selada"
+  fi
+}
+
+passo1() {
+  portao 1 "test server posta P1" a:postar "a:recebeu?" || return
+  acao 1 a drv_a postar P1 || return
+  confirma 1 PASSO1_OUTBOX "$T_PROP" "sonda_vivo drv_a P1" || return
+  registra 1 "test server posta P1" "PASSO1_OUTBOX" \
+    "$ESPERA_ULTIMA" "passa" "P1 observável no test server"
+}
+
+passo2() {
+  portao 2 "SUT segue o test server" b:seguir a:seguidoras || return
+  acao 2 b drv_b seguir "$HANDLE_A" || return
+  confirma 2 PASSO2_SEGUIDORAS "$T_PROP" \
+    "sonda_contem drv_a seguidoras $HANDLE_B" || return
+  registra 2 "SUT segue o test server" "PASSO2_SEGUIDORAS" \
+    "$ESPERA_ULTIMA" "passa" "bia consta das seguidoras da alice"
+}
+
+passo3() {
+  portao 3 "test server segue o SUT de volta" a:seguir b:seguidoras || return
+  acao 3 a drv_a seguir "$HANDLE_B" || return
+  confirma 3 PASSO3_SEGUIDORAS "$T_PROP" \
+    "sonda_contem drv_b seguidoras $HANDLE_A" || return
+  registra 3 "test server segue o SUT de volta" "PASSO3_SEGUIDORAS" \
+    "$ESPERA_ULTIMA" "passa" "alice consta das seguidoras da bia"
+}
+
+passo4() {
+  portao 4 "SUT posta P1" b:postar "a:recebeu?" || return
+  acao 4 b drv_b postar P1 || return
+  REF_B_P1=$OUT
+  confirma 4 PASSO4_RECEBEU "$T_PROP" 'drv_a "recebeu?" P1' || return
+  registra 4 "SUT posta P1" "PASSO4_RECEBEU" \
+    "$ESPERA_ULTIMA" "passa" "o Create do P1 da bia chegou ao test server"
+}
+
+passo5() {
+  portao 5 "test server curte o P1 do SUT e posta P2" \
+    a:curtir b:curtidas a:postar "b:recebeu?" || return
+  acao 5 a drv_a curtir P1 || return
+  confirma 5 PASSO5_CURTIDAS "$T_CONT" \
+    "sonda_contagem drv_b curtidas P1 1" || return
+  acao 5 a drv_a postar P2 || return
+  confirma 5 PASSO5_RECEBEU "$T_PROP" 'drv_b "recebeu?" P2' || return
+  registra 5 "test server curte o P1 do SUT e posta P2" \
+    "PASSO5_RECEBEU" "$ESPERA_ULTIMA" "passa" \
+    "a curtida conta 1 no SUT e o P2 é observável pela bia"
+}
+
+passo6() {
+  portao 6 "SUT curte o P2 e responde" \
+    b:curtir a:curtidas b:responder "a:recebeu?" || return
+  acao 6 b drv_b curtir P2 || return
+  confirma 6 PASSO6_CURTIDAS "$T_CONT" \
+    "sonda_contagem drv_a curtidas P2 1" || return
+  acao 6 b drv_b responder P2 P4 || return
+  REF_B_R=$OUT
+  confirma 6 PASSO6_RECEBEU "$T_PROP" \
+    "drv_a \"recebeu?\" $REF_B_R" || return
+  registra 6 "SUT curte o P2 e responde" "PASSO6_RECEBEU" \
+    "$ESPERA_ULTIMA" "passa" \
+    "o Like conta 1 e a reply da bia chegou ao test server"
+}
+
+passo7() {
+  portao 7 "test server reposta a reply do SUT" \
+    a:repostar b:reposts || return
+  acao 7 a drv_a repostar "$REF_B_R" || return
+  confirma 7 PASSO7_REPOSTS "$T_CONT" \
+    "sonda_contagem drv_b reposts $REF_B_R 1" || return
+  registra 7 "test server reposta a reply do SUT" \
+    "PASSO7_REPOSTS" "$ESPERA_ULTIMA" "passa" \
+    "o Announce conta 1 na reply da bia"
+}
+
+passo8() {
+  portao 8 "SUT deleta o P1" b:deletar "a:sumiu?" "b:sumiu?" || return
+  acao 8 b drv_b deletar P1 || return
+  confirma 8 PASSO8_SUMIU_PAR "$T_PROP" 'drv_a "sumiu?" P1' || return
+  confirma 8 PASSO8_SUMIU_PROPRIO "$T_PROP" \
+    "drv_b \"sumiu?\" $REF_B_P1" || return
+  registra 8 "SUT deleta o P1" "PASSO8_SUMIU_PAR" \
+    "$ESPERA_ULTIMA" "passa" \
+    "o P1 da bia sumiu dos dois lados"
+}
+
+passo9() {
+  portao 9 "test server bloqueia o SUT; SUT posta P3" \
+    a:bloquear b:postar "a:recebeu?" || return
+  acao 9 a drv_a bloquear "$HANDLE_B" || return
+  acao 9 b drv_b postar P3 || return
+  local ini=$SECONDS saida rc
+  saida=$(esperar RECEBEU_P3 'drv_a "recebeu?" P3' "$T_NEG" 2>&1) \
+    && rc=0 || rc=$?
+  if [ "$rc" -eq 1 ] \
+    && printf '%s' "$saida" | grep -q 'ERR_ESPERA_RECEBEU_P3'; then
+    registra 9 "test server bloqueia o SUT; SUT posta P3" \
+      "RECEBEU_P3" $((SECONDS - ini)) "passa" \
+      "o P3 não chegou dentro do timeout curto: o bloqueio vale"
+  elif [ "$rc" -eq 0 ]; then
+    registra 9 "test server bloqueia o SUT; SUT posta P3" \
+      "RECEBEU_P3" $((SECONDS - ini)) "falha" \
+      "o P3 chegou apesar do bloqueio"
+    bloqueia_falha "passo 9"
+  else
+    registra 9 "test server bloqueia o SUT; SUT posta P3" \
+      "RECEBEU_P3" $((SECONDS - ini)) "falha" \
+      "confirmação negativa inconclusiva (rc=$rc)"
+    bloqueia_falha "passo 9"
+  fi
+}
+
+passo10() {
+  # a derrubada é incondicional: roda também com a
+  # rodada bloqueada ou falha (SPEC-001).
+  docker compose -f "$GTS_DIR/compose.yaml" down -v \
+    >>"$PACOTE/logs/derrubada.log" 2>&1 || true
+  docker compose -f "$TRAMA_DIR/compose.yaml" down -v \
+    >>"$PACOTE/logs/derrubada.log" 2>&1 || true
+  if projeto_de_pe "$GTS_DIR/compose.yaml" \
+    || projeto_de_pe "$TRAMA_DIR/compose.yaml"; then
+    registra 10 "derrubada (down -v nos dois projetos)" \
+      "" 0 "falha" "restou contêiner da bancada de pé"
+  else
+    registra 10 "derrubada (down -v nos dois projetos)" \
+      "" 0 "passa" "rede e volumes limpos"
+  fi
+}
+
+# ----------------------------------------------------------------
+# O pacote e a tabela
+# ----------------------------------------------------------------
+
+fecha_pacote() {
+  local fim=$1
+  docker compose -f "$GTS_DIR/compose.yaml" logs \
+    >"$PACOTE/logs/gotosocial.log" 2>&1 || true
+  docker compose -f "$TRAMA_DIR/compose.yaml" logs \
+    >"$PACOTE/logs/trama.log" 2>&1 || true
+  local arq
+  for arq in "$CORPUS_DIR"/P*.txt; do
+    local nome
+    nome=$(basename "$arq")
+    sed "s/{{run_id}}/$RUN_ID/g" "$arq" >"$PACOTE/corpus/$nome"
+  done
+  local passa=0 falha=0 ns=0 v
+  for v in "${VEREDITOS[@]}"; do
+    case $v in
+      passa) passa=$((passa + 1)) ;;
+      falha) falha=$((falha + 1)) ;;
+      *) ns=$((ns + 1)) ;;
+    esac
+  done
+  jq -n \
+    --arg run_id "$RUN_ID" \
+    --arg inicio "$INICIO" --arg fim "$fim" \
+    --arg ts_nome "${E2E_TEST_SERVER_NOME:-GoToSocial}" \
+    --arg ts_versao "${E2E_TEST_SERVER_VERSAO:-$(versao_gts)}" \
+    --arg sut_nome "${E2E_SUT_NOME:-Trama}" \
+    --arg sut_versao "${E2E_SUT_VERSAO:-$(versao_trama)}" \
+    --argjson passa "$passa" --argjson falha "$falha" \
+    --argjson nao_suportado "$ns" \
+    '{run_id: $run_id, inicio: $inicio, fim: $fim,
+      estagio: "R",
+      test_server: {software: $ts_nome, versao: $ts_versao},
+      sut: {software: $sut_nome, versao: $sut_versao},
+      passos: {passa: $passa, falha: $falha,
+        nao_suportado: $nao_suportado}}' \
+    >"$PACOTE/rodada.json"
+  # a linha da tabela: acrescenta, nunca reescreve
+  local notas="" i
+  for i in 0 1 2 3 4 5 6 7 8 9 10; do
+    case ${VEREDITOS[$i]:-} in
+      "não suportado") notas="$notas passo $i: ${NOTAS[$i]:-}; " ;;
+      falha) notas="$notas passo $i FALHA: ${NOTAS[$i]:-}; " ;;
+    esac
+  done
+  [ -n "$notas" ] || notas="sem notas"
+  {
+    printf '| %s | R | %s %s | %s %s |' \
+      "$(date +%F)" \
+      "${E2E_TEST_SERVER_NOME:-GoToSocial}" "${E2E_TEST_SERVER_VERSAO:-$(versao_gts)}" \
+      "${E2E_SUT_NOME:-Trama}" "${E2E_SUT_VERSAO:-$(versao_trama)}"
+    for i in 0 1 2 3 4 5 6 7 8 9 10; do
+      printf ' %s |' "${VEREDITOS[$i]:-falha}"
+    done
+    printf ' %s |\n' "$notas"
+  } >>"$TABELA"
+}
+
+versao_gts() {
+  grep -oE 'gotosocial:[0-9]+\.[0-9]+\.[0-9]+' \
+    "$GTS_DIR/compose.yaml" 2>/dev/null \
+    | head -n 1 | cut -d: -f2 || printf '?'
+}
+versao_trama() {
+  local pino
+  pino=$(le_env "$TRAMA_DIR/.env" E2E_TRAMA_COMMIT)
+  [ -n "$pino" ] || pino=${E2E_TRAMA_COMMIT:-?}
+  printf '%s' "${pino:0:7}"
+}
+
+# ----------------------------------------------------------------
+# Execução
+# ----------------------------------------------------------------
+
+INICIO=$(date -Iseconds)
+pre_checagens
+mkdir -p "$PACOTE/transcricao" "$PACOTE/logs" "$PACOTE/corpus"
+: >"$PACOTE/passos.jsonl"
+
+if [ "${E2E_PULAR_PROVISIONAMENTO:-}" = "1" ]; then
+  DRV_A=${E2E_DRV_A:?E2E_DRV_A é obrigatório com E2E_PULAR_PROVISIONAMENTO=1}
+  DRV_B=${E2E_DRV_B:?E2E_DRV_B é obrigatório com E2E_PULAR_PROVISIONAMENTO=1}
+else
+  provisiona
+  monta_drivers
+fi
+
+CAP_A=$(drv_a capacidades)
+CAP_B=$(drv_b capacidades)
+
+passo0
+passo1
+passo2
+passo3
+passo4
+passo5
+passo6
+passo7
+passo8
+passo9
+passo10
+
+fecha_pacote "$(date -Iseconds)"
+
+printf 'rodada %s: pacote em %s\n' "$RUN_ID" "$PACOTE"
+FALHAS=0
+for v in "${VEREDITOS[@]}"; do
+  [ "$v" = "falha" ] && FALHAS=$((FALHAS + 1))
+done
+if [ "$FALHAS" -eq 0 ]; then
+  printf 'RODADA: SEM FALHAS\n'
+  exit 0
+fi
+printf 'RODADA: %d PASSO(S) FALHARAM\n' "$FALHAS"
+exit 1
