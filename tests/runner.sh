@@ -339,6 +339,16 @@ if [ -x "$PACOTE/bin/drv-a" ] && [ -x "$PACOTE/bin/drv-b" ]; then
 else
   falha "canário: wrappers do pacote"
 fi
+# e a forma da construção fica fixada (reforço da ph7):
+# o wrapper do pacote RESOLVE o token do .env do harness
+# na invocação — se um refactor voltar a embutir valor,
+# esta asserção cai antes mesmo da varredura
+if grep -q "sed -n 's/^E2E_GTS_TOKEN=" "$PACOTE/bin/drv-a" \
+  && grep -q "sed -n 's/^E2E_TRAMA_TOKEN=" "$PACOTE/bin/drv-b"; then
+  ok "canário: os wrappers resolvem o token do .env na invocação"
+else
+  falha "canário: os wrappers não resolvem o token na invocação"
+fi
 confere "canário: a tabela ganhou exatamente uma linha" \
   "$(grep -c '^| 20' "$T3/tabela.md")" "1"
 rm -rf "$T3"
