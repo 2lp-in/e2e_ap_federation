@@ -2,7 +2,7 @@
 # tests/runner.sh — testes do executor da coreografia
 # (runner/rodada.sh, ticket #6) SEM contêiner e sem
 # rede: a coreografia INTEIRA roda contra os stubs dos
-# dois lados, nas duas configurações que importam:
+# dois lados, nas configurações que importam:
 #
 #   1. falso × falso — o mundo onde tudo é suportado:
 #      os 11 passos passam, incluindo a confirmação
