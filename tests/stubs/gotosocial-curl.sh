@@ -109,6 +109,7 @@ URL=""
 TOKEN=""
 HDR_DATE=""
 HDR_SIGNATURE=""
+HDR_ACCEPT=""
 DADOS=""
 SAIDA=""
 FORMATO=""
@@ -129,6 +130,7 @@ while [ $# -gt 0 ]; do
         "Authorization: Bearer "*) TOKEN=${2#Authorization: Bearer } ;;
         "Date: "*) HDR_DATE=${2#Date: } ;;
         "Signature: "*) HDR_SIGNATURE=${2#Signature: } ;;
+        "Accept: "*) HDR_ACCEPT=${2#Accept: } ;;
       esac
       shift 2
       ;;
@@ -186,6 +188,10 @@ done
 # a URL de cada chamada também vai pro registro: é ela
 # que prova a derivação da URL a partir da porta (#20)
 printf 'url %s\n' "$URL" >>"$REDE/chamadas.log"
+# e o Accept da chamada (ticket #43): é ele que a
+# suíte confere pra saber que a busca do ator
+# declarou application/activity+json
+printf 'accept %s\n' "${HDR_ACCEPT:--}" >>"$REDE/chamadas.log"
 # e a assinatura, quando a chamada a carrega (ticket
 # #31): o keyId declarado vai pro registro — é ele que a
 # prova confere pra saber que a busca do ator foi

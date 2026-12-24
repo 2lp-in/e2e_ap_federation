@@ -153,6 +153,35 @@ export E2E_TIMEOUT_PROPAGACAO=15
 export TMPDIR="$TMP/host-tmp"
 
 FALHOU=0
+aceites_de() {
+  # aceites_de <log> <url>: imprime o Accept de cada
+  # chamada registrada àquela URL, um por linha, na
+  # ordem — o registro do stub pareia cada "url" com
+  # o "accept" que a segue (guarda do ticket #43)
+  local log=$1 alvo=$2 linha url_atual=""
+  while IFS= read -r linha; do
+    case $linha in
+      "url "*) url_atual=${linha#url } ;;
+      "accept "*)
+        if [ "$url_atual" = "$alvo" ]; then
+          printf '%s\n' "${linha#accept }"
+        fi
+        ;;
+    esac
+  done <"$log"
+}
+
+so_aceite_ap() {
+  # so_aceite_ap <log> <url>: sai 0 quando houve ao
+  # menos uma chamada à URL e TODAS declararam
+  # Accept: application/activity+json
+  local lista
+  lista=$(aceites_de "$1" "$2")
+  [ -n "$lista" ] \
+    && [ -z "$(printf '%s\n' "$lista" \
+      | grep -vxF 'application/activity+json')" ]
+}
+
 confere() {
   # confere <nome> <comando...>
   local nome=$1
@@ -357,6 +386,13 @@ confere "busca do ator assinada com a identidade-sonda" \
 # contagem antes de virar a próxima rodada viva perdida
 confere "toda busca do ator foi assinada (3 buscas, 3 assinaturas)" \
   bash -c "[ \$(grep -cxF 'url https://probe.local/users/alice' '$TMP/rede/chamadas.log') -eq 3 ] && [ \$(grep -c '^assinatura keyId=https://sonda\.local/users/sonda#main-key\$' '$TMP/rede/chamadas.log') -eq 3 ]"
+# e toda busca do ator declarou o Accept de
+# ActivityPub (guarda do ticket #43): é a metade da
+# negociação de conteúdo que o outro harness perdeu
+# — aqui ela sempre esteve certa, e a guarda a fixa
+confere "toda busca do ator declara Accept: application/activity+json (ticket #43)" \
+  so_aceite_ap "$TMP/rede/chamadas.log" \
+  https://probe.local/users/alice
 confere ".bancada existia antes do up (nasce do script)" \
   grep -q '^seq up bancada=presente$' \
   "$TMP/rede/docker.log"

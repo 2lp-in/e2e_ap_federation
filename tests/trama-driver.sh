@@ -41,6 +41,35 @@ falha() {
   printf 'FALHA %d - %s\n' "$TOTAL" "$1"
 }
 
+aceites_de() {
+  # aceites_de <log> <url>: imprime o Accept de cada
+  # chamada registrada àquela URL, um por linha, na
+  # ordem — o registro do stub pareia cada "url" com
+  # o "accept" que a segue (guarda do ticket #43)
+  local log=$1 alvo=$2 linha url_atual=""
+  while IFS= read -r linha; do
+    case $linha in
+      "url "*) url_atual=${linha#url } ;;
+      "accept "*)
+        if [ "$url_atual" = "$alvo" ]; then
+          printf '%s\n' "${linha#accept }"
+        fi
+        ;;
+    esac
+  done <"$log"
+}
+
+so_aceite_ap() {
+  # so_aceite_ap <log> <url>: sai 0 quando houve ao
+  # menos uma chamada à URL e TODAS declararam
+  # Accept: application/activity+json
+  local lista
+  lista=$(aceites_de "$1" "$2")
+  [ -n "$lista" ] \
+    && [ -z "$(printf '%s\n' "$lista" \
+      | grep -vxF 'application/activity+json')" ]
+}
+
 OUT=""
 ERR=""
 RC=0
@@ -183,6 +212,17 @@ if [ "$RC" -eq 0 ] && [ -f "$TMP/rede/curtidas/90/bia@tested.local" ]; then
   ok "curtir por corpus resolve o post do par pela descoberta AP"
 else
   falha "curtir por corpus (rc=$RC, err: $ERR)"
+fi
+
+# a guarda do ticket #43: a descoberta que o teste
+# acima exerceu buscou o ator do par — e toda busca
+# de ator do driver declara o Accept de ActivityPub
+# (a negociação de conteúdo responde 307 sem ele)
+if so_aceite_ap "$TMP/rede/chamadas.log" \
+  https://probe.local/users/alice; then
+  ok "toda busca do ator do par declara Accept: application/activity+json"
+else
+  falha "Accept na busca do ator do par: $(aceites_de "$TMP/rede/chamadas.log" https://probe.local/users/alice | tr '\n' ' ')"
 fi
 
 cap drv repostar "$REF_A_P1"
