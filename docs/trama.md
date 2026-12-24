@@ -595,6 +595,19 @@ molde das rodadas do tulipa-infra#303. Roteiro:
    entre os dois lados é barrada pelo fetcher do
    Trama na fonte — a rodada mede exatamente onde,
    com a transcrição no pacote.
+7. **Pendência cumprida (2026-12-24)**: a rodada
+   inaugural completou no sexto redespacho do
+   tulipa-infra#378, na main `511b975` — **RODADA:
+   SEM FALHAS**, exit 0, sem contorno manual. Os
+   dois provisionamentos verdes e a coreografia
+   executada: passos 0, 1 e 10 passam; passos 2–9
+   não suportados, com a causa raiz nomeada no
+   pacote (operação seguir não declarada pelo
+   lado b, no passo 2 — o buraco é do Trama,
+   trama#101). O pacote de auditoria está
+   arquivado como anexo do ticket #6 e a primeira
+   linha da tabela de interoperabilidade foi
+   entregue pelo ticket #47, preenchida do pacote.
 
 ## Decisões recusadas
 
