@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Primeira linha da tabela de
+  interoperabilidade (#47, entrega do e2e#6): a
+  rodada inaugural `trama-gts-inaugural-1`
+  (2026-12-24, Trama `63f0293` × GoToSocial
+  0.22.6) registrada na
+  `docs/INTEROPERABILIDADE.md` a partir do
+  pacote de auditoria arquivado no e2e#6 —
+  3 passam (passos 0, 1 e 10), 0 falham,
+  8 não suportados (passos 2–9; causa raiz:
+  operação seguir não declarada pelo lado b).
+
 ### Fixed
 - Correções pós-rodada inaugural na main `29887a7`
   (#45, do laudo do tulipa-infra#378): a primeira
