@@ -231,9 +231,10 @@ todas (mapa no ticket #19):
   erros são os nomeados do contrato
   (`ERR_DRIVER_ARGUMENTO`, `ERR_DRIVER_HTTP`,
   `ERR_DRIVER_RESPOSTA`, `ERR_DRIVER_TIMEOUT`).
-- `seguir` e `bloquear` resolvem o par pela busca
-  v2 com `resolve=true` (o caminho de federação
-  de verdade, não um atalho local); referências
+- `seguir` e `bloquear` resolvem o par pelo
+  lookup de conta da API (que resolve o handle
+  remoto por WebFinger, o caminho de federação de
+  verdade, não um atalho local); referências
   de post seguem o molde dos outros drivers:
   estado local primeiro, busca com resolve depois,
   sem presumir o formato de URI de ninguém.
