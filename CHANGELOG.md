@@ -8,6 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Investigação aprofundada no GoToSocial
+  (#59, decisão da Lumen de aprofundar antes de
+  decidir sobre o par pinado): o mecanismo que
+  o #57 não nomeou está identificado na fonte
+  oficial da 0.22.6 — a alice nasce
+  `locked=true` pelo default por desenho do
+  modelo de conta do GtS (a criação pela CLI
+  não define o campo e o default do banco é
+  `true`), o provisionamento da bancada nunca
+  a desbloqueia, e o worker `CreateFollowReq`
+  estaciona todo Follow de conta locked como
+  follow request pendente, sem relação, sem
+  `Accept` e sem erro. Não era um no-op: é
+  aprovação manual esperando uma aprovação que
+  a coreografia nunca dá. Classificação com
+  dono: comportamento por desenho do GtS,
+  induzido por condição do provisionamento da
+  bancada (dono = instrumento); experimento de
+  confirmação ao vivo e cardápio de decisões
+  registrados no #59 e no `docs/archelon.md`.
+  Sem código.
 - Registro da 3ª tentativa da rodada viva do
   archelon (#57, investigação sobre o pacote da
   tentativa, arquivado no e2e#19): com os dois
