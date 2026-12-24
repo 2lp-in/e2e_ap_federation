@@ -281,6 +281,52 @@ todas (mapa no ticket #19):
   coreografia inteira verde (o archelon declara
   as 13 operações) — quem decide é a suíte.
 
+## Executor (`runner/rodada.sh`, ticket #50)
+
+A rodada GoToSocial × archelon é a mesma
+coreografia da rodada inaugural, com o SUT
+selecionado pelo ambiente:
+
+- `E2E_SUT=archelon` escolhe o SUT; sem a variável,
+  o padrão é `trama` e o comportamento é
+  **idêntico** ao da rodada inaugural — a seleção
+  não muda nada do caminho do Trama (as
+  configurações antigas da suíte do runner provam).
+  Valor desconhecido morre nomeado
+  (`ERR_BANCADA_CONFIG`) nas pré-checagens, antes
+  de subir qualquer contêiner.
+- O que a seleção troca, e só isso: o diretório do
+  harness do SUT (`E2E_ARCHELON_DIRETORIO`), o
+  provisionamento chamado (o deste harness, com a
+  âncora `E2E_ARCHELON_DRIVER` e a CA do GoToSocial
+  como extra do bundle), o wrapper `drv-b` do
+  pacote (prefixo `E2E_ARCHELON_*`, token resolvido
+  do `.env` do harness na invocação — a tranca do
+  #37), as chaves da varredura de segredo do pacote
+  (no archelon, só o token: não há senha), o nome
+  do log do SUT no pacote (`archelon.log`), a
+  ordem da derrubada (o SUT antes do GoToSocial, a
+  régua do #41) e o nome/versão do SUT em
+  `rodada.json` e na linha da tabela (padrão:
+  `Archelon` e a versão da release do
+  `.env`/`env.example` do harness;
+  `E2E_SUT_NOME`/`E2E_SUT_VERSAO` continuam
+  vencendo quando passados).
+- A fiação conjunta é a mesma: a CA do SUT é
+  anexada ao bundle do GoToSocial com restart e a
+  espera nomeada do boot (`GTS_REINICIO_CONJUNTO`,
+  ticket #45) — quem reinicia paga a espera, com
+  qualquer SUT.
+- O veredito honesto esperado da configuração
+  offline (drivers reais sobre os stubs): a
+  coreografia inteira passa, porque o archelon
+  declara as 13 operações — diferente da rodada do
+  Trama, onde os passos 2–9 caem nomeados pela
+  lacuna do lumen/trama#101. Quem decide é a
+  suíte (`tests/runner.sh`, configurações do
+  archelon), e a rodada viva é quem confirma
+  contra os softwares de verdade.
+
 ## Pendência nomeada: a rodada viva (pós-merge, via AGY)
 
 A rodada viva GoToSocial × archelon **não** roda
