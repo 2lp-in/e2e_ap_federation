@@ -43,6 +43,32 @@
 #      afirmada aqui e na configuração 3 — quem usa a
 #      rede externa sai antes de quem a possui.
 #
+# E as duas configurações do archelon (ticket #50,
+# filho B do #19), o segundo SUT selecionável:
+#   8. gotosocial × archelon sem provisionamento —
+#      os drivers reais sobre os stubs: o archelon
+#      declara as 13 operações, então a coreografia
+#      roda INTEIRA e os 11 passos passam (o contraste
+#      com a configuração 2, onde o Trama derruba os
+#      passos 2–9 por lacuna nomeada); e o rodada.json
+#      nomeia o SUT pelos padrões do runner (Archelon
+#      + a versão da release), sem E2E_SUT_NOME/VERSAO.
+#   9. provisionamento real conjunto com o archelon —
+#      os dois provisionamentos sobre os stubs, com o
+#      download da release simulado: token do archelon
+#      fora do pacote (a varredura o cobre), a CA do
+#      archelon anexada ao bundle do GtS com restart,
+#      archelon.log no pacote e a derrubada archelon
+#      antes de GtS.
+#
+# E a correção da contagem da tabela (ticket #50): a
+# suíte copiava a tabela de verdade e afirmava o
+# TOTAL de linhas de dados — que era 1 enquanto a
+# tabela não tinha linha nenhuma. A primeira linha
+# real (ticket #47) quebrou a afirmação na main: a
+# forma certa é fotografar a contagem ANTES e afirmar
+# o DELTA (rodada verde: +1; rodada morta/suja: +0).
+#
 # E as três guardas do ticket #45, da rodada inaugural
 # na main 29887a7 (dois provisionamentos verdes pela
 # primeira vez, a coreografia executada — e o placar
@@ -71,9 +97,11 @@ RAIZ=$(cd "$(dirname "$0")/.." && pwd)
 STUB_DOCKER=$RAIZ/tests/stubs/docker.sh
 STUB_GTS=$RAIZ/tests/stubs/gotosocial-curl.sh
 STUB_TRAMA=$RAIZ/tests/stubs/trama-curl.sh
+STUB_ARCH=$RAIZ/tests/stubs/archelon-curl.sh
 DRV_FALSO=$RAIZ/drivers/falso/driver.sh
 DRV_GTS=$RAIZ/drivers/gotosocial/driver.sh
 DRV_TRAMA=$RAIZ/drivers/trama/driver.sh
+DRV_ARCH=$RAIZ/drivers/archelon/driver.sh
 RODADA=$RAIZ/runner/rodada.sh
 
 TOTAL=0
@@ -108,17 +136,29 @@ ordem_down() {
     | sed 's/.*projeto=//' | tr '\n' ' '
 }
 
+# linhas_tabela <tabela>: quantas linhas de dados a
+# tabela tem — a contagem que as configurações
+# fotografam ANTES da rodada pra afirmar o DELTA
+# depois (a correção do ticket #50: o total absoluto
+# quebrou quando a tabela ganhou a primeira linha
+# real, no ticket #47)
+linhas_tabela() {
+  grep -c '^| 20' "$1" 2>/dev/null || true
+}
+
 # mundo <dir>: a base comum (stub do docker no PATH,
 # harness copiados, tabela temporária, egress negado).
 mundo() {
   local tmp=$1
   mkdir -p "$tmp/bin" "$tmp/rede" "$tmp/saida" \
-    "$tmp/h-gts" "$tmp/h-trama"
+    "$tmp/h-gts" "$tmp/h-trama" "$tmp/h-archelon"
   cp "$STUB_DOCKER" "$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
   cp -r "$RAIZ/servidores/gotosocial/." "$tmp/h-gts/"
   cp -r "$RAIZ/servidores/trama/." "$tmp/h-trama/"
-  rm -f "$tmp/h-gts/.env" "$tmp/h-trama/.env"
+  cp -r "$RAIZ/servidores/archelon/." "$tmp/h-archelon/"
+  rm -f "$tmp/h-gts/.env" "$tmp/h-trama/.env" \
+    "$tmp/h-archelon/.env"
   cp "$RAIZ/docs/INTEROPERABILIDADE.md" "$tmp/tabela.md"
   # a sonda de egress: alcançar fora da rede FALHA
   cat >"$tmp/bin/egress" <<'EOF'
@@ -138,8 +178,10 @@ roda_runner() {
     E2E_SAIDA_DIR="$tmp/saida" \
     E2E_TABELA="$tmp/tabela.md" \
     E2E_SONDA_EGRESS="$tmp/bin/egress" \
+    E2E_SUT="${E2E_SUT:-trama}" \
     E2E_GTS_DIRETORIO="$tmp/h-gts" \
     E2E_TRAMA_DIRETORIO="$tmp/h-trama" \
+    E2E_ARCHELON_DIRETORIO="$tmp/h-archelon" \
     E2E_MEM_LIVRE_MB=999999 \
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
@@ -161,15 +203,21 @@ roda_runner_real() {
     E2E_SAIDA_DIR="$tmp/saida" \
     E2E_TABELA="$tmp/tabela.md" \
     E2E_SONDA_EGRESS="$tmp/bin/egress" \
+    E2E_SUT="${E2E_SUT:-trama}" \
     E2E_GTS_DIRETORIO="$tmp/h-gts" \
     E2E_TRAMA_DIRETORIO="$tmp/h-trama" \
+    E2E_ARCHELON_DIRETORIO="$tmp/h-archelon" \
     E2E_GTS_DRIVER="$DRV_GTS" \
     E2E_TRAMA_DRIVER="$DRV_TRAMA" \
+    E2E_ARCHELON_DRIVER="$DRV_ARCH" \
     E2E_GTS_STUB_REDE="$tmp/rede" \
     E2E_TRAMA_STUB_REDE="$tmp/rede" \
+    E2E_ARCHELON_STUB_REDE="$tmp/rede" \
     E2E_GTS_STUB_CURL="$STUB_GTS" \
     E2E_TRAMA_STUB_CURL="$STUB_TRAMA" \
+    E2E_ARCHELON_STUB_CURL="$STUB_ARCH" \
     E2E_TRAMA_STUB_DIR="$tmp/h-trama" \
+    E2E_ARCHELON_STUB_DIR="$tmp/h-archelon" \
     E2E_MEM_LIVRE_MB=999999 \
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
@@ -183,6 +231,7 @@ roda_runner_real() {
 
 T1=$(mktemp -d)
 mundo "$T1"
+ANTES1=$(linhas_tabela "$T1/tabela.md")
 mkdir -p "$T1/rede"
 cat >"$T1/bin/drv-a" <<EOF
 #!/usr/bin/env bash
@@ -239,7 +288,7 @@ else
   falha "falso×falso: transcrição/logs"
 fi
 confere "falso×falso: a tabela ganhou exatamente uma linha" \
-  "$(grep -c '^| 20' "$T1/tabela.md")" "1"
+  "$(linhas_tabela "$T1/tabela.md")" "$((ANTES1 + 1))"
 rm -rf "$T1"
 
 # ================================================================
@@ -248,6 +297,7 @@ rm -rf "$T1"
 
 T2=$(mktemp -d)
 mundo "$T2"
+ANTES2=$(linhas_tabela "$T2/tabela.md")
 mkdir -p "$T2/rede/contas" "$T2/rede/tokens" "$T2/estado-a" "$T2/estado-b"
 # o mundo do stub do GoToSocial: a alice existe e tem token
 printf 'alice\n' >"$T2/rede/contas/alice"
@@ -308,7 +358,7 @@ else
   falha "gts×trama: pacote não foi gerado: $OUT / $(cat "$T2/runner.err")"
 fi
 confere "gts×trama: a tabela ganhou exatamente uma linha" \
-  "$(grep -c '^| 20' "$T2/tabela.md")" "1"
+  "$(linhas_tabela "$T2/tabela.md")" "$((ANTES2 + 1))"
 if grep '^| 20' "$T2/tabela.md" | grep -q 'não suportado'; then
   ok "gts×trama: a linha da tabela registra os não suportados"
 else
@@ -334,6 +384,7 @@ rm -rf "$T2"
 
 T3=$(mktemp -d)
 mundo "$T3"
+ANTES3=$(linhas_tabela "$T3/tabela.md")
 mkdir -p "$T3/host-tmp" "$T3/trama-fake"
 # a rede da bancada existe quando o harness do
 # GoToSocial sobe (o compose a cria no up real; o stub
@@ -455,7 +506,7 @@ else
   falha "canário: os wrappers não resolvem o token na invocação"
 fi
 confere "canário: a tabela ganhou exatamente uma linha" \
-  "$(grep -c '^| 20' "$T3/tabela.md")" "1"
+  "$(linhas_tabela "$T3/tabela.md")" "$((ANTES3 + 1))"
 rm -rf "$T3"
 
 # ================================================================
@@ -472,6 +523,7 @@ rm -rf "$T3"
 
 T4=$(mktemp -d)
 mundo "$T4"
+ANTES4=$(linhas_tabela "$T4/tabela.md")
 mkdir -p "$T4/rede"
 CAN_TOK='canario-37-token-gts'
 printf 'E2E_GTS_SENHA_ALICE=canario-37-senha-alice\nE2E_GTS_TOKEN=%s\n' \
@@ -510,7 +562,7 @@ else
   ok "vazamento: o erro nomeado não carrega o valor do segredo"
 fi
 confere "vazamento: a tabela NÃO ganhou linha de pacote sujo" \
-  "$(grep -c '^| 20' "$T4/tabela.md")" "0"
+  "$(linhas_tabela "$T4/tabela.md")" "$ANTES4"
 rm -rf "$T4"
 
 # ================================================================
@@ -533,6 +585,7 @@ rm -rf "$T4"
 
 T5=$(mktemp -d)
 mundo "$T5"
+ANTES5=$(linhas_tabela "$T5/tabela.md")
 mkdir -p "$T5/host-tmp" "$T5/trama-fake"
 touch "$T5/rede/rede-bancada"
 git -C "$T5/trama-fake" init -q
@@ -581,7 +634,7 @@ else
   falha "falha de provisionamento: passos.jsonl inesperado: $(cat "$PACOTE/passos.jsonl" 2>/dev/null)"
 fi
 confere "falha de provisionamento: a tabela NÃO ganhou linha de rodada morta" \
-  "$(grep -c '^| 20' "$T5/tabela.md")" "0"
+  "$(linhas_tabela "$T5/tabela.md")" "$ANTES5"
 rm -rf "$T5"
 
 # ================================================================
@@ -732,6 +785,216 @@ else
   falha "causa: a linha da tabela sem a causa nomeada: $(grep '^| 20' "$T7/tabela.md")"
 fi
 rm -rf "$T7"
+
+# ================================================================
+# Configuração 8: gotosocial × archelon, sem
+# provisionamento — o segundo SUT selecionável
+# (ticket #50)
+# ================================================================
+# O mesmo pareamento da configuração 2, com o SUT
+# trocado: os drivers reais sobre os stubs, a rede
+# compartilhada dos dois mundos. O veredito honesto
+# é o OPOSTO do Trama: o archelon declara as 13
+# operações, então a coreografia roda inteira e os
+# 11 passos passam — nenhum "não suportado". E o
+# rodada.json nomeia o SUT pelos PADRÕES do runner
+# (sem E2E_SUT_NOME/E2E_SUT_VERSAO no ambiente):
+# Archelon, e a versão da release lida do harness.
+
+T8=$(mktemp -d)
+mundo "$T8"
+ANTES8=$(linhas_tabela "$T8/tabela.md")
+mkdir -p "$T8/rede/contas" "$T8/rede/tokens" "$T8/estado-a" "$T8/estado-b"
+printf 'alice\n' >"$T8/rede/contas/alice"
+TOK_A8=$(printf 'token-%s' alice)
+TOK_B8=$(printf 'token-%s' bia)
+printf 'alice@probe.local\n' >"$T8/rede/tokens/$TOK_A8"
+printf 'bia@tested.local\n' >"$T8/rede/tokens/$TOK_B8"
+printf '1\n' >"$T8/rede/contador"
+# o .env do harness do archelon, como o
+# provisionamento o deixaria: a versão da release e
+# o token da bia (a varredura do pacote o lê daqui)
+printf 'E2E_ARCHELON_VERSAO=26.12.9\nE2E_ARCHELON_TOKEN=%s\n' \
+  "$TOK_B8" >"$T8/h-archelon/.env"
+cat >"$T8/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_GTS_URL=https://probe.local
+export E2E_GTS_TOKEN=$TOK_A8
+export E2E_GTS_ESTADO=$T8/estado-a
+export E2E_GTS_CURL=$STUB_GTS
+export E2E_GTS_STUB_REDE=$T8/rede
+exec $DRV_GTS "\$@"
+EOF
+cat >"$T8/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_ARCHELON_URL=https://tested.local
+export E2E_ARCHELON_TOKEN=$TOK_B8
+export E2E_ARCHELON_ESTADO=$T8/estado-b
+export E2E_ARCHELON_CURL=$STUB_ARCH
+export E2E_ARCHELON_STUB_REDE=$T8/rede
+exec $DRV_ARCH "\$@"
+EOF
+chmod +x "$T8/bin/drv-a" "$T8/bin/drv-b"
+
+OUT=$(E2E_SUT=archelon \
+  E2E_DRV_A="$T8/bin/drv-a" E2E_DRV_B="$T8/bin/drv-b" \
+  roda_runner "$T8" rodada-archelon-1) && RC=0 || RC=$?
+PACOTE=$T8/saida/rodada-rodada-archelon-1
+
+confere "gts×archelon: o runner sai 0" "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "gts×archelon: o pacote existe com passos.jsonl"
+  confere "gts×archelon: 11 passos registrados" \
+    "$(wc -l <"$PACOTE/passos.jsonl" | tr -d ' ')" "11"
+  for p in 0 1 2 3 4 5 6 7 8 9 10; do
+    confere "gts×archelon: passo $p passa" \
+      "$(veredito "$PACOTE" "$p")" "passa"
+  done
+  confere "gts×archelon: placar do rodada.json é 11/0/0" \
+    "$(jq -r '"\(.passos.passa)/\(.passos.falha)/\(.passos.nao_suportado)"' "$PACOTE/rodada.json")" \
+    "11/0/0"
+  confere "gts×archelon: o rodada.json nomeia o SUT pelo padrão (Archelon)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Archelon"
+  confere "gts×archelon: a versão do SUT é a da release do harness" \
+    "$(jq -r .sut.versao "$PACOTE/rodada.json")" "26.12.9"
+  confere "gts×archelon: sem subida, nenhum down é invocado" \
+    "$(ordem_down "$T8/rede/docker.log")" ""
+else
+  falha "gts×archelon: pacote não foi gerado: $OUT / $(cat "$T8/runner.err")"
+fi
+confere "gts×archelon: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T8/tabela.md")" "$((ANTES8 + 1))"
+if grep '^| 20' "$T8/tabela.md" | grep -q 'Archelon 26.12.9'; then
+  ok "gts×archelon: a linha da tabela nomeia o SUT e a release"
+else
+  falha "gts×archelon: linha da tabela: $(grep '^| 20' "$T8/tabela.md" | tail -n 1)"
+fi
+rm -rf "$T8"
+
+# ================================================================
+# Configuração 9: provisionamento REAL conjunto com
+# o archelon (ticket #50) — o pacote sem segredo, a
+# fiação conjunta e a derrubada, com o SUT novo
+# ================================================================
+# A configuração 3 com o SUT trocado: os dois
+# provisionamentos rodam sobre os stubs e a rodada
+# fecha verde. O download da release do archelon é
+# simulado pelo curl falso no PATH (o tarball de
+# mentira cujo sha256 é o pino do .env do harness
+# copiado — o molde da suíte do provisionamento).
+# As afirmações: o token que o provisionamento do
+# archelon gerar NÃO está no pacote (a varredura o
+# cobre: no archelon a chave é só o token), a CA do
+# archelon é anexada ao bundle do GtS com o restart
+# conjunto, os logs do pacote são gotosocial.log +
+# archelon.log com conteúdo, coletados antes da
+# derrubada, e a ordem da derrubada é archelon antes
+# de GtS.
+
+T9=$(mktemp -d)
+mundo "$T9"
+ANTES9=$(linhas_tabela "$T9/tabela.md")
+mkdir -p "$T9/host-tmp" "$T9/pkg"
+touch "$T9/rede/rede-bancada"
+printf 'E2E_GTS_SENHA_ALICE=canario-50-senha-alice\nE2E_GTS_TOKEN=\n' \
+  >"$T9/h-gts/.env"
+# o tarball de mentira da release e o curl falso que
+# o serve (o molde de tests/provisionar-archelon.sh)
+printf '#!/bin/sh\n# archelon de mentira\n' >"$T9/pkg/archelon"
+chmod +x "$T9/pkg/archelon"
+tar -czf "$T9/archelon-release.tar.gz" -C "$T9/pkg" archelon
+PINO9=$(sha256sum "$T9/archelon-release.tar.gz" | cut -d' ' -f1)
+cat >"$T9/bin/curl" <<EOF
+#!/usr/bin/env bash
+destino=""
+url=""
+while [ \$# -gt 0 ]; do
+  case \$1 in
+    -o) destino=\$2; shift 2 ;;
+    http://*|https://*) url=\$1; shift ;;
+    *) shift ;;
+  esac
+done
+case \$url in
+  *archelon-*-linux-amd64.tar.gz)
+    cp "$T9/archelon-release.tar.gz" "\$destino"
+    exit 0
+    ;;
+esac
+printf 'curl falso: URL fora do pino: %s\n' "\$url" >&2
+exit 1
+EOF
+chmod +x "$T9/bin/curl"
+{
+  printf 'E2E_ARCHELON_VERSAO=26.12.9\n'
+  printf 'E2E_ARCHELON_SHA256=%s\n' "$PINO9"
+  printf 'E2E_ARCHELON_TOKEN=\n'
+} >"$T9/h-archelon/.env"
+
+OUT=$(E2E_SUT=archelon roda_runner_real "$T9" rodada-archelon-real-1) \
+  && RC=0 || RC=$?
+PACOTE=$T9/saida/rodada-rodada-archelon-real-1
+
+confere "archelon real: a rodada com provisionamento conjunto sai 0" "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "archelon real: o pacote existe com passos.jsonl"
+  confere "archelon real: passo 1 passa (provisionamento + P1)" \
+    "$(veredito "$PACOTE" 1)" "passa"
+  confere "archelon real: passo 10 passa (derrubada)" \
+    "$(veredito "$PACOTE" 10)" "passa"
+  confere "archelon real: a ordem da derrubada é archelon antes de GtS" \
+    "$(ordem_down "$T9/rede/docker.log")" "h-archelon h-gts "
+  if grep -q 'raiz-de-ca-de-mentira-da-bancada-h-archelon' \
+    "$T9/h-gts/.bancada/ca-raiz.crt"; then
+    ok "archelon real: a CA do archelon foi anexada ao bundle do GtS"
+  else
+    falha "archelon real: a CA do archelon não está no bundle do GtS"
+  fi
+  NRESTART9=$(grep -c 'seq restart gotosocial' "$T9/rede/docker.log" || true)
+  confere "archelon real: o restart conjunto é o segundo restart do GtS" \
+    "$NRESTART9" "2"
+  LINHA_LOG9=$(grep -n 'seq logs projeto=' "$T9/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  LINHA_DOWN9=$(grep -n 'seq down projeto=' "$T9/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  if [ -n "$LINHA_LOG9" ] && [ -n "$LINHA_DOWN9" ] \
+    && [ "$LINHA_LOG9" -lt "$LINHA_DOWN9" ]; then
+    ok "archelon real: os logs são coletados antes da derrubada"
+  else
+    falha "archelon real: ordem logs×down (logs na linha ${LINHA_LOG9:-nenhuma}, down na ${LINHA_DOWN9:-nenhuma})"
+  fi
+  if grep -q 'stub: log falso do projeto' "$PACOTE/logs/gotosocial.log" \
+    && grep -q 'stub: log falso do projeto' "$PACOTE/logs/archelon.log"; then
+    ok "archelon real: os logs do pacote são gotosocial.log + archelon.log, com conteúdo"
+  else
+    falha "archelon real: logs do pacote (gts: $(ls "$PACOTE/logs" 2>/dev/null | tr '\n' ' '))"
+  fi
+  confere "archelon real: o rodada.json nomeia o SUT pelo padrão (Archelon)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Archelon"
+  confere "archelon real: a versão do SUT é a da release" \
+    "$(jq -r .sut.versao "$PACOTE/rodada.json")" "26.12.9"
+else
+  falha "archelon real: pacote não foi gerado: $OUT / $(cat "$T9/runner.err")"
+fi
+TOK_B9=$(sed -n 's/^E2E_ARCHELON_TOKEN=//p' "$T9/h-archelon/.env" | tail -n 1)
+if [ -n "$TOK_B9" ]; then
+  ok "archelon real: o provisionamento gerou o token do archelon"
+else
+  falha "archelon real: o token não foi gerado no .env do harness"
+fi
+if [ -n "$TOK_B9" ] && grep -rqF "$TOK_B9" "$PACOTE" 2>/dev/null; then
+  falha "archelon real: o pacote contém o token do archelon (a varredura não o cobre)"
+else
+  ok "archelon real: o pacote não contém o token do archelon"
+fi
+if grep -q "sed -n 's/^E2E_ARCHELON_TOKEN=" "$PACOTE/bin/drv-b"; then
+  ok "archelon real: o wrapper drv-b resolve o token do archelon na invocação"
+else
+  falha "archelon real: o wrapper drv-b não resolve o token do archelon"
+fi
+confere "archelon real: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T9/tabela.md")" "$((ANTES9 + 1))"
+rm -rf "$T9"
 
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"
