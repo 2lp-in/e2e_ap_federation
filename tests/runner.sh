@@ -42,6 +42,28 @@
 #      #41): o down do Trama antes do do GoToSocial,
 #      afirmada aqui e na configuração 3 — quem usa a
 #      rede externa sai antes de quem a possui.
+#
+# E as três guardas do ticket #45, da rodada inaugural
+# na main 29887a7 (dois provisionamentos verdes pela
+# primeira vez, a coreografia executada — e o placar
+# 2 passam/9 falham de defeitos do caminho do runner):
+#   6. o boot pós-restart conjunto — com as raízes de
+#      CA distintas por harness (stub do docker), o
+#      append e o restart conjunto do provisiona()
+#      acontecem de verdade na configuração 3, que
+#      também afirma a coleta de logs ANTES da
+#      derrubada (a ordem na sequência do stub) e o
+#      conteúdo dos logs do pacote; e a configuração 6
+#      arma o knob E2E_STUB_BOOT_FALHA_ATE: a API do
+#      GtS responde 503 em tudo depois do restart até
+#      as sondas de boot confirmarem — sem a espera
+#      nomeada do runner, o passo 1 bate no 503 e cai;
+#   7. a causa nomeada — um driver que falha no postar
+#      com ruído de compose no stderr ANTES da linha
+#      ERR_DRIVER_*: o passos.jsonl e a tabela têm que
+#      registrar a causa nomeada que viaja pelo arquivo
+#      .err, não o vazio do subshell nem a primeira
+#      linha cega.
 
 set -u
 
@@ -358,6 +380,47 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
   # rodada inaugural na main 909c472 deixou uma)
   confere "canário: a ordem da derrubada é Trama antes de GtS" \
     "$(ordem_down "$T3/rede/docker.log")" "h-trama h-gts "
+  # o append e o restart conjunto aconteceram (ticket
+  # #45): com a raiz de CA distinta por harness, a
+  # linha da CA do Trama NÃO consta do bundle do GtS —
+  # o runner a anexa e reinicia o daemon. É o segundo
+  # restart da sequência (o primeiro é o do create da
+  # alice, ticket #27). Sem raízes distintas, este
+  # caminho inteiro era invisível offline.
+  if grep -q 'raiz-de-ca-de-mentira-da-bancada-h-trama' \
+    "$T3/h-gts/.bancada/ca-raiz.crt"; then
+    ok "canário: a CA do Trama foi anexada ao bundle do GtS"
+  else
+    falha "canário: a CA do Trama não está no bundle do GtS"
+  fi
+  NRESTART3=$(grep -c 'seq restart gotosocial' "$T3/rede/docker.log" || true)
+  confere "canário: o restart conjunto é o segundo restart do GtS" \
+    "$NRESTART3" "2"
+  # a coleta de logs vem ANTES da derrubada (ticket
+  # #45): coletar depois do down -v é coletar de
+  # contêiner removido — os logs do pacote da rodada
+  # inaugural na main 29887a7 saíram com 0 bytes. A
+  # ordem é a da sequência do stub, e o conteúdo dos
+  # logs do pacote é o que o stub serviu.
+  LINHA_LOG3=$(grep -n 'seq logs projeto=' "$T3/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  LINHA_DOWN3=$(grep -n 'seq down projeto=' "$T3/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  if [ -n "$LINHA_LOG3" ] && [ -n "$LINHA_DOWN3" ] \
+    && [ "$LINHA_LOG3" -lt "$LINHA_DOWN3" ]; then
+    ok "canário: os logs são coletados antes da derrubada"
+  else
+    falha "canário: ordem logs×down (logs na linha ${LINHA_LOG3:-nenhuma}, down na ${LINHA_DOWN3:-nenhuma})"
+  fi
+  NLOGS3=$(grep -c 'seq logs projeto=' "$T3/rede/docker.log" || true)
+  confere "canário: os logs dos dois projetos foram coletados" \
+    "$NLOGS3" "2"
+  if grep -q 'stub: log falso do projeto' "$PACOTE/logs/gotosocial.log" \
+    && grep -q 'stub: log falso do projeto' "$PACOTE/logs/trama.log"; then
+    ok "canário: os logs do pacote têm o conteúdo dos serviços"
+  else
+    falha "canário: logs do pacote sem o conteúdo dos serviços"
+  fi
 else
   falha "canário: pacote não foi gerado: $OUT / $(cat "$T3/runner.err")"
 fi
@@ -520,6 +583,155 @@ fi
 confere "falha de provisionamento: a tabela NÃO ganhou linha de rodada morta" \
   "$(grep -c '^| 20' "$T5/tabela.md")" "0"
 rm -rf "$T5"
+
+# ================================================================
+# Configuração 6: o boot pós-restart conjunto — a
+# espera nomeada do ticket #45, com a janela de boot
+# armada (E2E_STUB_BOOT_FALHA_ATE)
+# ================================================================
+# O provisiona() do runner anexa a CA do Trama ao
+# bundle do GtS e reinicia o daemon — e a primeira
+# versão voltava no Started, sem esperar o boot: o
+# passo 1 batia no Caddy com o GtS ainda subindo e
+# levava 503 (a rodada inaugural na main 29887a7:
+# 2 passam, 9 falham, todos dependentes do passo 1).
+# Aqui a rodada é a de provisionamento real da
+# configuração 3, com o knob armado: depois de cada
+# restart do gotosocial, a API do stub responde 503
+# em tudo até as sondas de /api/v1/instance
+# consumirem a janela. Sem a espera
+# GTS_REINICIO_CONJUNTO do runner, é o passo 1 quem
+# encontra o 503; com ela, a rodada só avança com o
+# boot confirmado e fecha verde.
+
+T6=$(mktemp -d)
+mundo "$T6"
+mkdir -p "$T6/host-tmp" "$T6/trama-fake"
+touch "$T6/rede/rede-bancada"
+git -C "$T6/trama-fake" init -q
+printf 'trama de mentira\n' >"$T6/trama-fake/README.md"
+git -C "$T6/trama-fake" add README.md
+git -C "$T6/trama-fake" -c user.email=t@t -c user.name=t \
+  commit -qm 'commit pinado'
+PINO6=$(git -C "$T6/trama-fake" rev-parse HEAD)
+printf 'E2E_GTS_SENHA_ALICE=canario-45-senha-alice\nE2E_GTS_TOKEN=\n' \
+  >"$T6/h-gts/.env"
+{
+  printf 'E2E_TRAMA_REPO=%s\n' "$T6/trama-fake"
+  printf 'E2E_TRAMA_COMMIT=%s\n' "$PINO6"
+  printf 'E2E_TRAMA_SENHA_BIA=canario-45-senha-bia\n'
+  printf 'E2E_TRAMA_TOKEN=\n'
+} >"$T6/h-trama/.env"
+
+export E2E_STUB_BOOT_FALHA_ATE=2
+OUT=$(roda_runner_real "$T6" rodada-boot-1) && RC=0 || RC=$?
+unset E2E_STUB_BOOT_FALHA_ATE
+PACOTE=$T6/saida/rodada-rodada-boot-1
+
+confere "boot: a rodada com a janela de boot armada sai 0" "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "boot: o pacote existe com passos.jsonl"
+  confere "boot: passo 1 passa (o postar só bate com o daemon de pé)" \
+    "$(veredito "$PACOTE" 1)" "passa"
+  confere "boot: passo 10 passa (derrubada)" \
+    "$(veredito "$PACOTE" 10)" "passa"
+else
+  falha "boot: pacote não foi gerado: $OUT / $(cat "$T6/runner.err")"
+fi
+NRESTART6=$(grep -c 'seq restart gotosocial' "$T6/rede/docker.log" || true)
+confere "boot: o restart conjunto aconteceu (2 restarts na sequência)" \
+  "$NRESTART6" "2"
+# e a espera nomeada fica registrada no pacote
+# (reforço da ph7): o registro do esperar mora no
+# log de provisionamento do pacote — é a evidência
+# de que a rodada esperou o boot, e com o gatilho
+# nomeado, não um sleep disfarçado
+if grep -q 'GTS_REINICIO_CONJUNTO: confirmado' \
+  "$PACOTE/logs/provisionamento.log"; then
+  ok "boot: a espera GTS_REINICIO_CONJUNTO está registrada no pacote"
+else
+  falha "boot: sem o registro da espera nomeada no log do pacote"
+fi
+# as sondas de instance da rodada: o boot do
+# provisionamento (1, sem janela), o reinício
+# pós-create com a janela armada (2 falhas + a
+# confirmação) e o reinício conjunto, idem — sem a
+# espera do runner, as três últimas não existem e é
+# o passo 1 quem encontra o 503
+NINST6=$(grep -c 'url https://probe.local/api/v1/instance' \
+  "$T6/rede/chamadas.log" || true)
+if [ "$NINST6" -ge 7 ]; then
+  ok "boot: as sondas de instance consumiram as duas janelas ($NINST6 chamadas)"
+else
+  falha "boot: sondas de instance de menos ($NINST6; esperado ≥ 7)"
+fi
+rm -rf "$T6"
+
+# ================================================================
+# Configuração 7: a causa nomeada viaja pelo arquivo
+# .err (ticket #45)
+# ================================================================
+# A ação de driver roda em subshell (a substituição
+# de comando que captura a saída): a variável de
+# último erro que o _drv gravava não persistia no
+# pai, e o passos.jsonl registrava "ação saiu 2: "
+# SEM a causa — e a leitura alternativa, head -n 1
+# do stderr, pegaria o ruído do compose antes do
+# erro. Aqui o driver A falha no postar com o ruído
+# ("Creating …") ANTES da linha nomeada: a evidência
+# do passo 1 e a linha da tabela têm que carregar a
+# causa ERR_DRIVER_ESTADO, lida do arquivo
+# transcricao/.a.err — nem o vazio, nem o ruído.
+
+T7=$(mktemp -d)
+mundo "$T7"
+mkdir -p "$T7/rede"
+cat >"$T7/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = postar ]; then
+  printf ' Container bancada-sonda  Creating\n' >&2
+  printf ' Container bancada-sonda  Created\n' >&2
+  printf 'ERR_DRIVER_ESTADO: HTTP 503 (falha plantada do ticket #45)\n' >&2
+  exit 2
+fi
+export E2E_FALSO_REDE=$T7/rede
+exec $DRV_FALSO "\$@"
+EOF
+cat >"$T7/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T7/rede
+exec $DRV_FALSO "\$@"
+EOF
+chmod +x "$T7/bin/drv-a" "$T7/bin/drv-b"
+
+OUT=$(E2E_DRV_A="$T7/bin/drv-a" E2E_DRV_B="$T7/bin/drv-b" \
+  E2E_TEST_SERVER_NOME="Falso" E2E_SUT_NOME="Falso" \
+  roda_runner "$T7" rodada-causa-1) && RC=0 || RC=$?
+PACOTE=$T7/saida/rodada-rodada-causa-1
+
+confere "causa: a rodada com passo falho sai 1" "$RC" "1"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "causa: o pacote existe com passos.jsonl"
+  confere "causa: passo 1 é falha" \
+    "$(veredito "$PACOTE" 1)" "falha"
+  EVID7=$(jq -r 'select(.passo == 1) | .evidencia' "$PACOTE/passos.jsonl")
+  case $EVID7 in
+    *"ERR_DRIVER_ESTADO: HTTP 503"*)
+      ok "causa: a evidência do passo 1 é a causa nomeada"
+      ;;
+    *)
+      falha "causa: evidência do passo 1 sem a causa nomeada: '$EVID7'"
+      ;;
+  esac
+else
+  falha "causa: pacote não foi gerado: $OUT / $(cat "$T7/runner.err")"
+fi
+if grep '^| 20' "$T7/tabela.md" | grep -q 'ERR_DRIVER_ESTADO'; then
+  ok "causa: a linha da tabela carrega a causa nomeada"
+else
+  falha "causa: a linha da tabela sem a causa nomeada: $(grep '^| 20' "$T7/tabela.md")"
+fi
+rm -rf "$T7"
 
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"

@@ -8,6 +8,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Correções pós-rodada inaugural na main `29887a7`
+  (#45, do laudo do tulipa-infra#378): a primeira
+  rodada com os dois provisionamentos verdes e a
+  coreografia executada fechou 2 passam/9 falham por
+  três defeitos do runner. (1) O `provisiona()`
+  reinicia o GoToSocial depois de anexar a CA do
+  Trama ao bundle e voltava no `Started`, **sem
+  esperar o boot**: o passo 1 batia no daemon ainda
+  subindo (`HTTP 503`) e os passos 2–9 caíam como
+  dependentes. Agora a espera nomeada
+  `GTS_REINICIO_CONJUNTO` (sonda
+  `GET /api/v1/instance` pelo wrapper da sonda)
+  segura o provisionamento até o daemon responder;
+  boot não confirmado é
+  `ERR_BANCADA_PROVISIONAMENTO`. (2) Os logs do
+  pacote eram coletados no fechamento, **depois**
+  da derrubada do passo 10 — contêiner removido não
+  tem log, e `gotosocial.log`/`trama.log` saíram com
+  0 bytes; a coleta virou `coleta_logs`, chamada
+  pelo passo 10 **antes** de derrubar. (3) A causa
+  da falha de driver se perdia: a ação roda em
+  subshell e a variável de último erro não persistia
+  no pai — o `passos.jsonl` e a tabela registravam
+  `ação saiu 2: ` sem causa; o `ultimo_erro` agora
+  lê a causa do arquivo `transcricao/.<lado>.err`,
+  pela linha nomeada `ERR_*` (ou a última
+  significativa), nunca pela primeira cega. As
+  guardas: os stubs ganham a raiz de CA distinta por
+  harness (com a mesma raiz de mentira, o append e o
+  restart conjunto nunca aconteciam offline — o
+  caminho era invisível), a janela de boot
+  `E2E_STUB_BOOT_FALHA_ATE` (a API responde 503 em
+  tudo pós-restart até as sondas de `instance`
+  confirmarem), o registro `seq logs projeto=` pra
+  ordem coleta×derrubada e a configuração da causa
+  nomeada com ruído de compose antes do erro.
 - Correção pós-rodada inaugural na main `58b4632`
   (#43, do laudo do tulipa-infra#378): o
   provisionamento do Trama buscava as superfícies

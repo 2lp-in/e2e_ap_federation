@@ -17,6 +17,16 @@
 #       não gerou o arquivo — a corrida do TRAMA_CA da
 #       rodada inaugural na main 909c472, ticket #41),
 #       registradas como `cp falhou` no docker.log.
+#       O corpo do certificado carrega o harness do
+#       destino (ticket #45): no mundo real cada Caddy
+#       gera a SUA PKI, então a raiz de um harness nunca
+#       é a do outro — com a mesma raiz de mentira nos
+#       dois, a linha da CA do Trama já constava do
+#       bundle do GtS e o append + restart conjunto do
+#       runner nunca aconteciam offline: o caminho
+#       inteiro era invisível pras suítes, e foi assim
+#       que o defeito do restart sem espera de boot
+#       passou (rodada inaugural na main 29887a7).
 #   docker compose exec -T gotosocial <bin> admin account
 #     create --username U --email E --password P
 #     → registra a conta no mundo do stub da API
@@ -35,6 +45,21 @@
 #   docker compose restart <servico>
 #     → registra na sequência e limpa o cache-sujo: o
 #       daemon relê o banco e volta a enxergar a conta.
+#       E o boot leva tempo (ticket #45): com o knob
+#       E2E_STUB_BOOT_FALHA_ATE=N, o restart do
+#       gotosocial arma a janela de boot na rede
+#       (boot-falhas-restantes=N) — enquanto ela dura,
+#       o stub da API responde 503 em tudo, até as
+#       sondas de /api/v1/instance a consumirem: é o
+#       daemon fora do ar que a rodada inaugural na
+#       main 29887a7 encontrou no passo 1, quando o
+#       runner voltava do restart conjunto sem esperar
+#       o boot.
+#   docker compose logs
+#     → registra `seq logs projeto=` na sequência (é
+#       ela que a prova usa pra conferir a ORDEM da
+#       coleta — antes da derrubada, ticket #45) e
+#       imprime o log falso do projeto.
 #   A sequência das chamadas estruturais (up, exec create,
 #   restart, down) é registrada em
 #   E2E_GTS_STUB_REDE/docker.log como linhas `seq ...`:
@@ -224,6 +249,12 @@ case "${1:-}" in
     exit 0
     ;;
   logs)
+    # o projeto da invocação, como no down: é a
+    # sequência logs×down que a prova do ticket #45
+    # confere (coletar antes de derrubar)
+    printf 'seq logs projeto=%s\n' \
+      "$(basename "$(dirname "${ARQ_COMPOSE:-desconhecido}")")" \
+      >>"$REDE/docker.log"
     printf 'stub: log falso do projeto\n'
     exit 0
     ;;
@@ -256,6 +287,14 @@ case "${1:-}" in
     # caddy, por exemplo) não toca no cache dele.
     if [ "${1:-}" = "gotosocial" ]; then
       rm -f "$REDE/cache-sujo"
+      # e o boot leva tempo (ticket #45): com o knob
+      # armado, a janela de boot é (re)armada a cada
+      # restart — a API do stub responde 503 em tudo
+      # até as sondas de instance a consumirem
+      if [ "${E2E_STUB_BOOT_FALHA_ATE:-0}" -gt 0 ]; then
+        printf '%s' "$E2E_STUB_BOOT_FALHA_ATE" \
+          >"$REDE/boot-falhas-restantes"
+      fi
     fi
     exit 0
     ;;
@@ -289,8 +328,14 @@ case "${1:-}" in
         "${1:-}" >&2
       exit 1
     fi
+    # a raiz é DESTE harness (ticket #45): o projeto sai
+    # do destino (<harness>/.bancada/ca-raiz.crt), que é
+    # quem o cp de cada provisionamento recebe — no
+    # mundo real, cada Caddy gera a sua PKI e as raízes
+    # dos dois harnesses nunca coincidem
+    projeto_cp=$(basename "$(dirname "$(dirname "$destino")")")
     printf '%s\n' '-----BEGIN CERTIFICATE-----' \
-      'raiz-de-ca-de-mentira-da-bancada' \
+      "raiz-de-ca-de-mentira-da-bancada-$projeto_cp" \
       '-----END CERTIFICATE-----' >"$destino"
     # o daemon preserva o modo do arquivo de origem
     # (0600 na PKI do Caddy): a extração nasce ilegível

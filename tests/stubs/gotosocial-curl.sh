@@ -91,6 +91,18 @@
 #   É a causa raiz da 6ª rodada do tulipa-infra#303: sem
 #   esta simulação, o stub entregava o ator pra sonda
 #   anônima e a busca sem assinatura passava invisível.
+# - A JANELA DE BOOT (ticket #45): restart de daemon não
+#   é instantâneo no mundo real — o stub do docker arma
+#   boot-falhas-restantes (knob E2E_STUB_BOOT_FALHA_ATE)
+#   a cada restart do gotosocial, e enquanto a marca
+#   existir TODA a API responde 503; só a sonda de boot
+#   (/api/v1/instance) consome a janela, uma falha por
+#   sonda, e a sonda seguinte ao esgotamento confirma o
+#   boot e limpa a marca. É a causa raiz do placar da
+#   rodada inaugural na main 29887a7 (2 passam, 9
+#   falham): sem a simulação, o stub respondia 200 na
+#   primeira chamada pós-restart e o runner sem espera
+#   de boot passava invisível.
 
 set -u
 
@@ -524,6 +536,34 @@ inferir_corpus() {
   done
   return 1
 }
+
+# ----------------------------------------------------------------
+# A janela de boot pós-restart (ticket #45): o stub do
+# docker arma boot-falhas-restantes=N a cada restart do
+# gotosocial com o knob E2E_STUB_BOOT_FALHA_ATE — e
+# daemon reiniciando não responde: TODA chamada leva
+# 503 enquanto a janela durar. Quem consome a janela é
+# a sonda de boot (GET /api/v1/instance): as N primeiras
+# falham (e decrementam); a seguinte limpa a marca e cai
+# no atendimento normal, com a API de volta. Sem sonda
+# de boot, a janela nunca fecha — foi o passo 1 da
+# rodada inaugural na main 29887a7: o runner voltou do
+# restart conjunto sem esperar e o postar bateu no 503.
+# ----------------------------------------------------------------
+
+if [ -f "$REDE/boot-falhas-restantes" ]; then
+  if [ "$CAMINHO" = "/api/v1/instance" ]; then
+    restantes=$(cat "$REDE/boot-falhas-restantes")
+    if [ "$restantes" -gt 0 ]; then
+      printf '%s' $((restantes - 1)) \
+        >"$REDE/boot-falhas-restantes"
+      erro_json 503 "o daemon ainda está subindo (stub do boot)"
+    fi
+    rm -f "$REDE/boot-falhas-restantes"
+  else
+    erro_json 503 "o daemon ainda está subindo (stub do boot)"
+  fi
+fi
 
 # ----------------------------------------------------------------
 # Superfície pública (sem token)
