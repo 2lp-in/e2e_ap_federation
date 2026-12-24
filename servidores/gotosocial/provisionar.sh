@@ -142,6 +142,25 @@
 # antes do boot: divergência ou allowlist ausente é
 # ERR_PROVISIONAMENTO_REDE.
 #
+# Destrave da alice (ticket #62, do mecanismo
+# identificado no ticket #59): a conta criada pela CLI
+# nasce LOCKED por desenho do GoToSocial 0.22.6 — o
+# `admin account create` monta a conta sem o campo
+# Locked e o modelo o declara com default:true (a suíte
+# do próprio GtS o afirma) — e com o alvo locked, o
+# worker do Follow grava o FollowRequest e retorna em
+# silêncio: sem relação, sem Accept, sem erro, sem log
+# (a 3ª tentativa da rodada viva do archelon,
+# tulipa-infra#406, mediu; o #59 nomeou). A coreografia
+# não aprova pedido nenhum, então a bancada roda com a
+# alice destravada por desenho: a seção 4, logo depois
+# do perfil, manda `locked=false` pelo
+# update_credentials no token dela e AFIRMA o resultado
+# pelo verify_credentials — locked tem que voltar false
+# antes de o test server ser declarado pronto, senão a
+# morte é ERR_PROVISIONAMENTO_DESTRAVE. Destrave sem
+# afirmação seria o mesmo silêncio com outro nome.
+#
 # Permissões (ticket #24, pós-3ª rodada do
 # tulipa-infra#303): a sonda roda como uid 100
 # (curlimages/curl) e lê/escreve os artefatos montados
@@ -596,6 +615,32 @@ cod=$("$CURL" -sS --max-time 30 -X PATCH \
 [ "$cod" = "200" ] \
   || morrer PERFIL "update_credentials devolveu $cod"
 printf 'ok - perfil fixo aplicado\n'
+
+# o destrave da alice (ticket #62): ela nasceu locked
+# por desenho (cabeçalho deste script) — o destrave é
+# pela API, no token dela, e é AFIRMADO na sequência
+# pelo verify_credentials: locked tem que voltar false,
+# senão a morte é nomeada AQUI, nunca o test server
+# declarado pronto com a alice trancada em silêncio
+cod=$("$CURL" -sS --max-time 30 -X PATCH \
+  "$URL/api/v1/accounts/update_credentials" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "locked=false" \
+  -o "$CORPO" -w '%{http_code}')
+[ "$cod" = "200" ] \
+  || morrer DESTRAVE "update_credentials com locked=false devolveu $cod"
+cod=$(cod_http GET "$URL/api/v1/accounts/verify_credentials" \
+  -H "Authorization: Bearer $TOKEN")
+[ "$cod" = "200" ] \
+  || morrer DESTRAVE "verify_credentials devolveu $cod na afirmação do destrave"
+# (sem `//` do jq: ele trata false como vazio e a
+# afirmação leria "ausente" justamente no destrave bom)
+LOCKED=$(jq -r 'if .locked == false then "false"
+  elif .locked == true then "true"
+  else "ausente" end' "$CORPO")
+[ "$LOCKED" = "false" ] \
+  || morrer DESTRAVE "a alice segue com locked=${LOCKED} depois do update_credentials — o destrave não pegou, e o Follow do passo 2 estacionaria como FollowRequest em silêncio (ticket #59)"
+printf 'ok - alice destravada e afirmada (locked=false)\n'
 
 # ----------------------------------------------------------------
 # 5. P1 publicado — pelo driver, o caminho da coreografia
