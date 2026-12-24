@@ -327,13 +327,30 @@ export E2E_TRAMA_CURL=$WRAPPER
 
 sonda() { "$WRAPPER" -sS -o /dev/null -w '%{http_code}' "$1" 2>/dev/null; }
 
+# sonda_ap <url>: a mesma sonda, declarando o Accept
+# de ActivityPub. As superfícies AP do SUT fazem
+# negociação de conteúdo: sem o cabeçalho, respondem
+# 307 pra / com corpo vazio em vez do documento
+# (ticket #43) — foi assim que a rodada inaugural na
+# main 58b4632 morreu na confirmação do ator, com a
+# espera queimando os 60s contra um redirecionamento.
+# Os outros chamadores da mesma superfície já o
+# mandavam (a busca assinada do ator no harness do
+# GoToSocial, o http_publico do driver); as buscas
+# fora da classe (saúde, WebFinger) ficam na sonda
+# simples — Accept de AP nelas seria ruído.
+sonda_ap() {
+  "$WRAPPER" -sS -o /dev/null -w '%{http_code}' \
+    -H 'Accept: application/activity+json' "$1" 2>/dev/null
+}
+
 passo "TRAMA_BOOT"
 esperar TRAMA_BOOT \
   '[ "$(sonda https://tested.local/healthz)" = "200" ]' \
   "$TIMEOUT_BOOT"
 
 ator_pronto() {
-  [ "$(sonda https://tested.local/ap/actor)" = "200" ]
+  [ "$(sonda_ap https://tested.local/ap/actor)" = "200" ]
 }
 
 if ! ator_pronto; then
@@ -351,7 +368,9 @@ esperar TRAMA_WEBFINGER \
 
 passo "TRAMA_ATOR"
 esperar TRAMA_ATOR ator_pronto "$TIMEOUT_PROPAGACAO"
-ATOR=$("$WRAPPER" -sS https://tested.local/ap/actor)
+ATOR=$("$WRAPPER" -sS \
+  -H 'Accept: application/activity+json' \
+  https://tested.local/ap/actor)
 printf '%s' "$ATOR" | grep -q 'publicKey' \
   || erro ERR_PROVISIONAMENTO_ATOR \
     "o ator público não traz publicKey: $ATOR"
@@ -395,7 +414,7 @@ export E2E_TRAMA_TOKEN=$TOKEN_ATUAL
 
 passo "TRAMA_OUTBOX"
 esperar TRAMA_OUTBOX \
-  '[ "$(sonda https://tested.local/ap/outbox)" = "200" ]' \
+  '[ "$(sonda_ap https://tested.local/ap/outbox)" = "200" ]' \
   "$TIMEOUT_PROPAGACAO"
 
 printf 'PROVISIONAMENTO TRAMA: VERDE\n'

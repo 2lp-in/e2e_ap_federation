@@ -17,6 +17,11 @@
 # TRAMA_CA — a CA que aparece só na N-ésima tentativa
 # provisiona verde, e a que nunca aparece morre
 # ERR_PROVISIONAMENTO_CA depois de esgotada a espera.
+# E a guarda do ticket #43: as buscas às superfícies
+# AP do SUT (ator e outbox) declaram o Accept de
+# ActivityPub, conferido pelo registro de cabeçalhos
+# do stub — sem ele, a negociação de conteúdo do
+# Trama responde 307 e a confirmação do ator morre.
 # Sem contêiner e sem rede: a prova viva é a rodada
 # no obizero (docs/trama.md).
 
@@ -65,6 +70,35 @@ falha() {
   printf 'FALHA %d - %s\n' "$TOTAL" "$1"
 }
 
+aceites_de() {
+  # aceites_de <log> <url>: imprime o Accept de cada
+  # chamada registrada àquela URL, um por linha, na
+  # ordem — o registro do stub pareia cada "url" com
+  # o "accept" que a segue (guarda do ticket #43)
+  local log=$1 alvo=$2 linha url_atual=""
+  while IFS= read -r linha; do
+    case $linha in
+      "url "*) url_atual=${linha#url } ;;
+      "accept "*)
+        if [ "$url_atual" = "$alvo" ]; then
+          printf '%s\n' "${linha#accept }"
+        fi
+        ;;
+    esac
+  done <"$log"
+}
+
+so_aceite_ap() {
+  # so_aceite_ap <log> <url>: sai 0 quando houve ao
+  # menos uma chamada à URL e TODAS declararam
+  # Accept: application/activity+json
+  local lista
+  lista=$(aceites_de "$1" "$2")
+  [ -n "$lista" ] \
+    && [ -z "$(printf '%s\n' "$lista" \
+      | grep -vxF 'application/activity+json')" ]
+}
+
 roda_prov() {
   PATH="$TMP/bin:$PATH" \
     TMPDIR="$TMP/mk" \
@@ -85,6 +119,38 @@ if [ "$RC" -eq 0 ] \
   ok "provisionamento verde sobre os stubs"
 else
   falha "provisionamento (rc=$RC): $OUT / $(cat "$TMP/prov.err")"
+fi
+
+# a guarda do ticket #43: as buscas às superfícies AP
+# do SUT (o ator e a outbox) declaram o Accept de
+# ActivityPub — sem ele, a negociação de conteúdo do
+# Trama responde 307 e a rodada viva morre na
+# confirmação do ator
+if so_aceite_ap "$TMP/rede/chamadas.log" \
+  https://tested.local/ap/actor; then
+  ok "toda busca do ator declara Accept: application/activity+json"
+else
+  falha "Accept na busca do ator: $(aceites_de "$TMP/rede/chamadas.log" https://tested.local/ap/actor | tr '\n' ' ')"
+fi
+
+if so_aceite_ap "$TMP/rede/chamadas.log" \
+  https://tested.local/ap/outbox; then
+  ok "a busca da outbox declara Accept: application/activity+json"
+else
+  falha "Accept na busca da outbox: $(aceites_de "$TMP/rede/chamadas.log" https://tested.local/ap/outbox | tr '\n' ' ')"
+fi
+
+# e o outro lado da régua do #43: as buscas FORA da
+# classe AP (saúde e WebFinger) NÃO declaram o Accept
+# de ActivityPub — cabeçalho nelas seria ruído, e a
+# sobreaplicação também é regressão da correção
+WF_ACEITES=$(aceites_de "$TMP/rede/chamadas.log" \
+  'https://tested.local/.well-known/webfinger?resource=acct:bia@tested.local')
+if [ -n "$WF_ACEITES" ] \
+  && [ -z "$(printf '%s\n' "$WF_ACEITES" | grep -vxF -- -)" ]; then
+  ok "a busca do WebFinger não declara Accept de ActivityPub (fora da classe)"
+else
+  falha "Accept no WebFinger: $(printf '%s' "$WF_ACEITES" | tr '\n' ' ')"
 fi
 
 if grep -q '^E2E_TRAMA_TOKEN=token-trama-1$' "$TMP/harness/.env"; then

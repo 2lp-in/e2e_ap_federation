@@ -72,6 +72,7 @@ mkdir -p "$REDE/posts" "$REDE/seguidos" "$REDE/curtidas" \
 METODO=GET
 URL=""
 TOKEN=""
+HDR_ACCEPT=""
 DADOS=""
 SAIDA=""
 FORMATO=""
@@ -88,6 +89,7 @@ while [ $# -gt 0 ]; do
     -H)
       case $2 in
         "Authorization: Bearer "*) TOKEN=$(printf '%s' "$2" | sed 's/^Authorization: Bearer //') ;;
+        "Accept: "*) HDR_ACCEPT=${2#Accept: } ;;
       esac
       shift 2
       ;;
@@ -126,6 +128,15 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+# o registro das chamadas (ticket #43): a URL e o
+# Accept de cada chamada vão pro chamadas.log, no
+# molde do stub do GoToSocial — é ele que a suíte
+# confere pra saber que as buscas às superfícies AP
+# declararam application/activity+json (a negociação
+# de conteúdo do SUT responde 307 sem o cabeçalho)
+printf 'url %s\n' "$URL" >>"$REDE/chamadas.log"
+printf 'accept %s\n' "${HDR_ACCEPT:--}" >>"$REDE/chamadas.log"
 
 HOST=${URL#*://}
 HOST=${HOST%%/*}
