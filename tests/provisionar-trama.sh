@@ -140,6 +140,19 @@ else
   falha "Accept na busca da outbox: $(aceites_de "$TMP/rede/chamadas.log" https://tested.local/ap/outbox | tr '\n' ' ')"
 fi
 
+# e o outro lado da régua do #43: as buscas FORA da
+# classe AP (saúde e WebFinger) NÃO declaram o Accept
+# de ActivityPub — cabeçalho nelas seria ruído, e a
+# sobreaplicação também é regressão da correção
+WF_ACEITES=$(aceites_de "$TMP/rede/chamadas.log" \
+  'https://tested.local/.well-known/webfinger?resource=acct:bia@tested.local')
+if [ -n "$WF_ACEITES" ] \
+  && [ -z "$(printf '%s\n' "$WF_ACEITES" | grep -vxF -- -)" ]; then
+  ok "a busca do WebFinger não declara Accept de ActivityPub (fora da classe)"
+else
+  falha "Accept no WebFinger: $(printf '%s' "$WF_ACEITES" | tr '\n' ' ')"
+fi
+
 if grep -q '^E2E_TRAMA_TOKEN=token-trama-1$' "$TMP/harness/.env"; then
   ok "o token da bia foi criado pela CLI e gravado no .env"
 else
