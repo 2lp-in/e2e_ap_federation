@@ -600,7 +600,7 @@ case "${1:-}" in
       printf 'stub docker: conta %s já existe\n' "$handle" >&2
       exit 1
     fi
-    printf 'username=%s\ndomain=%s\n' "$user" "${handle#*@}" \
+    printf 'username=%s\ndomain=%s\nlocked=true\n' "$user" "${handle#*@}" \
       >"$REDE/contas/$handle"
     printf '%s\n' "$senha" >"$REDE/senhas/$handle"
     printf 'seq exec admin account create\n' >>"$REDE/docker.log"
