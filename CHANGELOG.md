@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Linha da rodada completa do archelon na
+  tabela de interoperabilidade (#66, no molde
+  do #47), gravada dos dados do pacote de
+  auditoria arquivado no #19 (asset 42,
+  SHA-256 conferido, varredura de segredos
+  limpa): 5ª tentativa do tulipa-infra#406,
+  **RODADA: SEM FALHAS** — GoToSocial 0.22.6 ×
+  archelon 26.12.9, 11 passam / 0 falham / 0
+  não suportados, a primeira rodada de placar
+  cheio da bancada; o registro da 5ª tentativa
+  entrou no `docs/archelon.md` no mesmo ciclo.
+  Sem código.
 - Investigação aprofundada no GoToSocial
   (#59, decisão da Lumen de aprofundar antes de
   decidir sobre o par pinado): o mecanismo que
