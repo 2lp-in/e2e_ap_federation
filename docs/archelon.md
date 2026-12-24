@@ -520,6 +520,49 @@ linha do tempo medida e as três perguntas
 respondidas uma a uma, está no ticket #57 (o
 achado foi registrado lá antes deste registro).
 
+A investigação aprofundada do ticket #59 (por
+decisão da Lumen, antes de qualquer decisão
+sobre o par pinado) identificou o mecanismo —
+e ele muda a legenda do veredito: **não era um
+no-op; é aprovação manual**. Na fonte oficial
+do GoToSocial 0.22.6, o worker que processa o
+Follow (`CreateFollowReq`, em
+`internal/processing/workers/fromfediapi.go`)
+só aceita automaticamente quando a conta alvo
+**não** está `locked`
+(`accept = !*TargetAccount.Locked`); com o alvo
+locked, o Follow vira um pedido estacionado:
+grava a notificação (`NotifyFollowRequest`,
+que não emite log) e retorna sem erro — sem
+relação, sem `Accept`, sem rastro no log,
+exatamente o retrato do pacote da tentativa 3.
+E a alice **nasce locked por desenho**: o
+harness a cria com `admin account create`, que
+monta a conta sem o campo `Locked`, e no
+modelo do GtS o campo é
+`bun:",nullzero,notnull,default:true"` — o
+default `true` vale (a suíte do próprio GtS o
+afirma em `TestPutAccountWithBunDefaultFields`).
+O provisionamento da bancada nunca a
+desbloqueia: o PATCH de perfil só manda `note`
+e `avatar`. Classificação com dono: o
+comportamento é **por desenho** do GtS
+(documentado; nenhum bug upstream conhecido —
+a issue próxima, #5135, é outra condição) e a
+condição que o induz é **do provisionamento da
+bancada** — dono do acerto, se houver, é o
+instrumento. O experimento de confirmação ao
+vivo está especificado no #59
+(`verify_credentials` com `"locked": true` +
+`GET /api/v1/follow_requests` listando a bia
+durante a espera do passo 2), junto do cardápio
+de decisões: ajustar a condição (desbloquear a
+alice no provisionamento), aceitar o veredito,
+ou trocar o pino do GtS — que **não resolve**,
+porque o default é desenho antigo e corrente
+do projeto, não regressão da 0.22.6. Nenhuma
+das três foi executada: a decisão é dela.
+
 ## Decisões recusadas
 
 - **Buildar o archelon da fonte no harness**
@@ -553,3 +596,18 @@ achado foi registrado lá antes deste registro).
   config do harness; ligar a chave só pro driver
   poder mexer seria contorno de uma decisão do
   produto, fora do contrato.
+- **Desbloquear a alice dentro do ciclo de
+  investigação do #59**: a investigação
+  identificou o mecanismo e registrou o
+  cardápio; executar a opção 1 (desbloquear no
+  provisionamento) antes da decisão dela
+  trocaria investigação por conserto. O acerto,
+  se ela escolher, é ciclo próprio de harness,
+  com o experimento de confirmação do #59 como
+  prova.
+- **Trocar o pino do GoToSocial pra escapar do
+  `locked`**: o default `locked=true` é desenho
+  antigo e corrente do projeto (não regressão
+  da 0.22.6); trocar a versão revalidaria o
+  harness inteiro sem mudar o comportamento
+  medido.
