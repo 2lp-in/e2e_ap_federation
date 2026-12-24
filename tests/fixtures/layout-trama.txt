@@ -1,0 +1,28 @@
+# Fixture do layout real da imagem do Trama, extraído
+# do Dockerfile do commit pinado
+# 63f0293a97c631d57f3e3d2c11c9ee62493288f1
+# (lumen/trama, Dockerfile da raiz do repo), conferido
+# na fonte na correção do ticket #39:
+#
+#   COPY --from=builder /src/target/release/trama-identity /usr/local/bin/trama-identity
+#   COPY --from=builder /src/target/release/trama-server /usr/local/bin/trama-server
+#   RUN ... mkdir -p /data /cache ...
+#   USER 1000:1000
+#   WORKDIR /data
+#   EXPOSE 3000
+#   ENTRYPOINT ["/usr/local/bin/trama-server"]
+#
+# Atualizar esta fixture é parte de trocar o pino
+# (E2E_TRAMA_COMMIT): a suíte confere os caminhos que
+# o provisionamento e o compose usam contra ela, e
+# divergência quebra tests/provisionar-trama.sh — é a
+# guarda contra caminho presumido (o /app/trama-identity
+# que a rodada redespachada do tulipa-infra#378
+# denunciou).
+binario=/usr/local/bin/trama-identity
+binario=/usr/local/bin/trama-server
+entrypoint=/usr/local/bin/trama-server
+workdir=/data
+diretorio=/data
+diretorio=/cache
+porta=3000

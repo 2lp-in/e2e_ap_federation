@@ -33,6 +33,12 @@
 #      token na transcrição: a varredura do fechamento
 #      morre ERR_PACOTE_SEGREDO antes da linha da
 #      tabela, sem escrever o valor no erro.
+#   5. a falha plantada no provisionamento do segundo
+#      lado (ticket #39) — a rodada morre nomeada com a
+#      saída original, e a derrubada dos dois projetos
+#      acontece pelo trap de saída, sem passo 10: a
+#      limpeza é estrutural, não um passo da
+#      coreografia.
 
 set -u
 
@@ -316,6 +322,14 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
     "$(veredito "$PACOTE" 1)" "passa"
   confere "canário: passo 10 passa (derrubada)" \
     "$(veredito "$PACOTE" 10)" "passa"
+  # e a derrubada rodou UMA vez só (reforço da ph7 do
+  # ticket #39): o passo 10 derruba pela função
+  # estrutural e o trap de saída, armado desde a
+  # subida, é no-op depois dela — sem a marca, a
+  # rodada feliz registraria down -v em dobro
+  NDOWNS3=$(grep -c 'seq down$' "$T3/rede/docker.log" || true)
+  confere "canário: a derrubada rodou uma vez só (down -v ×2)" \
+    "$NDOWNS3" "2"
 else
   falha "canário: pacote não foi gerado: $OUT / $(cat "$T3/runner.err")"
 fi
@@ -407,6 +421,72 @@ fi
 confere "vazamento: a tabela NÃO ganhou linha de pacote sujo" \
   "$(grep -c '^| 20' "$T4/tabela.md")" "0"
 rm -rf "$T4"
+
+# ================================================================
+# Configuração 5: a falha plantada no provisionamento
+# do segundo lado — a derrubada estrutural do ticket
+# #39 (o trap, não o passo 10)
+# ================================================================
+# No desenho original, quem derrubava era o passo 10 —
+# que só executa se a rodada CHEGAR a ele. Com o
+# provisionamento do Trama falhando, o runner saía
+# ERR_BANCADA_PROVISIONAMENTO antes do passo 10 e o
+# GoToSocial, já de pé, ficava na área: foi o resíduo
+# da rodada inaugural redespachada (tulipa-infra#378).
+# Aqui a falha é plantada (o pino do Trama divergente,
+# com o outro lado provisionando verde sobre os
+# stubs): a rodada tem que morrer nomeada, com a saída
+# 2 da falha original — e o registro do stub tem que
+# mostrar o down -v dos DOIS projetos, executado pelo
+# trap, sem veredito de passo 10 no passos.jsonl.
+
+T5=$(mktemp -d)
+mundo "$T5"
+mkdir -p "$T5/host-tmp" "$T5/trama-fake"
+touch "$T5/rede/rede-bancada"
+git -C "$T5/trama-fake" init -q
+printf 'trama de mentira\n' >"$T5/trama-fake/README.md"
+git -C "$T5/trama-fake" add README.md
+git -C "$T5/trama-fake" -c user.email=t@t -c user.name=t \
+  commit -qm 'commit pinado'
+printf 'E2E_GTS_SENHA_ALICE=canario-39-senha-alice\nE2E_GTS_TOKEN=\n' \
+  >"$T5/h-gts/.env"
+{
+  printf 'E2E_TRAMA_REPO=%s\n' "$T5/trama-fake"
+  # a falha plantada: o pino não é o HEAD do checkout
+  printf 'E2E_TRAMA_COMMIT=0000000000000000000000000000000000000000\n'
+  printf 'E2E_TRAMA_SENHA_BIA=canario-39-senha-bia\n'
+  printf 'E2E_TRAMA_TOKEN=\n'
+} >"$T5/h-trama/.env"
+
+OUT=$(roda_runner_real "$T5" rodada-falha-prov-1) && RC=0 || RC=$?
+PACOTE=$T5/saida/rodada-rodada-falha-prov-1
+
+confere "falha de provisionamento: a rodada morre com a saída 2 original" \
+  "$RC" "2"
+if grep -q 'ERR_BANCADA_PROVISIONAMENTO' "$T5/runner.err"; then
+  ok "falha de provisionamento: a morte é nomeada ERR_BANCADA_PROVISIONAMENTO"
+else
+  falha "falha de provisionamento: stderr sem o erro nomeado: $(cat "$T5/runner.err")"
+fi
+NUPS5=$(grep -c 'seq up$' "$T5/rede/docker.log" || true)
+if [ "$NUPS5" -ge 1 ]; then
+  ok "falha de provisionamento: o primeiro lado chegou a subir ($NUPS5 ups no stub)"
+else
+  falha "falha de provisionamento: nada subiu — o cenário não exercita o resíduo"
+fi
+NDOWNS5=$(grep -c 'seq down$' "$T5/rede/docker.log" || true)
+confere "falha de provisionamento: o trap derrubou os dois projetos (down -v ×2)" \
+  "$NDOWNS5" "2"
+if [ -f "$PACOTE/passos.jsonl" ] \
+  && [ -z "$(veredito "$PACOTE" 10)" ]; then
+  ok "falha de provisionamento: não há veredito de passo 10 (a derrubada foi do trap)"
+else
+  falha "falha de provisionamento: passos.jsonl inesperado: $(cat "$PACOTE/passos.jsonl" 2>/dev/null)"
+fi
+confere "falha de provisionamento: a tabela NÃO ganhou linha de rodada morta" \
+  "$(grep -c '^| 20' "$T5/tabela.md")" "0"
+rm -rf "$T5"
 
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"

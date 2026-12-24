@@ -7,8 +7,13 @@
 # conferido antes de subir qualquer contêiner, a
 # classe de permissões da CA extraída (a régua do
 # ticket #24), a idempotência do token e as sondas
-# nomeadas da superfície do SUT. Sem contêiner e sem
-# rede: a prova viva é a rodada no obizero
+# nomeadas da superfície do SUT. E as guardas do
+# ticket #39: todo digest pinado nos composes do
+# instrumento com formato válido, e os caminhos de
+# dentro do contêiner conferidos contra a fixture do
+# layout real do Dockerfile pinado
+# (tests/fixtures/layout-trama.txt). Sem contêiner e
+# sem rede: a prova viva é a rodada no obizero
 # (docs/trama.md).
 
 set -u
@@ -244,6 +249,115 @@ if [ "$RC" -eq 2 ] && [ "$NUPS2" -eq "$NUPS" ] \
   ok "rede divergente no compose é ERR_PROVISIONAMENTO_REDE antes do up"
 else
   falha "rede divergente (rc=$RC, ups $NUPS→$NUPS2): $(cat "$TMP/prov-div.err")"
+fi
+
+# ================================================================
+# Ticket #39: digest válido, caminhos conferidos na
+# fonte e a fixture do layout (a rodada inaugural
+# redespachada, tulipa-infra#378)
+# ================================================================
+
+# --- guarda 1: TODO digest pinado nos composes do
+# instrumento tem formato válido (sha256: + exatamente
+# 64 hex). O digest do Caddy deste harness tinha 66
+# hex e a rodada redespachada morreu no TRAMA_SOBE com
+# "invalid checksum digest length" — typo em pino é
+# classe, e a guarda é mecânica: varre os dois composes
+# de servidores/ (são todos os do instrumento).
+DIGESTS=$(grep -hoE '@sha256:[^[:space:]]+' \
+  "$RAIZ"/servidores/*/compose.yaml | sort -u)
+NDIGESTS=$(printf '%s\n' "$DIGESTS" | grep -c .)
+if [ "$NDIGESTS" -ge 1 ]; then
+  ok "há digests pinados nos composes pra guardar ($NDIGESTS únicos)"
+else
+  falha "nenhum digest pinado encontrado nos composes"
+fi
+MALFORMADOS=$(printf '%s\n' "$DIGESTS" \
+  | grep -vE '^@sha256:[0-9a-f]{64}$' || true)
+if [ -z "$MALFORMADOS" ]; then
+  ok "todo digest pinado tem sha256: + 64 hex"
+else
+  falha "digest malformado nos composes: $(printf '%s' "$MALFORMADOS" | tr '\n' ' ')"
+fi
+# e o Caddy é a MESMA imagem pinada nos dois harnesses,
+# com o MESMO digest (o válido mora no compose do
+# GoToSocial, provado nas rodadas do tulipa-infra#303)
+DIG_CADDY_T=$(grep -oE 'caddy:[^[:space:]]+' \
+  "$RAIZ/servidores/trama/compose.yaml" | head -n 1)
+DIG_CADDY_G=$(grep -oE 'caddy:[^[:space:]]+' \
+  "$RAIZ/servidores/gotosocial/compose.yaml" | head -n 1)
+if [ -n "$DIG_CADDY_T" ] && [ "$DIG_CADDY_T" = "$DIG_CADDY_G" ]; then
+  ok "o Caddy dos dois harnesses é a mesma imagem, com o mesmo digest"
+else
+  falha "digest do Caddy diverge: trama='$DIG_CADDY_T' gotosocial='$DIG_CADDY_G'"
+fi
+
+# --- guarda 2: os caminhos que o provisionamento e o
+# compose usam dentro do contêiner do SUT conferem com
+# a fixture do layout real do Dockerfile pinado
+# (tests/fixtures/layout-trama.txt). A primeira versão
+# presumia /app/trama-identity — caminho que não existe
+# na imagem; caminho de contêiner se confere na fonte,
+# e a fixture é a conferência guardada.
+FIXTURE=$RAIZ/tests/fixtures/layout-trama.txt
+if [ -f "$FIXTURE" ] && grep -q '^binario=' "$FIXTURE"; then
+  ok "a fixture do layout do Dockerfile pinado existe"
+else
+  falha "fixture do layout ausente ou vazia: $FIXTURE"
+fi
+# todo caminho de binário do Trama citado no
+# provisionamento (e no compose) tem que ser um
+# binario= da fixture — a varredura é sobre o CÓDIGO:
+# linhas de comentário ficam fora (a prosa dos
+# cabeçalhos registra o caminho errado histórico de
+# propósito, como registro da classe)
+CAM_DIVERGENTES=""
+for arq in "$PROV" "$RAIZ/servidores/trama/compose.yaml"; do
+  for caminho in $(grep -v '^[[:space:]]*#' "$arq" \
+    | grep -oE '/[A-Za-z0-9_/.-]*trama-(identity|server)' \
+    | sort -u); do
+    if ! grep -qxF "binario=$caminho" "$FIXTURE"; then
+      CAM_DIVERGENTES="$CAM_DIVERGENTES $caminho"
+    fi
+  done
+done
+if [ -z "$CAM_DIVERGENTES" ]; then
+  ok "os caminhos de binário usados conferem com a fixture do layout"
+else
+  falha "caminho presumido fora do layout real:$CAM_DIVERGENTES"
+fi
+# os diretórios das variáveis TRAMA_* do compose moram
+# sob um diretório que a imagem cria (diretorio= ou o
+# workdir= da fixture)
+DIR_DIVERGENTES=""
+for valor in $(sed -n \
+  's/^[[:space:]]*TRAMA_\(DB\|SECRETS_DIR\|MEDIA_DIR\):[[:space:]]*//p' \
+  "$RAIZ/servidores/trama/compose.yaml"); do
+  pai=$(dirname "$valor")
+  if ! grep -qxF "diretorio=$pai" "$FIXTURE" \
+    && ! grep -qxF "workdir=$pai" "$FIXTURE"; then
+    DIR_DIVERGENTES="$DIR_DIVERGENTES $valor"
+  fi
+done
+if [ -z "$DIR_DIVERGENTES" ]; then
+  ok "os diretórios TRAMA_* do compose moram no layout da imagem"
+else
+  falha "diretório TRAMA_* fora do layout:$DIR_DIVERGENTES"
+fi
+# a porta é uma só: a do TRAMA_BIND, a do reverse_proxy
+# do Caddyfile e a porta= da fixture (o EXPOSE do
+# Dockerfile)
+PORTA_FIX=$(sed -n 's/^porta=//p' "$FIXTURE" | tail -n 1)
+PORTA_BIND=$(sed -n \
+  's/^[[:space:]]*TRAMA_BIND:[[:space:]]*[^:]*://p' \
+  "$RAIZ/servidores/trama/compose.yaml" | tail -n 1)
+PORTA_CADDY=$(sed -n 's/.*reverse_proxy trama://p' \
+  "$RAIZ/servidores/trama/Caddyfile" | tail -n 1)
+if [ -n "$PORTA_FIX" ] && [ "$PORTA_BIND" = "$PORTA_FIX" ] \
+  && [ "$PORTA_CADDY" = "$PORTA_FIX" ]; then
+  ok "a porta do SUT é a do layout (bind, Caddyfile e fixture: $PORTA_FIX)"
+else
+  falha "portas divergentes: fixture='$PORTA_FIX' bind='$PORTA_BIND' caddy='$PORTA_CADDY'"
 fi
 
 printf '%s\n' '---'

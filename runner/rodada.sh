@@ -7,11 +7,23 @@
 # interoperabilidade. Desenho em docs/trama.md (a
 # rodada inaugural) e na SPEC-001.
 #
-# Um SUT por vez, sobe-roda-derruba — também em caso de
-# falha (o passo 10 derruba sempre, e o veredito é
-# registrado antes). Pré-checagens nomeadas antes de
-# subir qualquer contêiner: projeto da bancada ainda de
-# pé é ERR_BANCADA_OCUPADA; RAM livre abaixo do teto do
+# Um SUT por vez, sobe-roda-derruba — também em caso
+# de falha: a derrubada é ESTRUTURAL (correção do
+# ticket #39; no desenho original ela morava no passo
+# 10, que só executa se a rodada chegar a ele — com o
+# provisionamento falhando, o runner saía nomeado
+# antes do passo 10 e o lado que subiu ficava de pé na
+# área, o resíduo da rodada inaugural redespachada do
+# tulipa-infra#378). Quando a subida começa, o runner
+# arma um trap de saída: qualquer saída — sucesso,
+# falha de provisionamento, falha de passo, sinal —
+# executa down -v nos dois projetos, preservando o
+# pacote já gravado e o código de saída original; o
+# passo 10 segue registrando o veredito da derrubada
+# no caminho normal, pela mesma função, uma vez só.
+# Pré-checagens nomeadas antes de subir qualquer
+# contêiner: projeto da bancada ainda de pé é
+# ERR_BANCADA_OCUPADA; RAM livre abaixo do teto do
 # conjunto + 1 GiB de reserva é ERR_BANCADA_SEM_JANELA.
 #
 # O pacote não carrega segredo (correção do ticket #37;
@@ -555,13 +567,42 @@ passo9() {
   fi
 }
 
-passo10() {
-  # a derrubada é incondicional: roda também com a
-  # rodada bloqueada ou falha (SPEC-001).
+# ----------------------------------------------------------------
+# A derrubada estrutural (ticket #39)
+# ----------------------------------------------------------------
+# Quem derruba não é o passo 10: é esta função, e ela
+# é obrigação de qualquer saída depois que a subida
+# começa. O trap de saída (armado na seção de execução,
+# ao começar a subida, com INT/TERM traduzidos pra
+# saída) chama derruba preservando o pacote já gravado
+# e o código de saída original da rodada — o trap
+# limpa, nunca julga: nenhum comando aqui pode falhar
+# a saída, e a função devolve sempre 0. O passo 10
+# chama a mesma função e registra o veredito dele no
+# caminho normal; a marca DERRUBADO garante uma
+# execução só (trap depois do passo 10 é no-op, e
+# rodada que morre antes dele derruba sem veredito de
+# passo 10 — quem morreu foi a rodada, não a limpeza).
+SUBIU=0
+DERRUBADO=0
+derruba() {
+  [ "$SUBIU" = "1" ] || return 0
+  [ "$DERRUBADO" = "0" ] || return 0
+  DERRUBADO=1
   docker compose -f "$GTS_DIR/compose.yaml" down -v \
     >>"$PACOTE/logs/derrubada.log" 2>&1 || true
   docker compose -f "$TRAMA_DIR/compose.yaml" down -v \
     >>"$PACOTE/logs/derrubada.log" 2>&1 || true
+  return 0
+}
+
+passo10() {
+  # a derrubada em si é estrutural (derruba, acima —
+  # chamada também pelo trap de saída, ticket #39);
+  # o passo 10 é quem registra o veredito dela no
+  # caminho normal: roda também com a rodada bloqueada
+  # ou falha (SPEC-001).
+  derruba
   if projeto_de_pe "$GTS_DIR/compose.yaml" \
     || projeto_de_pe "$TRAMA_DIR/compose.yaml"; then
     registra 10 "derrubada (down -v nos dois projetos)" \
@@ -663,6 +704,16 @@ if [ "${E2E_PULAR_PROVISIONAMENTO:-}" = "1" ]; then
   DRV_A=${E2E_DRV_A:?E2E_DRV_A é obrigatório com E2E_PULAR_PROVISIONAMENTO=1}
   DRV_B=${E2E_DRV_B:?E2E_DRV_B é obrigatório com E2E_PULAR_PROVISIONAMENTO=1}
 else
+  # a subida vai começar: a derrubada vira obrigação
+  # estrutural desta saída em diante (ticket #39) —
+  # trap de saída, com INT/TERM traduzidos pra saída
+  # pra o trap valer também pra sinal. No modo
+  # E2E_PULAR_PROVISIONAMENTO o runner não sobe nada,
+  # então não arma trap nenhum.
+  SUBIU=1
+  trap derruba EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   provisiona
   monta_drivers
 fi

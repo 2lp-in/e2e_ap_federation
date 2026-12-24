@@ -55,7 +55,12 @@ services:
           - trama-interno
 
   caddy:
-    image: caddy:2.11.9-alpine@sha256:003a9780b30ba336abb92c927b9e352417b7a35bd03738863023847ff184d45f2e
+    # a mesma imagem pinada do harness do GoToSocial,
+    # com o mesmo digest (o daqui tinha 66 caracteres
+    # hex e a rodada redespachada do tulipa-infra#378
+    # morreu no TRAMA_SOBE; o formato de todo digest
+    # pinado é guardado pela suíte — ticket #39)
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     container_name: e2e-trama-caddy
     restart: "no"
     volumes:

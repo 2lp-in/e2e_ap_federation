@@ -48,7 +48,13 @@
 #   4. a identidade: se o WebFinger ainda não responde,
 #      roda o trama-identity setup pela CLI (a senha vai
 #      por -e, nunca por argumento) e espera o ator
-#      público com a chave;
+#      público com a chave; o caminho da CLI dentro do
+#      contêiner é o que o Dockerfile do Trama instala
+#      (/usr/local/bin/trama-identity, conferido no
+#      commit pinado — a primeira versão presumia
+#      /app/trama-identity, que não existe na imagem;
+#      a suíte guarda a conferência na fixture
+#      tests/fixtures/layout-trama.txt, ticket #39);
 #   5. o token da bia: reaproveita o do .env se ele
 #      ainda autentica; senão cria um novo via
 #      trama-identity token-create e grava no .env
@@ -293,7 +299,7 @@ ator_pronto() {
 if ! ator_pronto; then
   passo "TRAMA_SETUP"
   "${COMPOSE[@]}" exec -T -e "TRAMA_PASSWORD=$SENHA" \
-    trama /app/trama-identity setup \
+    trama /usr/local/bin/trama-identity setup \
     || erro ERR_PROVISIONAMENTO_IDENTIDADE \
       "trama-identity setup falhou no contêiner do SUT"
 fi
@@ -328,7 +334,7 @@ if token_valido "$TOKEN_ATUAL"; then
   printf 'token do .env reaproveitado (a API responde 200 com ele)\n'
 else
   SAIDA_TOKEN=$("${COMPOSE[@]}" exec -T trama \
-    /app/trama-identity token-create bancada-e2e \
+    /usr/local/bin/trama-identity token-create bancada-e2e \
     "post:write,media:upload,reactions:read") \
     || erro ERR_PROVISIONAMENTO_TOKEN \
       "trama-identity token-create falhou no contêiner do SUT"

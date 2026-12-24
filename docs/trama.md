@@ -120,6 +120,43 @@ CLI, adapter, fetcher) está no ticket #6 (comentários
   o valor como caminho (preflight com `git -C`, build
   context do compose), nunca como URL; pino vazio ou
   malformado quebra a suíte de testes (ticket #37).
+- **Pino de imagem por digest, com guarda mecânica**
+  (correção do ticket #39): o Caddy deste harness é a
+  mesma imagem pinada do harness do GoToSocial, com o
+  mesmo digest — mas a rodada inaugural redespachada
+  (tulipa-infra#378) morreu no `TRAMA_SOBE` porque o
+  digest daqui tinha **66 caracteres hex** onde o
+  válido tem 64: um typo num pino, que nenhuma suíte
+  conferia porque nenhuma validava o formato. Typo em
+  pino é classe, e classe se fecha com guarda
+  mecânica: a suíte varre **todo** digest pinado nos
+  composes do instrumento (`servidores/*/compose.yaml`)
+  e exige `sha256:` seguido de exatamente 64 hex —
+  digest malformado quebra o teste antes de quebrar
+  uma rodada.
+- **Caminhos dentro do contêiner do SUT não se
+  presumem** (correção do ticket #39): o
+  provisionamento invoca a CLI do Trama por
+  `docker compose exec`, e o caminho que ele chama é
+  o que o `Dockerfile` do Trama instala no commit
+  pinado: `/usr/local/bin/trama-identity` (e o servidor
+  é o `ENTRYPOINT` da imagem, `/usr/local/bin/trama-server`).
+  A primeira versão presumia `/app/trama-identity` —
+  caminho que não existe na imagem — e a rodada
+  redespachada só o descobriria no `TRAMA_SETUP`, se o
+  digest a tivesse deixado chegar lá. A régua: caminho
+  de contêiner se confere na fonte (o `Dockerfile` do
+  commit pinado), nunca de memória; e a conferência
+  fica guardada numa **fixture do layout real**
+  (`tests/fixtures/layout-trama.txt`: binários,
+  `WORKDIR`, diretórios de dados e porta, extraídos do
+  `Dockerfile` pinado) contra a qual a suíte confere
+  os caminhos que o provisionamento e o compose usam —
+  divergência quebra o teste, e trocar o pino sem
+  atualizar a fixture é uma divergência visível, não
+  silenciosa. A varredura completa (o que estava
+  errado, o que estava certo e conferido) está
+  registrada no ticket #39.
 
 ## Driver (`drivers/trama/driver.sh`)
 
@@ -208,6 +245,9 @@ confirmação por `esperar` sobre as observações dos
 drivers, **pacote de auditoria** no formato da SPEC e
 `down -v` dos dois projetos no fim — também em caso de
 falha, com o veredito registrado antes de derrubar.
+Essa última frase é uma garantia **estrutural**, não
+um passo da coreografia: ver a derrubada garantida,
+abaixo.
 
 - Passo sem a operação no driver (capacidades) recebe
   veredito `não suportado` **com a lacuna nomeada** —
@@ -225,6 +265,31 @@ falha, com o veredito registrado antes de derrubar.
   `docs/INTEROPERABILIDADE.md` (nunca reescrita): uma
   linha por rodada, com veredito por passo e as
   idiossincrasias/lacunas na nota.
+- **A derrubada é estrutural, não um passo**
+  (correção do ticket #39): no desenho original, quem
+  derrubava era o passo 10 — que só executa se a
+  rodada **chegar** a ele. Quando o provisionamento de
+  um lado falhava, o runner saía nomeado
+  (`ERR_BANCADA_PROVISIONAMENTO`) antes do passo 10 e
+  o lado que já subiu ficava de pé na área da bancada:
+  foi o que a rodada inaugural redespachada
+  (tulipa-infra#378) deixou atrás de si. Agora, a
+  partir do momento em que a subida começa, o runner
+  arma um **trap de saída**: qualquer saída — sucesso,
+  falha de provisionamento, falha de passo, sinal —
+  executa `down -v` nos **dois** projetos, preservando
+  o pacote já gravado e o código de saída original da
+  rodada (o trap limpa; quem julga continua sendo a
+  rodada). O passo 10 segue existindo no caminho
+  normal: é ele quem **registra o veredito** da
+  derrubada no `passos.jsonl` — e a função de derrubada
+  é a mesma, chamada uma vez só: trap depois do passo
+  10 é no-op, e rodada que morre antes dele derruba
+  sem veredito de passo 10, porque quem morreu foi a
+  rodada, não a limpeza. No modo
+  `E2E_PULAR_PROVISIONAMENTO` o runner não sobe nada,
+  então não arma trap nenhum: a derrubada do passo 10
+  continua sendo a do caminho normal.
 - **O pacote não carrega segredo — por construção e
   por varredura** (correção do ticket #37; a primeira
   versão gravava os tokens dos dois drivers em texto
@@ -274,6 +339,16 @@ falha, com o veredito registrado antes de derrubar.
   (o `env.example` versionado tem que trazer o pino
   preenchido em SHA completo) e a geração do wrapper
   em paridade com o do GoToSocial (ticket #37).
+  Cobre ainda as guardas do ticket #39: **todo**
+  digest pinado nos composes do instrumento tem
+  formato válido (`sha256:` + 64 hex) — o digest de
+  66 hex que matou a rodada redespachada no
+  `TRAMA_SOBE` quebra aqui — e os caminhos que o
+  provisionamento e o compose usam dentro do
+  contêiner do SUT conferem com a fixture do layout
+  real do `Dockerfile` pinado
+  (`tests/fixtures/layout-trama.txt`) — o
+  `/app/trama-identity` presumido quebra aqui.
 - `tests/runner.sh` — o executor roda a coreografia
   **inteira** contra stubs dos dois lados (falso ×
   falso e gotosocial-stub × trama-stub) e o pacote de
@@ -286,7 +361,22 @@ falha, com o veredito registrado antes de derrubar.
   com tokens canário fecha verde sem canário em
   arquivo nenhum do pacote, e o vazamento plantado
   na transcrição morre `ERR_PACOTE_SEGREDO` antes da
-  linha da tabela.
+  linha da tabela. E cobre a derrubada estrutural do
+  ticket #39: com uma **falha plantada no
+  provisionamento do segundo lado** (o pino do Trama
+  divergente, com o GoToSocial já de pé), a rodada
+  morre `ERR_BANCADA_PROVISIONAMENTO` com a saída 2
+  da falha original — e o registro do stub mostra o
+  `down -v` dos **dois** projetos, executado pelo
+  trap, sem passo 10 no `passos.jsonl`.
+
+As três correções do ticket #39 nasceram do laudo da
+rodada inaugural redespachada (tulipa-infra#378): a
+rodada mediu o instrumento antes de medir a
+federação, e cada defeito virou guarda mecânica —
+digest com formato validado, caminho conferido
+contra fixture, derrubada por trap. A prova delas ao
+vivo é o novo redespacho do #378, na seção seguinte.
 
 ## Pendência nomeada: a rodada viva (pós-merge, via AGY)
 
