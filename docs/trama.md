@@ -319,7 +319,17 @@ molde das rodadas do tulipa-infra#303. Roteiro:
 5. Sem contorno manual: defeito novo do instrumento
    volta pra este repo com a saída real; defeito do
    Trama vira ticket no `lumen/trama` (os cinco
-   iniciais são #101–#105). A expectativa registrada
+   iniciais são #101–#105).
+6. A primeira preparação desta rodada (tulipa-infra#378,
+   2026-12-23) parou antes de subir contêiner e achou
+   três defeitos do instrumento — o pino vazio, a rede
+   divergente com o wrapper pobre, e os tokens em
+   texto plano no pacote — corrigidos no ticket #37
+   (pino preenchido com teste anti-vazio, nome
+   canônico conferido nos dois preflights, wrapper em
+   paridade, pacote sem segredo por construção e por
+   varredura). O redespacho do #378, com esta correção
+   mergeada, é a prova viva dela. A expectativa registrada
    **antes** da rodada: sem o trama#103, a federação
    entre os dois lados é barrada pelo fetcher do
    Trama na fonte — a rodada mede exatamente onde,
