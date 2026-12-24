@@ -596,3 +596,18 @@ das três foi executada: a decisão é dela.
   config do harness; ligar a chave só pro driver
   poder mexer seria contorno de uma decisão do
   produto, fora do contrato.
+- **Desbloquear a alice dentro do ciclo de
+  investigação do #59**: a investigação
+  identificou o mecanismo e registrou o
+  cardápio; executar a opção 1 (desbloquear no
+  provisionamento) antes da decisão dela
+  trocaria investigação por conserto. O acerto,
+  se ela escolher, é ciclo próprio de harness,
+  com o experimento de confirmação do #59 como
+  prova.
+- **Trocar o pino do GoToSocial pra escapar do
+  `locked`**: o default `locked=true` é desenho
+  antigo e corrente do projeto (não regressão
+  da 0.22.6); trocar a versão revalidaria o
+  harness inteiro sem mudar o comportamento
+  medido.
