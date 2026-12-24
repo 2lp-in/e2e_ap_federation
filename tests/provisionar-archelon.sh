@@ -669,6 +669,36 @@ else
   falha "temporário órfão (rc=$RC, sobras em TMPDIR: '$SOBRAS'): $(cat "$TMP/prov-orfao.err")"
 fi
 
+# o outro aborto depois do download: o sha divergente
+# (o tarball bom, o pino errado) — o mesmo trap limpa
+mkdir -p "$TMP/h-orfao2" "$TMP/rede-orfao2" "$TMP/mk-orfao2"
+cp "$RAIZ/servidores/archelon/"* "$TMP/h-orfao2/" 2>/dev/null || true
+touch "$TMP/rede-orfao2/rede-bancada"
+{
+  printf 'E2E_ARCHELON_VERSAO=26.12.9\n'
+  printf 'E2E_ARCHELON_SHA256=0000000000000000000000000000000000000000000000000000000000000000\n'
+  printf 'E2E_ARCHELON_TOKEN=\n'
+} >"$TMP/h-orfao2/.env"
+OUT=$(PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk-orfao2" \
+  E2E_ARCHELON_DIRETORIO="$TMP/h-orfao2" \
+  E2E_ARCHELON_STUB_REDE="$TMP/rede-orfao2" \
+  E2E_ARCHELON_STUB_DIR="$TMP/h-orfao2" \
+  E2E_ARCHELON_STUB_CURL="$STUB_CURL" \
+  E2E_GTS_STUB_REDE="$TMP/rede-orfao2" \
+  E2E_RUN_ID=prov-archelon-orfao2 \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=10 E2E_TIMEOUT_PROPAGACAO=10 \
+  bash "$PROV" 2>"$TMP/prov-orfao2.err") && RC=0 || RC=$?
+SOBRAS2=$(ls -A "$TMP/mk-orfao2")
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_PINO' "$TMP/prov-orfao2.err" \
+  && [ -z "$SOBRAS2" ]; then
+  ok "aborto no sha divergente: ERR_PROVISIONAMENTO_PINO e nenhum temporário de download órfão"
+else
+  falha "temporário órfão no sha (rc=$RC, sobras em TMPDIR: '$SOBRAS2'): $(cat "$TMP/prov-orfao2.err")"
+fi
+
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"
 if [ "$FALHAS" -eq 0 ]; then
