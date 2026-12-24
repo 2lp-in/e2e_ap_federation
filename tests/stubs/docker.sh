@@ -98,6 +98,31 @@
 #   (E2E_GTS_STUB_CURL ou E2E_CURL). Sem as duas
 #   variáveis do Trama, o comportamento é o histórico.
 #
+#   No harness do ARCHELON (ticket #49), o mesmo molde:
+#   o despacho da sonda é por E2E_ARCHELON_STUB_DIR /
+#   E2E_ARCHELON_STUB_CURL, e há dois usos a mais do
+#   compose, que o harness do Trama não tem:
+#     docker compose run --rm prepara
+#       → o one-off que acerta o dono do volume de
+#         dados pro uid do serviço: sucesso seco,
+#         registrado como `seq run prepara`.
+#     docker compose run --rm archelon <bin> init
+#       --domain D --username U
+#       → cria a conta única no mundo do stub da API
+#         (contas/) e a marca archelon-init; rodar de
+#         novo é a RECUSA real do binário (config/banco
+#         já existem) — é ela que torna a
+#         não-idempotência do provisionamento visível.
+#     docker compose exec -T archelon <bin> token
+#       create|list|revoke
+#       → o banco de tokens em archelon-tokens.tsv na
+#         rede (id, valor); o valor criado é semeado em
+#         tokens/ pro stub da API autenticar, e o
+#         `token create` imprime SÓ o token no stdout
+#         (a explicação, no binário real, vai pro
+#         stderr) — é o parse que o provisionamento
+#         faz que está sob prova.
+#
 # Qualquer outra chamada é erro nomeado no stderr: o stub
 # não finge o que o provisionamento não usa.
 
@@ -194,8 +219,68 @@ case "${1:-}" in
     done
     servico=${1:-}
     shift || true
+    if [ "$servico" = "prepara" ]; then
+      # o one-off de preparo do volume do archelon
+      # (ticket #49): sucesso seco, registrado — a
+      # ORDEM dele (antes do init) é o que a prova
+      # confere
+      printf 'seq run prepara\n' >>"$REDE/docker.log"
+      exit 0
+    fi
+    if [ "$servico" = "archelon" ]; then
+      # o one-off da CLI do archelon (ticket #49): o
+      # entrypoint da imagem É o binário, então o
+      # comando do run é o subcomando direto
+      case ${1:-} in
+        init)
+          shift
+          dominio=""
+          usuaria=""
+          while [ $# -gt 0 ]; do
+            case $1 in
+              --domain)
+                dominio=$2
+                shift 2
+                ;;
+              --username)
+                usuaria=$2
+                shift 2
+                ;;
+              *) shift ;;
+            esac
+          done
+          if [ -f "$REDE/archelon-init" ]; then
+            # a recusa real do binário: init sobre
+            # instância já inicializada é erro, não
+            # no-op — provisionamento que chama o
+            # init duas vezes quebra aqui
+            printf 'stub docker: archelon init recusado: config/banco já existem\n' >&2
+            exit 1
+          fi
+          : >"$REDE/archelon-init"
+          printf 'username=%s\ndomain=%s\n' "$usuaria" "$dominio" \
+            >"$REDE/contas/$usuaria@$dominio"
+          printf 'seq run archelon init\n' >>"$REDE/docker.log"
+          printf 'instância inicializada: %s@%s\n' "$usuaria" "$dominio"
+          exit 0
+          ;;
+        check)
+          if [ -f "$REDE/archelon-init" ]; then
+            printf 'seq run archelon check\n' >>"$REDE/docker.log"
+            exit 0
+          fi
+          printf 'stub docker: archelon check sem init\n' >&2
+          exit 1
+          ;;
+        *)
+          printf 'stub docker: comando do archelon via run não simulado: %s\n' \
+            "$*" >&2
+          exit 1
+          ;;
+      esac
+    fi
     if [ "$servico" != "sonda" ]; then
-      printf 'stub docker: run só no serviço sonda (veio: %s)\n' \
+      printf 'stub docker: run só nos serviços sonda, prepara e archelon (veio: %s)\n' \
         "$servico" >&2
       exit 1
     fi
@@ -208,6 +293,13 @@ case "${1:-}" in
       && [ -n "${E2E_TRAMA_STUB_DIR:-}" ]; then
       case $ARQ_COMPOSE in
         "$E2E_TRAMA_STUB_DIR"/*) CURL_STUB=$E2E_TRAMA_STUB_CURL ;;
+      esac
+    fi
+    # e o do archelon (ticket #49), pelo mesmo molde
+    if [ -n "${E2E_ARCHELON_STUB_CURL:-}" ] \
+      && [ -n "${E2E_ARCHELON_STUB_DIR:-}" ]; then
+      case $ARQ_COMPOSE in
+        "$E2E_ARCHELON_STUB_DIR"/*) CURL_STUB=$E2E_ARCHELON_STUB_CURL ;;
       esac
     fi
     if [ -z "$CURL_STUB" ]; then
@@ -416,8 +508,62 @@ case "${1:-}" in
           ;;
       esac
     fi
+    if [ "$servico" = "archelon" ]; then
+      # exec no SUT archelon (ticket #49): a CLI de
+      # tokens, com o banco em archelon-tokens.tsv na
+      # rede (id, valor, estado) — o valor, quando
+      # criado, é semeado em tokens/ pro stub da API
+      # autenticar, e sai SOZINHO no stdout, como o
+      # binário real (a explicação dele vai pro stderr)
+      shift || true # o caminho do binário
+      mkdir -p "$REDE/tokens"
+      TSV=$REDE/archelon-tokens.tsv
+      touch "$TSV"
+      if [ "${1:-}" != "token" ]; then
+        printf 'stub docker: comando do archelon não simulado: %s\n' \
+          "$*" >&2
+        exit 1
+      fi
+      shift
+      case ${1:-} in
+        create)
+          n=$(($(wc -l <"$TSV") + 1))
+          valor="token-archelon-$n"
+          printf 'tok-%s\t%s\tativo\n' "$n" "$valor" >>"$TSV"
+          printf 'bia@tested.local\n' >"$REDE/tokens/$valor"
+          printf 'seq exec archelon token create\n' \
+            >>"$REDE/docker.log"
+          printf 'token de API criado (escopos: read write follow)\n' >&2
+          printf '%s\n' "$valor"
+          exit 0
+          ;;
+        list)
+          awk -F '\t' '{printf "%s  %s\n", $1, $3}' "$TSV"
+          exit 0
+          ;;
+        revoke)
+          id=${2:-}
+          awk -F '\t' -v id="$id" 'BEGIN {OFS = "\t"} {
+            if ($1 == id) {
+              system("rm -f '"$REDE"'/tokens/" $2)
+              $3 = "REVOGADO"
+            }
+            print
+          }' "$TSV" >"$TSV.tmp" && mv "$TSV.tmp" "$TSV"
+          printf 'seq exec archelon token revoke\n' \
+            >>"$REDE/docker.log"
+          printf 'revogado\n'
+          exit 0
+          ;;
+        *)
+          printf 'stub docker: subcomando de token não simulado: %s\n' \
+            "$*" >&2
+          exit 1
+          ;;
+      esac
+    fi
     if [ "$servico" != "gotosocial" ]; then
-      printf 'stub docker: exec só nos serviços gotosocial e trama (veio: %s)\n' \
+      printf 'stub docker: exec só nos serviços gotosocial, trama e archelon (veio: %s)\n' \
         "$servico" >&2
       exit 1
     fi

@@ -1,0 +1,32 @@
+# Fixture do layout real da imagem do archelon,
+# extraído do Containerfile oficial da release 26.12.9
+# (alteronauta/archelon, Containerfile da raiz do repo),
+# conferido na fonte na abertura do ticket #49:
+#
+#   FROM gcr.io/distroless/static-debian12:nonroot
+#   COPY archelon /usr/local/bin/archelon
+#   COPY archelon.toml /archelon.toml
+#   VOLUME ["/data"]
+#   ENV ARCHELON_CONFIG=/data/archelon.toml
+#   ENV ARCHELON_SERVER__BIND=0.0.0.0:3000
+#   WORKDIR /data
+#   EXPOSE 3000
+#   ENTRYPOINT ["/usr/local/bin/archelon"]
+#   CMD ["serve"]
+#
+# O processo roda como o usuário nonroot da imagem
+# distroless (uid 65532) — é o dono que o one-off de
+# preparo do harness acerta no volume de dados.
+#
+# Atualizar esta fixture é parte de trocar o pino
+# (E2E_ARCHELON_VERSAO): a suíte confere os caminhos
+# que o provisionamento e o compose usam contra ela, e
+# divergência quebra tests/provisionar-archelon.sh — é
+# a guarda contra caminho presumido (a classe do
+# ticket #39 no harness do Trama).
+binario=/usr/local/bin/archelon
+entrypoint=/usr/local/bin/archelon
+workdir=/data
+diretorio=/data
+porta=3000
+uid=65532
