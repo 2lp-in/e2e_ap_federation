@@ -357,6 +357,60 @@ abaixo.
   `E2E_PULAR_PROVISIONAMENTO` o runner não sobe nada,
   então não arma trap nenhum: a derrubada do passo 10
   continua sendo a do caminho normal.
+- **Quem reinicia um daemon na fiação conjunta paga
+  a espera do boot** (correção do ticket #45): o
+  runner anexa a CA do Trama ao bundle do GoToSocial
+  e reinicia o daemon pra ele reler a confiança — e a
+  primeira versão retornava no `Started`, sem esperar
+  o boot. O passo 0 resolve em ~1s e o passo 1 batia
+  no Caddy com o GtS ainda subindo: `HTTP 503`, e os
+  passos 2–9 caíam como dependentes — foi o placar
+  da rodada inaugural na main `29887a7`
+  (tulipa-infra#378): dois provisionamentos verdes
+  pela primeira vez, coreografia executada, 2 passam
+  e 9 falham de uma causa só. A régua: depois do
+  restart, o `provisiona()` espera o boot com gatilho
+  nomeado (`GTS_REINICIO_CONJUNTO`, sonda
+  `GET /api/v1/instance` pelo wrapper da sonda do
+  harness, o mesmo transporte das outras sondas do
+  runner) e só retorna com o daemon respondendo;
+  boot não confirmado é `ERR_BANCADA_PROVISIONAMENTO`.
+  A guarda mora nos stubs: cada Caddy gera a **sua**
+  PKI, então a raiz extraída é distinta por harness —
+  com a mesma raiz de mentira nos dois stubs, o
+  append e o restart conjunto nunca aconteciam
+  offline e o caminho inteiro era invisível; e o
+  knob `E2E_STUB_BOOT_FALHA_ATE` faz a API do stub
+  responder 503 em tudo depois de um restart até as
+  sondas de boot confirmarem, como o daemon fora do
+  ar de verdade.
+- **O pacote coleta os logs ANTES de derrubar**
+  (correção do ticket #45): a coleta morava no
+  fechamento do pacote, que roda depois do passo 10
+  — e o passo 10 derruba. Contêiner removido não tem
+  log: `logs/gotosocial.log` e `logs/trama.log`
+  saíram com 0 bytes na rodada inaugural na main
+  `29887a7`. A ordem estrutural é coletar →
+  derrubar: a coleta é função própria, chamada pelo
+  passo 10 antes da derrubada (que segue estrutural,
+  pelo trap, na ordem Trama→GtS). A suíte afirma a
+  ordem na sequência do stub do docker (os dois
+  `logs` antes dos dois `down`) e o conteúdo dos
+  logs do pacote.
+- **A causa da falha de driver viaja pelo arquivo,
+  e é a linha nomeada** (correção do ticket #45): a
+  ação de driver roda em subshell (a substituição de
+  comando que captura a saída), então variável que o
+  `_drv` grava não persiste no pai — o
+  `passos.jsonl` e a tabela registravam `ação saiu 2:`
+  sem causa na rodada inaugural na main `29887a7`. A
+  fonte única é o arquivo que o `_drv` já grava a
+  cada chamada (`transcricao/.<lado>.err`): o
+  `ultimo_erro` lê **dele** a linha do erro nomeado
+  (`ERR_*`); sem linha nomeada, vale a última linha
+  significativa — nunca a primeira cega (o `head -n 1`
+  de ontem pegaria o `Creating` do compose antes do
+  `ERR_DRIVER_*`).
 - **O pacote não carrega segredo — por construção e
   por varredura** (correção do ticket #37; a primeira
   versão gravava os tokens dos dois drivers em texto
