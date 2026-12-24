@@ -589,9 +589,18 @@ derruba() {
   [ "$SUBIU" = "1" ] || return 0
   [ "$DERRUBADO" = "0" ] || return 0
   DERRUBADO=1
-  docker compose -f "$GTS_DIR/compose.yaml" down -v \
-    >>"$PACOTE/logs/derrubada.log" 2>&1 || true
+  # a ordem importa (ticket #41): o Trama desce
+  # ANTES do GoToSocial. A rede selada é externa
+  # pro Trama e própria do GtS: com os contêineres
+  # do Trama ainda ligados a ela, o down do dono
+  # não a remove, e o down do Trama não remove rede
+  # external: true — na ordem original, a rede
+  # ficava órfã na área (rodada inaugural na main
+  # 909c472, tulipa-infra#378). Quem usa a rede
+  # externa sai antes de quem a possui.
   docker compose -f "$TRAMA_DIR/compose.yaml" down -v \
+    >>"$PACOTE/logs/derrubada.log" 2>&1 || true
+  docker compose -f "$GTS_DIR/compose.yaml" down -v \
     >>"$PACOTE/logs/derrubada.log" 2>&1 || true
   return 0
 }

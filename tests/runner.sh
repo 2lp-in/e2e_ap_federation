@@ -38,7 +38,10 @@
 #      saída original, e a derrubada dos dois projetos
 #      acontece pelo trap de saída, sem passo 10: a
 #      limpeza é estrutural, não um passo da
-#      coreografia.
+#      coreografia. E a ordem da derrubada (ticket
+#      #41): o down do Trama antes do do GoToSocial,
+#      afirmada aqui e na configuração 3 — quem usa a
+#      rede externa sai antes de quem a possui.
 
 set -u
 
@@ -71,6 +74,16 @@ confere() {
 veredito() {
   jq -r --argjson p "$2" \
     'select(.passo == $p) | .veredito' "$1/passos.jsonl"
+}
+
+# ordem_down <docker.log>: a sequência de projetos
+# dos downs que o stub registrou (`seq down
+# projeto=`), na ordem em que aconteceram — é ela
+# que a guarda do ticket #41 confere (Trama antes
+# de GtS, não só a contagem).
+ordem_down() {
+  grep 'seq down projeto=' "$1" 2>/dev/null \
+    | sed 's/.*projeto=//' | tr '\n' ' '
 }
 
 # mundo <dir>: a base comum (stub do docker no PATH,
@@ -129,6 +142,7 @@ roda_runner_real() {
     E2E_GTS_DIRETORIO="$tmp/h-gts" \
     E2E_TRAMA_DIRETORIO="$tmp/h-trama" \
     E2E_GTS_DRIVER="$DRV_GTS" \
+    E2E_TRAMA_DRIVER="$DRV_TRAMA" \
     E2E_GTS_STUB_REDE="$tmp/rede" \
     E2E_TRAMA_STUB_REDE="$tmp/rede" \
     E2E_GTS_STUB_CURL="$STUB_GTS" \
@@ -174,6 +188,12 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
     confere "falso×falso: passo $p passa" \
       "$(veredito "$PACOTE" "$p")" "passa"
   done
+  # no modo sem provisionamento o runner não subiu
+  # nada: a derrubada estrutural é no-op (a marca
+  # SUBIU guarda a função derruba) e nenhum down é
+  # invocado — quem não subiu não derruba
+  confere "falso×falso: sem subida, nenhum down é invocado" \
+    "$(ordem_down "$T1/rede/docker.log")" ""
 else
   falha "falso×falso: pacote não foi gerado: $OUT / $(cat "$T1/runner.err")"
 fi
@@ -255,6 +275,8 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
     "$(veredito "$PACOTE" 9)" "não suportado"
   confere "gts×trama: passo 10 passa (derrubada)" \
     "$(veredito "$PACOTE" 10)" "passa"
+  confere "gts×trama: sem subida, nenhum down é invocado" \
+    "$(ordem_down "$T2/rede/docker.log")" ""
   NOTA2=$(jq -r 'select(.passo == 2) | .evidencia' "$PACOTE/passos.jsonl")
   case $NOTA2 in
     *seguir*) ok "gts×trama: a nota do passo 2 nomeia a operação" ;;
@@ -330,6 +352,12 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
   NDOWNS3=$(grep -c 'seq down$' "$T3/rede/docker.log" || true)
   confere "canário: a derrubada rodou uma vez só (down -v ×2)" \
     "$NDOWNS3" "2"
+  # e na ordem do ticket #41: o Trama desce antes do
+  # GoToSocial — quem usa a rede externa sai antes
+  # de quem a possui, senão a rede fica órfã (a
+  # rodada inaugural na main 909c472 deixou uma)
+  confere "canário: a ordem da derrubada é Trama antes de GtS" \
+    "$(ordem_down "$T3/rede/docker.log")" "h-trama h-gts "
 else
   falha "canário: pacote não foi gerado: $OUT / $(cat "$T3/runner.err")"
 fi
@@ -478,6 +506,11 @@ fi
 NDOWNS5=$(grep -c 'seq down$' "$T5/rede/docker.log" || true)
 confere "falha de provisionamento: o trap derrubou os dois projetos (down -v ×2)" \
   "$NDOWNS5" "2"
+# e na ordem do ticket #41: mesmo pelo trap, o Trama
+# desce antes do GoToSocial — a rede externa é do
+# GtS, e quem a usa sai antes de quem a possui
+confere "falha de provisionamento: a ordem da derrubada é Trama antes de GtS" \
+  "$(ordem_down "$T5/rede/docker.log")" "h-trama h-gts "
 if [ -f "$PACOTE/passos.jsonl" ] \
   && [ -z "$(veredito "$PACOTE" 10)" ]; then
   ok "falha de provisionamento: não há veredito de passo 10 (a derrubada foi do trap)"

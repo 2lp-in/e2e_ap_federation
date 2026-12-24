@@ -8,6 +8,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Correções pós-rodada inaugural na main `909c472`
+  (#41, do laudo do tulipa-infra#378): a extração da
+  raiz da CA no provisionamento do Trama rodava uma
+  única vez, sem espera, contra a geração assíncrona
+  da PKI local do Caddy (`tls internal`) — a rodada
+  morreu `ERR_PROVISIONAMENTO_CA` com o arquivo
+  ainda inexistente. A extração vira espera nomeada
+  `TRAMA_CA` (função `extrai_ca` sondada pelo
+  `esperar` da lib, no molde do `GTS_CA` do harness
+  do GoToSocial), com a morte nomeada só depois de
+  esgotada a espera; a suíte simula a CA aparecendo
+  só na N-ésima tentativa e a CA que nunca aparece.
+  E a derrubada estrutural do #39 ganha **ordem**: o
+  Trama desce antes do GoToSocial — na ordem
+  original, os contêineres do Trama ligados à rede
+  externa impediam o dono de removê-la e a rede
+  ficava órfã na área; a suíte afirma a ordem das
+  invocações de `down`, não só a contagem. A
+  correção expôs um defeito latente derivado,
+  corrigido no mesmo ciclo: no harness **copiado**
+  (o mundo do runner), a raiz da árvore derivada do
+  próprio caminho quebrava e a fonte de
+  `lib/esperar.sh` falhava em silêncio, tornando
+  todas as esperas no-ops — a árvore agora se ancora
+  pelo `E2E_TRAMA_DRIVER` (molde do
+  `E2E_GTS_DRIVER`) e a ausência dela morre nomeada
+  `ERR_PROVISIONAMENTO_ARVORE` no início do script.
 - Correções pós-rodada inaugural redespachada (#39,
   do laudo do tulipa-infra#378): o digest do Caddy no
   compose do Trama tinha 66 caracteres hex (o válido

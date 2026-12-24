@@ -69,6 +69,10 @@
 # E2E_BANCADA_CA_EXTRA, quando aponta pra raiz de outra
 # CA da bancada (a do GoToSocial), entra no bundle — é
 # o runner quem monta os dois lados (docs/trama.md).
+# E2E_TRAMA_DRIVER, quando aponta pro driver do Trama
+# dentro de um checkout completo, é a âncora da árvore
+# do instrumento (lib/) quando este harness é copiado
+# pra fora dela — o mundo do runner (ticket #41).
 #
 # Saída: 0 com "PROVISIONAMENTO TRAMA: VERDE"; 2 com
 # ERR_PROVISIONAMENTO_* nomeado na primeira linha do
@@ -79,7 +83,20 @@ set -u
 
 DIR=${E2E_TRAMA_DIRETORIO:-$(cd "$(dirname "$0")" && pwd)}
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-RAIZ=$(cd "$SCRIPT_DIR/../.." && pwd)
+# a raiz da árvore do instrumento (lib/esperar.sh e a
+# montagem da raiz no wrapper): pelo caminho do
+# script, quando ele mora no checkout
+# (servidores/trama → ../..); quando o harness é
+# COPIADO pra fora da árvore — o mundo do runner,
+# que copia os dois harnesses pra área da rodada —
+# a âncora é o driver dentro de um checkout
+# completo, via E2E_TRAMA_DRIVER: o mesmo desenho
+# do harness do GoToSocial com E2E_GTS_DRIVER.
+if [ -n "${E2E_TRAMA_DRIVER:-}" ]; then
+  RAIZ=$(cd "$(dirname "$E2E_TRAMA_DRIVER")/../.." 2>/dev/null && pwd || true)
+else
+  RAIZ=$(cd "$SCRIPT_DIR/../.." 2>/dev/null && pwd || true)
+fi
 ENV_ARQ=$DIR/.env
 BANCADA_DIR=$DIR/.bancada
 CA=$BANCADA_DIR/ca-raiz.crt
@@ -103,15 +120,27 @@ TIMEOUT_BOOT=${E2E_TIMEOUT_BOOT:-120}
 TIMEOUT_PROPAGACAO=${E2E_TIMEOUT_PROPAGACAO:-60}
 export E2E_ESPERA_INTERVALO=${E2E_ESPERA_INTERVALO:-2}
 
-# shellcheck source=../../lib/esperar.sh
-. "$RAIZ/lib/esperar.sh"
-
 erro() {
   printf '%s: %s\n' "$1" "$2" >&2
   exit 2
 }
 
 passo() { printf '== %s ==\n' "$1"; }
+
+# a lib de esperas é da árvore do instrumento: sem
+# ela, a morte é nomeada AQUI, no começo — a fonte
+# falhando em silêncio virava `esperar: command not
+# found` no meio do provisionamento, e as esperas
+# sem guarda nem percebiam (quem expôs foi a
+# correção do TRAMA_CA do ticket #41: a primeira
+# espera COM guarda deste script, que cobrou a
+# função que não existia no mundo do runner).
+[ -n "$RAIZ" ] && [ -f "$RAIZ/lib/esperar.sh" ] \
+  || erro ERR_PROVISIONAMENTO_ARVORE \
+    "não achei lib/esperar.sh a partir de ${RAIZ:-<desconhecida>} — o provisionamento precisa da árvore do instrumento: rode do checkout, ou aponte E2E_TRAMA_DRIVER pro driver dentro de um checkout completo"
+
+# shellcheck source=../../lib/esperar.sh
+. "$RAIZ/lib/esperar.sh"
 
 # le_config <nome>: o valor da variável — ambiente
 # primeiro, .env depois.
@@ -233,11 +262,22 @@ passo "TRAMA_SOBE"
 # ----------------------------------------------------------------
 
 passo "TRAMA_CA"
-"${COMPOSE[@]}" cp \
-  caddy:/data/caddy/pki/authorities/local/root.crt \
-  "$CA" \
+# a raiz só existe depois que o Caddy gera a PKI
+# local do tls internal — geração assíncrona ao up:
+# extrair uma vez só é correr contra ela (a rodada
+# inaugural na main 909c472 perdeu a corrida e
+# morreu aqui, ticket #41). A extração é sondada
+# pela espera nomeada, no molde do esperar GTS_CA
+# extrai_ca do harness do GoToSocial; a morte
+# nomeada é só depois de esgotada a espera.
+extrai_ca() {
+  "${COMPOSE[@]}" cp \
+    caddy:/data/caddy/pki/authorities/local/root.crt \
+    "$CA" >/dev/null 2>&1 && [ -s "$CA" ]
+}
+esperar TRAMA_CA extrai_ca "$TIMEOUT_BOOT" >/dev/null \
   || erro ERR_PROVISIONAMENTO_CA \
-    "não consegui extrair a raiz da CA do Caddy do harness"
+    "não consegui extrair a raiz da CA do Caddy do harness depois de ${TIMEOUT_BOOT}s de espera nomeada (a PKI local do Caddy não gerou o root.crt)"
 garante_modo "$CA" 644
 
 # o bundle que o contêiner do Trama valida: a raiz
