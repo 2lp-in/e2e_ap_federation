@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Correções pós-preparação da rodada inaugural (#37,
+  do laudo do tulipa-infra#378): o `env.example` do
+  harness do Trama traz o pino preenchido
+  (`E2E_TRAMA_COMMIT` com o HEAD da main do
+  `lumen/trama`; `E2E_TRAMA_REPO` com o caminho
+  canônico do checkout irmão na área da bancada — o
+  código consome caminho, não URL) e a suíte quebra se
+  o pino voltar a ficar vazio. A rede da bancada ganha
+  nome canônico único, `bancada-gotosocial_bancada`:
+  o compose do Trama declarava um nome que nunca
+  existiu ao vivo, e os preflights dos dois
+  provisionamentos passam a conferir o nome (o
+  GoToSocial, o próprio `name:`; o Trama, o nome
+  externo que declara) com morte
+  `ERR_PROVISIONAMENTO_REDE` antes do up — o
+  provisionamento solo do GoToSocial não muda. O
+  wrapper HTTP do Trama sobe à paridade funcional com
+  o do GoToSocial (profile da sonda, `-T --no-deps`,
+  montagens de identidade de caminho da raiz, do tmp e
+  do estado — criados pelo script com o modo
+  conferido, na régua do #24 — e o TLS pelo bundle da
+  fiação conjunta); de quebra, o `garante_modo` do
+  Trama, que ignorava diretórios em silêncio, passa a
+  valer pra arquivo e diretório. E o pacote de
+  auditoria do runner não carrega mais segredo: os
+  wrappers `bin/drv-*` resolvem o token na invocação,
+  lendo o `.env` do harness (fora do pacote), e o
+  fechamento varre o pacote inteiro pelos valores de
+  tokens e senhas da rodada, morrendo
+  `ERR_PACOTE_SEGREDO` antes da linha da tabela se
+  qualquer um aparecer — provado com tokens canário e
+  vazamento plantado. A prova viva é o redespacho do
+  tulipa-infra#378.
+
 ### Added
 - SUT Trama (#6, PR1): driver do Trama no contrato do
   #4 (`drivers/trama/`) declarando 9 das 13 operações —
