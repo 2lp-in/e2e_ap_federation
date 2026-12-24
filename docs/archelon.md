@@ -364,6 +364,21 @@ todas (mapa no ticket #19):
   conhece. É esta simulação que faz a presunção
   antiga (lookup resolve) quebrar a suíte se
   voltar.
+- O stub simula a mídia como a real medida
+  (fato do #64): o `POST /api/v2/media`
+  responde 200 com a mídia pronta e a `url` na
+  resposta; o `GET /api/v2/media/{id}` responde
+  404 (a rota não existe — a leitura de mídia
+  solta é só a v1); e o knob
+  `E2E_ARCHELON_STUB_MIDIA_SEM_URL=1` devolve o
+  upload sem a URL pronta. A suíte do driver
+  afirma a prontidão lida do upload, a morte
+  nomeada sem postar no cenário do knob, os
+  pinos diretos da forma e o pino no nível da
+  chamada (nenhum GET de mídia sai do driver):
+  é esta simulação que faz a presunção antiga
+  (mídia assíncrona sondada na v2) quebrar a
+  suíte se voltar.
 
 ## Executor (`runner/rodada.sh`, ticket #50)
 
