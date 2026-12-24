@@ -1,0 +1,362 @@
+# Archelon: tested server ensaiando o Mastodon (tickets #19 e #49)
+
+O archelon é o segundo *tested server* (SUT) do
+instrumento: um servidor ActivityPub de verdade, de
+fora da casa (projeto do Adriano, alteronauta), que
+fala a API do Mastodon e autentica automação com
+token de CLI, sem dança OAuth. O papel dele aqui é
+o ensaio barato do driver do Mastodon (ticket #7):
+em vez de subir os ~3 GiB do Mastodon pra descobrir
+a forma do driver, a bancada roda contra um alvo
+leve que expõe a mesma superfície — binário único e
+SQLite. O test server continua sendo o GoToSocial
+pinado do ticket #5; o archelon **não** serve de
+test server (não tem conta observadora separada do
+SUT e a coreografia pede dois papéis).
+
+Este documento é o desenho das peças do #19 neste
+repo — harness (`servidores/archelon/`) e driver
+(`drivers/archelon/`) — e o registro honesto do
+que a superfície real do archelon sustenta. O mapa
+completo da leitura da fonte dele (CLI, config,
+API, ActivityPub) está no ticket #19 (comentário
+24168); aqui mora a parte permanente. A integração
+com o executor (`runner/rodada.sh`, SUT
+selecionável) é o ticket #50, filho B do #19.
+
+## O software, como ele é
+
+- Servidor ActivityPub de **usuária única por
+  desenho**: a instância hospeda exatamente uma
+  conta — servir mais não é objetivo do produto.
+  Em Rust, **binário único estático** (musl),
+  **SQLite** e uma pasta de mídia. Sem interface
+  web: só as páginas do fluxo OAuth e um perfil
+  estático em `/@usuária`.
+- Licença AGPL-3.0-only. Versões em calendário
+  `YY.M.patch`; a release pinada nesta frente é a
+  **26.12.9**.
+- **Distribuição**: as releases oficiais carregam
+  o tarball `archelon-<versão>-linux-amd64.tar.gz`
+  e o `SHA256SUMS`. A CI dele **não publica
+  imagem** (as tags do registro param em 26.12.7);
+  o `Containerfile` oficial empacota o binário da
+  release sobre `gcr.io/distroless/static-debian12:nonroot`,
+  processo como `nonroot` (uid 65532), dados em
+  `/data`, config em `/data/archelon.toml`.
+  → Diferença pro Trama (que builda do checkout
+  irmão): aqui **a fonte oficial é a release**; o
+  pino é versão + sha256 do tarball, conferido
+  pelo provisionamento antes de qualquer uso.
+- **CLI** (conferida na fonte): `init --domain D
+  --username U [--base-url URL]` cria config +
+  banco + par RSA das assinaturas + par VAPID e
+  **recusa** config/banco já existentes; username
+  e base_url são finais depois dele. `serve` é o
+  padrão. `token create [--scopes LISTA]` emite o
+  token de automação: escopos separados por
+  vírgula ou espaço, e o token sai **sozinho no
+  stdout** (a explicação vai pro stderr) — parse
+  limpo. Só o hash do token é guardado. `passwd`
+  define a senha das páginas OAuth — a bancada
+  **não define**: a automação é 100% token de CLI,
+  o caminho que o próprio projeto documenta.
+- **Configuração**: toda chave do `archelon.toml`
+  pode ser sobrescrita por env
+  `ARCHELON_<SEÇÃO>__<CHAVE>`. Os ajustes da
+  bancada vão por env no compose, sem editar o
+  arquivo que o `init` gera.
+- **ActivityPub**: WebFinger, host-meta, NodeInfo;
+  ator, inbox compartilhada e inbox da conta,
+  outbox; HTTP Signatures cavage + **RFC 9421**
+  (double-knock após 400/401); fila de entrega com
+  backoff sobre SQLite; dedup por `id` de
+  atividade.
+- **API Mastodon**: compatível com o Mastodon de
+  referência 4.8.0-alpha.3 (API 11); a doc de
+  compatibilidade dele afirma que nenhum endpoint
+  da superfície documentada responde 501.
+
+## Harness (`servidores/archelon/`)
+
+- **Imagem a partir da release pinada**: o
+  provisionamento baixa o tarball oficial da
+  versão pinada (`E2E_ARCHELON_VERSAO`), confere
+  o sha256 (`E2E_ARCHELON_SHA256`) contra o pino
+  antes de extrair — divergência é
+  `ERR_PROVISIONAMENTO_PINO` nomeado — e extrai
+  o binário pra `bin/` (fora do git). O
+  `Dockerfile` do harness é o molde do
+  `Containerfile` oficial: base distroless pinada
+  por digest, `COPY` do binário, dados em `/data`.
+  Os caminhos que o harness usa (binário em
+  `/usr/local/bin/archelon`, config em
+  `/data/archelon.toml`, porta 3000, uid 65532)
+  são conferidos pela suíte contra a fixture
+  `tests/fixtures/layout-archelon.txt`, extraída
+  da fonte oficial — a guarda do #39 contra
+  caminho presumido.
+- **Um serviço `archelon`**, no modo de um
+  domínio: `tested.local`, usuária única `bia`.
+  Tetos: 512 MiB / 1 CPU (binário único + SQLite,
+  comparável ao GoToSocial); Caddy 128 MiB /
+  0,25; sonda 64 MiB / 0,25. O conjunto da rodada
+  (GtS + SUT + Caddys) fica dentro do teto da
+  SPEC-001 pra linha do GoToSocial.
+- **Borda TLS e rede**: na rodada conjunta, os
+  dois harnesses compartilham a rede selada da
+  bancada. O compose deste harness declara a rede
+  **externa** com o nome canônico
+  `bancada-gotosocial_bancada` e o provisionamento
+  confere, em preflight nomeado
+  (`ERR_PROVISIONAMENTO_REDE`), que a rede
+  declarada é a canônica e que ela existe — o
+  dono da rede é o harness do GoToSocial, que a
+  cria; sozinho, este harness não sobe (a prova
+  solo deste SUT é a certificação offline; a
+  rodada é sempre conjunta). Nenhuma porta
+  publicada: o acesso do host é pela sonda
+  efêmera dentro da rede, em paridade com os
+  outros harnesses (decisão do #22).
+- **A barreira da rede selada tem knob** (o
+  anti-caso do lumen/trama#103): o archelon
+  declara `[federation] allow_private_addresses`
+  — "tests only" — que destrava fetch e entrega
+  pra IPs privados; a bancada liga pela env
+  `ARCHELON_FEDERATION__ALLOW_PRIVATE_ADDRESSES=true`.
+  Sem ela, o cliente HTTP com guarda SSRF
+  recusaria `probe.local` na LAN da bancada.
+- **Confiança na CA**: o verificador de
+  plataforma (rustls-native-certs) lê
+  `SSL_CERT_FILE`. O harness monta o diretório
+  `.bancada` em `/ca` e aponta
+  `SSL_CERT_FILE=/ca/ca-bundle.crt`, o bundle com
+  a raiz deste harness e a raiz extra do runner
+  (`E2E_BANCADA_CA_EXTRA`, a do GoToSocial na
+  rodada conjunta) — a mesma receita que a
+  bancada de federação do próprio archelon usa
+  contra 19 servidores. A CA deste harness é
+  extraída sob espera nomeada (`ARCHELON_CA`),
+  com a régua de permissões do #24.
+- **Provisionamento determinístico**
+  (`provisionar.sh`, molde do Trama):
+  1. preflights nomeados — pinos com formato
+     válido (versão não vazia, sha256 de 64 hex,
+     digest da base de 64 hex), rede canônica
+     declarada e existente, `compose config`
+     válido;
+  2. download + conferência do tarball e extração
+     do binário (pulados quando o binário extraído
+     já confere com o pino);
+  3. Caddy sobe e a CA é extraída sob espera
+     nomeada; o bundle é montado;
+  4. one-off de **preparo**: o volume de dados
+     nasce com o dono certo (uid 65532, o
+     `nonroot` da imagem) antes de qualquer
+     escrita do serviço — régua do #24, nada nasce
+     do daemon com dono errado;
+  5. `init` como one-off (`compose run`), com
+     `--domain tested.local --username bia` —
+     idempotente: WebFinger da bia respondendo
+     dispensa o init (ele recusaria o banco
+     existente, e a recusa é o sinal, não um
+     erro);
+  6. serviço sobe; espera nomeada de boot
+     (`ARCHELON_BOOT`, `GET /api/v2/instance`);
+  7. **token da bia** via `archelon token create`
+     pelo `exec` no contêiner, com escopos
+     `read,write,follow`: o stdout limpo é o
+     token, gravado no `.env` do harness
+     (`E2E_ARCHELON_TOKEN`); numa segunda
+     execução, o token gravado é reaproveitado se
+     ainda autentica (`verify_credentials`) —
+     provisionamento verde 2× seguidas sem girar
+     token;
+  8. verificações nomeadas `ARCHELON_WEBFINGER`,
+     `ARCHELON_ATOR` e `ARCHELON_OUTBOX` pela
+     sonda, seguindo o link `self` do WebFinger
+     (sem presumir o caminho do ator), com
+     `Accept: application/activity+json` nas
+     superfícies AP (régua do #43; o WebFinger
+     não declara o Accept).
+- **Âncora de árvore**: quando o runner copia o
+  harness pra área temporária da rodada, a raiz
+  deixa de ser a do checkout; o provisionamento
+  ancora a lib e os stubs pela env
+  `E2E_ARCHELON_DRIVER` que o runner exporta, e
+  morre nomeado (`ERR_PROVISIONAMENTO_ARVORE`)
+  sem ela — a lição do #41.
+- **Wrapper da sonda em paridade**: o acesso do
+  host à rede selada é o contêiner sonda efêmero
+  (`--profile sonda`, `-T --no-deps`, montagens
+  de identidade `.bancada:/ca:ro` + raiz + tmp +
+  estado, `--cacert /ca/ca-bundle.crt`), a mesma
+  forma dos harnesses do GoToSocial e do Trama —
+  divergência entre os wrappers é defeito, e a
+  suíte confere a paridade.
+- **Rate limits ficam ligados**: o archelon
+  limita por IP no padrão Mastodon (429). A chave
+  pra desligar é "tests only" e desligar mudaria
+  o SUT sob teste; a bancada não desliga. Se uma
+  rodada viva esbarrar em 429, o achado volta
+  nomeado, não contornado.
+
+## Driver (`drivers/archelon/driver.sh`)
+
+Irmão do driver do GoToSocial: a superfície é a
+mesma API Mastodon, muda o prefixo de env
+(`E2E_ARCHELON_*`, URL padrão
+`https://tested.local`) e o papel (SUT). Pelo
+contrato do #4, o driver declara as **13
+operações** — a superfície real do archelon cobre
+todas (mapa no ticket #19):
+
+| Operação | Superfície |
+|---|---|
+| seguir | `POST /api/v1/accounts/:id/follow` |
+| postar | `POST /api/v1/statuses` |
+| responder | `POST /api/v1/statuses` com `in_reply_to_id` |
+| curtir | `POST /api/v1/statuses/:id/favourite` |
+| repostar | `POST /api/v1/statuses/:id/reblog` |
+| bloquear | `POST /api/v1/accounts/:id/block` |
+| deletar | `DELETE /api/v1/statuses/:id` |
+| recebeu? | `GET /api/v1/accounts/:id/statuses` + busca v2 com resolve |
+| seguidoras | `GET /api/v1/accounts/:id/followers` |
+| seguindo | `GET /api/v1/accounts/:id/following` |
+| curtidas | `favourites_count` do status |
+| reposts | `reblogs_count` do status |
+| sumiu? | `GET /api/v1/statuses/:id` → 404 |
+
+- Sempre via API com o token da bia, nunca UI. Os
+  erros são os nomeados do contrato
+  (`ERR_DRIVER_ARGUMENTO`, `ERR_DRIVER_HTTP`,
+  `ERR_DRIVER_RESPOSTA`, `ERR_DRIVER_TIMEOUT`).
+- `seguir` e `bloquear` resolvem o par pela busca
+  v2 com `resolve=true` (o caminho de federação
+  de verdade, não um atalho local); referências
+  de post seguem o molde dos outros drivers:
+  estado local primeiro, busca com resolve depois,
+  sem presumir o formato de URI de ninguém.
+- Mídia pela **v2** (`POST /api/v2/media`), que é
+  assíncrona: o driver espera a mídia ficar pronta
+  sob espera nomeada antes de postar o P3 — postar
+  com mídia em processamento é corrida, não
+  federação.
+- O perfil da bia (`display_name`) é do config do
+  harness, não do driver: `update_credentials`
+  sem `allow_api_edits` é só-leitura no archelon,
+  e editar perfil não é operação do contrato.
+- Reações emoji existem no archelon (dialeto
+  Pleroma/Akkoma), mas **não** são operação do
+  contrato do #4: registradas no mapa, fora do
+  driver.
+
+## Provas offline (sem contêiner)
+
+- `tests/provisionar-archelon.sh`: o
+  provisionamento inteiro sobre os stubs do
+  docker e da sonda — ordem estrutural (preparo
+  antes do init, init antes do up, token depois
+  do boot), idempotência do token em 2×, pino
+  vazio/malformado e sha divergente morrendo
+  nomeados, rede divergente e rede ausente, CA
+  tardia e ausente, harness copiado com e sem a
+  âncora, paridade do wrapper da sonda, layout
+  contra a fixture e o `Accept` nas superfícies
+  AP.
+- `tests/archelon-driver.sh`: as verificações
+  próprias do driver — `capacidades` declara as
+  13, operação desconhecida e argumento faltando
+  morrem com os erros nomeados.
+- `tests/archelon.sh`: a certificação pela suíte
+  de contrato do #4 nas três combinações do
+  aceite do #19 — falso × archelon, archelon ×
+  falso, archelon × archelon — cada uma em mundo
+  novo, sobre o stub da API
+  (`tests/stubs/archelon-curl.sh`), que simula o
+  archelon sobre a mesma rede compartilhada do
+  driver falso: os pares mistos enxergam o mesmo
+  mundo. O veredito honesto esperado é a
+  coreografia inteira verde (o archelon declara
+  as 13 operações) — quem decide é a suíte.
+
+## Pendência nomeada: a rodada viva (pós-merge, via AGY)
+
+A rodada viva GoToSocial × archelon **não** roda
+desta VM (sem runtime de contêiner): ela é
+despachada depois do merge dos filhos A (#49) e
+B (#50), por veículo próprio no
+`lumen/tulipa-infra`, executada pela AGY na área
+da bancada do obizero (tulipa-infra#188), no
+molde das rodadas do tulipa-infra#303/#378.
+Roteiro:
+
+1. Checkout deste repo na main pós-merge, na área
+   da bancada. (O archelon não precisa de checkout
+   irmão: o binário vem da release oficial pinada,
+   baixado pelo provisionamento.)
+2. `.env` das rodadas a partir dos `env.example`
+   dos harnesses e dos drivers: o token da bia é
+   criado pelo provisionamento e gravado no `.env`
+   local; nenhum valor em ticket, log ou
+   comentário.
+3. Rodar `runner/rodada.sh` com `E2E_SUT=archelon`
+   e `E2E_RUN_ID` nomeado (ex.:
+   `archelon-gts-ensaio-1`): ele sobe os dois
+   harnesses na rede selada compartilhada,
+   provisiona os dois lados, executa os passos
+   0–10, grava o pacote em `rodadas/<run_id>/` e
+   derruba tudo com `down -v` nos dois projetos.
+4. Anexar o pacote (ou o caminho dele na área) e
+   o veredito por passo ao ticket #19; a linha da
+   tabela de interoperabilidade volta pra este
+   repo como commit posterior referenciando a
+   rodada.
+5. Sem contorno manual: defeito novo do
+   instrumento volta pra este repo com a saída
+   real; defeito do archelon é registrado com
+   dono (projeto do Adriano) — a bancada não
+   conserta o SUT, ela o mede.
+6. A expectativa registrada **antes** da rodada: o
+   archelon declara as 13 operações e tem a knob
+   da rede selada que o Trama não tem, então a
+   coreografia tende a rodar inteira; os pontos
+   de atenção nomeados são a desreferência do
+   ator da alice pelo archelon sob o Authorized
+   Fetch do GoToSocial 0.22.6 (a sonda prova o
+   caminho inverso; o caminho do SUT é da rodada)
+   e os rate limits ligados.
+
+## Decisões recusadas
+
+- **Buildar o archelon da fonte no harness**
+  (checkout irmão, molde do Trama): a fonte
+  oficial de distribuição dele é a release com
+  hash publicado; buildar da fonte trocaria o
+  artefato que o projeto entrega por um que a
+  bancada produziu — o SUT sob teste deixaria de
+  ser o binário oficial. O pino é a release.
+- **Usar a imagem do registro dele (26.12.7)**:
+  está duas releases atrás da pinada e o projeto
+  parou de publicar imagem; pinar digest de
+  versão velha pra economizar o download do
+  tarball troca o SUT, não o atalho.
+- **Desligar os rate limits pela chave "tests
+  only"**: mudaria o comportamento do SUT sob
+  teste; a rodada mede o archelon como ele é.
+- **Definir a senha da dona (`passwd`) pra ter
+  login web**: a automação documentada do
+  archelon é o token de CLI; senha e páginas
+  OAuth não entram na coreografia, e segredo a
+  mais na bancada é superfície a mais pra vazar.
+- **Rede própria separada pro harness do
+  archelon**: a rodada é **entre** os dois lados;
+  duas redes seladas isoladas federariam nada.
+  Uma rede só, compartilhada, com o passo 0
+  provando o selo dos dois lados.
+- **Driver editar o perfil da bia via API**:
+  `update_credentials` é só-leitura sem
+  `allow_api_edits`, e o perfil declarativo é do
+  config do harness; ligar a chave só pro driver
+  poder mexer seria contorno de uma decisão do
+  produto, fora do contrato.
