@@ -182,6 +182,36 @@ CLI, adapter, fetcher) está no ticket #6 (comentários
   `cp` as primeiras vezes) e a CA que nunca aparece
   (morte nomeada, com mais de uma tentativa
   registrada).
+- **Superfície ActivityPub se busca com o Accept de
+  ActivityPub** (correção do ticket #43): o Trama
+  faz **negociação de conteúdo** nas superfícies AP —
+  `GET /ap/actor` sem `Accept:
+  application/activity+json` não devolve o ator:
+  responde **307** pra `/` com corpo vazio. A
+  primeira versão do provisionamento buscava o ator
+  (a sonda do `ator_pronto` e a captura do `ATOR`) e
+  a outbox **sem o cabeçalho**, e a rodada inaugural
+  na main `58b4632` (tulipa-infra#378) morreu na
+  confirmação do ator com tudo o resto verde —
+  identidade criada, webfinger confirmado: a espera
+  `TRAMA_ATOR` queimou os 60s contra um 307 e a
+  captura voltou vazia
+  (`ERR_PROVISIONAMENTO_ATOR`). Os outros chamadores
+  da mesma superfície já mandavam o Accept — a busca
+  assinada do ator no harness do GoToSocial e o
+  `http_publico` do driver deste SUT; o script de
+  provisionamento era o desencontrado. A régua:
+  quem busca superfície AP declara
+  `application/activity+json`, no provisionamento e
+  no driver, nos dois harnesses — e a guarda é
+  mecânica: os stubs de curl registram o `Accept` de
+  cada chamada e as suítes o afirmam nas buscas de
+  ator (provisionamento dos dois harnesses e driver
+  do Trama). Busca fora da classe (saúde, WebFinger,
+  API autenticada do próprio SUT) não ganha o
+  cabeçalho: Accept de AP nelas seria ruído, não
+  correção. A varredura completa da classe está
+  registrada no ticket #43.
 
 ## Driver (`drivers/trama/driver.sh`)
 
