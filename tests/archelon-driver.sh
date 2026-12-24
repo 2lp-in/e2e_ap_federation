@@ -5,8 +5,9 @@
 # operações declaradas contra o stub (o archelon
 # sustenta a superfície inteira — mapa no ticket
 # #19), as idempotências, as precisões booleanas das
-# observações e a espera nomeada da mídia v2
-# assíncrona — o que a suíte de contrato não isola.
+# observações e a prontidão SÍNCRONA da mídia v2,
+# lida da resposta do upload (fato medido do #64)
+# — o que a suíte de contrato não isola.
 #
 # Mundo: a rede do stub com a alice já tendo um P1;
 # no meio do caminho, uma reply e reações sobre o
@@ -179,18 +180,39 @@ else
 fi
 ID_B_P1=${REF_B_P1##*/}
 
-# o P3 sobe a foto pela mídia v2 ASSÍNCRONA: o stub
-# segura a URL até a segunda sonda — o post só sai
-# com a mídia pronta (a espera nomeada do driver), e
-# o alt do corpus chega ao post
+# o P3 sobe a foto pela mídia v2 SÍNCRONA (fato
+# medido do #64): o upload responde 200 com a mídia
+# pronta e a URL na resposta — o post sai com a
+# prontidão lida do upload, sem sonda nenhuma, e o
+# alt do corpus chega ao post
 cap drv postar P3
 if [ "$RC" -eq 0 ] \
   && [ "$(sed -n 's/^midia=//p' "$TMP/rede/posts/${OUT##*/}.meta")" = "P3.png" ] \
   && [ "$(cat "$TMP/rede/posts/${OUT##*/}.alt")" \
     = "$(cat "$RAIZ/corpus/P3.alt.txt")" ]; then
-  ok "postar P3 espera a mídia v2 ficar pronta e sobe a foto com o alt"
+  ok "postar P3 lê a prontidão da resposta do upload e sobe a foto com o alt"
 else
   falha "postar P3 (rc=$RC, out: $OUT, err: $ERR)"
+fi
+
+# e o upload que devolve 200 SEM a URL pronta (o
+# knob do stub) morre NOMEADO, sem postar: a
+# prontidão mora na resposta do upload — sem ela,
+# não há mídia pronta que o driver possa afirmar,
+# e sondar rota nenhuma conserta (a lição da
+# rodada viva do #64: a sonda era sobre uma rota
+# inexistente, com a mídia pronta desde o upload)
+POSTS_ANTES=$(find "$TMP/rede/posts" -name '*.meta' | wc -l)
+E2E_ARCHELON_STUB_MIDIA_SEM_URL=1
+export E2E_ARCHELON_STUB_MIDIA_SEM_URL
+espera_erro "upload sem URL pronta morre ERR_DRIVER_ESTADO" \
+  ERR_DRIVER_ESTADO drv postar P3
+unset E2E_ARCHELON_STUB_MIDIA_SEM_URL
+if [ "$(find "$TMP/rede/posts" -name '*.meta' | wc -l)" \
+  = "$POSTS_ANTES" ]; then
+  ok "upload sem URL pronta não posta nada"
+else
+  falha "upload sem URL pronta postou mesmo assim"
 fi
 
 cap drv responder "$REF_A_P1" P4
@@ -459,6 +481,50 @@ if [ "$(printf '%s' "$RESP" | tail -n 1)" = "200" ] \
   ok "a busca com resolve=true resolve a remota e a marca conhecida"
 else
   falha "a busca com resolve=true não resolveu: $RESP"
+fi
+
+# a forma MEDIDA da mídia (#64), direta na superfície:
+# o POST da v2 responde 200 com a mídia pronta, a URL
+# já na resposta do upload (o processamento real é
+# síncrono) — é dela que o driver lê a prontidão
+RESP=$(env E2E_ARCHELON_STUB_REDE="$F4/rede" "$STUB" \
+  -sS -X POST "https://tested.local/api/v2/media" \
+  -H "Authorization: Bearer $TOK_BIA" \
+  -F "file=@$RAIZ/corpus/P3.png" \
+  -F "description=$(cat "$RAIZ/corpus/P3.alt.txt")" \
+  -w $'\n%{http_code}')
+MID_ID=$(printf '%s' "$RESP" | head -n -1 | jq -r '.id // ""')
+if [ "$(printf '%s' "$RESP" | tail -n 1)" = "200" ] \
+  && [ -n "$MID_ID" ] \
+  && [ "$(printf '%s' "$RESP" | head -n -1 \
+    | jq -r '.url // ""')" != "" ]; then
+  ok "o POST da mídia v2 responde 200 com a URL pronta na resposta"
+else
+  falha "o POST da mídia v2 não veio pronto: $RESP"
+fi
+
+# e o GET da v2 NÃO EXISTE na superfície real: 404,
+# como o roteador do archelon responde — o pino que
+# mata a presunção antiga (sondar a v2) se ela voltar
+RESP=$(env E2E_ARCHELON_STUB_REDE="$F4/rede" "$STUB" \
+  -sS -X GET "https://tested.local/api/v2/media/$MID_ID" \
+  -H "Authorization: Bearer $TOK_BIA" -w $'\n%{http_code}')
+if [ "$(printf '%s' "$RESP" | tail -n 1)" = "404" ]; then
+  ok "o GET /api/v2/media/<id> não existe: 404, como o real"
+else
+  falha "o GET da mídia v2 respondeu o que não devia: $RESP"
+fi
+
+# a leitura de mídia solta é a v1: 200 com a mídia
+RESP=$(env E2E_ARCHELON_STUB_REDE="$F4/rede" "$STUB" \
+  -sS -X GET "https://tested.local/api/v1/media/$MID_ID" \
+  -H "Authorization: Bearer $TOK_BIA" -w $'\n%{http_code}')
+if [ "$(printf '%s' "$RESP" | tail -n 1)" = "200" ] \
+  && [ "$(printf '%s' "$RESP" | head -n -1 \
+    | jq -r '.url // ""')" != "" ]; then
+  ok "o GET /api/v1/media/<id> devolve a mídia pronta"
+else
+  falha "o GET da mídia v1 não devolveu a mídia: $RESP"
 fi
 
 printf '%s\n' '---'
