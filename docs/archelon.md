@@ -85,7 +85,19 @@ selecionável) é o ticket #50, filho B do #19.
   o sha256 (`E2E_ARCHELON_SHA256`) contra o pino
   antes de extrair — divergência é
   `ERR_PROVISIONAMENTO_PINO` nomeado — e extrai
-  o binário pra `bin/` (fora do git). O
+  o binário pra `bin/` (fora do git). O tarball
+  oficial empacota tudo num subdiretório de topo
+  `archelon-<versão>-linux-amd64/` (o binário
+  dentro dele): a extração é com
+  `--strip-components=1`, pra o binário pousar
+  em `bin/archelon`, e a checagem do binário
+  extraído segue nomeada — foi a rodada viva do
+  tulipa-infra#406 que mediu o layout real (a
+  fixture da suíte o reproduz, ticket #53). O
+  temporário do download é limpo por trap de
+  saída: qualquer aborto depois do download —
+  sha divergente, extração ou a checagem do
+  binário — não o deixa órfão. O
   `Dockerfile` do harness é o molde do
   `Containerfile` oficial: base distroless pinada
   por digest, `COPY` do binário, dados em `/data`.
