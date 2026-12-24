@@ -60,11 +60,16 @@
 #   domínio; o objeto AP carrega a menção inteira).
 # - `acct` de conta local vem sem domínio; as observações
 #   imprimem o handle completo, com o domínio da usuária.
-# - A mídia é a v2, ASSÍNCRONA: o upload responde 202
-#   com `url: null` e a mídia só fica pronta quando a
-#   sonda do GET /api/v2/media/<id> devolve a URL — o
-#   driver espera sob a espera nomeada ARCHELON_MIDIA,
-#   nunca posta com mídia em processamento.
+# - A mídia é a v2, SÍNCRONA (fato medido do #64,
+#   rodada viva do #406): o upload responde 200 com
+#   a mídia pronta, `url` preenchida já na resposta —
+#   a prontidão é lida do upload, nunca sondada. E
+#   não existe GET /api/v2/media/<id> na 26.12.9 (a
+#   leitura de mídia solta é só a v1): a primeira
+#   versão deste driver presumia a semântica do
+#   Mastodon (202, `url: null`, sonda na v2) e a
+#   espera ARCHELON_MIDIA queimou 120s sobre a rota
+#   inexistente, com a mídia pronta desde o upload.
 # - O formato da URI de post próprio NÃO é presumido
 #   (diferença pro driver do GoToSocial, que tem o
 #   atalho da URI /users/.../statuses/...): referência
@@ -515,18 +520,6 @@ obtem_status() {
 # Publicação
 # ----------------------------------------------------------------
 
-midia_pronta() {
-  # midia_pronta <id>: sonda do wait trigger — a mídia
-  # anexada só entra no post quando a API devolve URL dela.
-  http GET "/api/v2/media/$1"
-  if [ "$HTTP_COD" != "200" ]; then
-    return 1
-  fi
-  local u
-  u=$(jq_r '.url // ""')
-  [ -n "$u" ] && [ "$u" != "null" ]
-}
-
 publica() {
   # publica <corpus_id> <in_reply_to_id|"">: publica o item
   # como a usuária padrão e imprime a referência.
@@ -559,14 +552,18 @@ publica() {
     if [ -z "$media_id" ]; then
       erro ERR_DRIVER_ESTADO "upload de mídia sem id devolvido"
     fi
-    # espera nomeada: a mídia processada é fato observável,
-    # nunca sleep — a lib do instrumento é a sonda
-    if [ -f "$RAIZ/lib/esperar.sh" ]; then
-      # shellcheck source=../../lib/esperar.sh
-      . "$RAIZ/lib/esperar.sh"
-      esperar ARCHELON_MIDIA "midia_pronta $media_id" \
-        "$ESPERA_TIMEOUT_PROPAGACAO" >/dev/null \
-        || erro ERR_DRIVER_ESTADO "mídia $media_id não ficou pronta"
+    # a prontidão é lida DA RESPOSTA do upload: o
+    # processamento do archelon é síncrono (fato
+    # medido do #64 — a mídia pronta vem no 200 do
+    # POST, com a URL preenchida; não existe
+    # GET /api/v2/media/<id> pra sondar). Sem URL
+    # pronta na resposta, não há mídia pronta que
+    # o driver possa afirmar: morte nomeada, sem
+    # postar com mídia por processar.
+    local media_url
+    media_url=$(printf '%s' "${resp%$'\n'*}" | jq -r '.url // ""')
+    if [ -z "$media_url" ] || [ "$media_url" = "null" ]; then
+      erro ERR_DRIVER_ESTADO "upload de mídia $media_id sem URL pronta na resposta (o archelon processa síncrono: a prontidão vem no upload)"
     fi
   fi
   local corpo_json
