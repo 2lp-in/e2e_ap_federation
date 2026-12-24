@@ -229,8 +229,66 @@ case "${1:-}" in
     done
     servico=${1:-}
     shift || true
+    if [ "$servico" = "trama" ]; then
+      # exec no SUT Trama (ticket #6): o binário
+      # trama-identity, com o banco de tokens dele em
+      # trama-tokens.tsv na rede (id, nome, valor,
+      # escopos, estado) — o valor, quando criado, é
+      # semeado em tokens/ pro stub do curl autenticar,
+      # como o token-create real o mostraria uma vez.
+      shift || true # o caminho do binário
+      mkdir -p "$REDE/tokens"
+      TSV=$REDE/trama-tokens.tsv
+      touch "$TSV"
+      case ${1:-} in
+        setup)
+          printf 'seq exec trama-identity setup\n' >>"$REDE/docker.log"
+          : >"$REDE/trama-setup"
+          printf 'criada identidade @bia (https://tested.local/ap/actor#main-key)\n'
+          exit 0
+          ;;
+        token-create)
+          nome=${2:-}
+          escopos=${3:-}
+          n=$(($(wc -l <"$TSV") + 1))
+          valor="token-trama-$n"
+          printf 'tkt-%s\t%s\t%s\t%s\tativo\n' \
+            "$n" "$nome" "$valor" "$escopos" >>"$TSV"
+          printf 'bia@tested.local\n' >"$REDE/tokens/$valor"
+          printf 'seq exec trama-identity token-create\n' \
+            >>"$REDE/docker.log"
+          printf 'id: tkt-%s\n' "$n"
+          printf 'token (mostrado uma vez, guarde agora): %s\n' "$valor"
+          exit 0
+          ;;
+        token-list)
+          awk -F '\t' '{printf "%s  %s  origem=api  escopos=%s  %s\n", $1, $2, $4, $5}' \
+            "$TSV"
+          exit 0
+          ;;
+        token-revoke)
+          id=${2:-}
+          awk -F '\t' -v id="$id" 'BEGIN {OFS = "\t"} {
+            if ($1 == id) {
+              system("rm -f '"$REDE"'/tokens/" $3)
+              $5 = "REVOGADO"
+            }
+            print
+          }' "$TSV" >"$TSV.tmp" && mv "$TSV.tmp" "$TSV"
+          printf 'seq exec trama-identity token-revoke\n' \
+            >>"$REDE/docker.log"
+          printf 'revogado\n'
+          exit 0
+          ;;
+        *)
+          printf 'stub docker: comando do trama-identity não simulado: %s\n' \
+            "$*" >&2
+          exit 1
+          ;;
+      esac
+    fi
     if [ "$servico" != "gotosocial" ]; then
-      printf 'stub docker: exec só no serviço gotosocial (veio: %s)\n' \
+      printf 'stub docker: exec só nos serviços gotosocial e trama (veio: %s)\n' \
         "$servico" >&2
       exit 1
     fi
