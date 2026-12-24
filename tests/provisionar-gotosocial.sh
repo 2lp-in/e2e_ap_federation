@@ -897,6 +897,16 @@ COD=$(chama_stub GET \
   -H "Authorization: Bearer token-nova")
 confere "cenário: verify confirma a conta destravada" \
   grep -q '"locked": false' "$CORPO_CEN"
+printf 'username=semcampo\ndomain=probe.local\n' \
+  >"$TMP/rede/contas/semcampo@probe.local"
+printf 'semcampo@probe.local\n' >"$TMP/rede/tokens/token-semcampo"
+COD=$(chama_stub GET \
+  https://probe.local/api/v1/accounts/verify_credentials \
+  -H "Authorization: Bearer token-semcampo")
+confere "cenário: registro sem o campo locked responde 200" \
+  test "$COD" = "200"
+confere "cenário: registro sem o campo vale locked=true (o default do modelo)" \
+  grep -q '"locked": true' "$CORPO_CEN"
 COD=$(chama_stub PATCH \
   https://probe.local/api/v1/accounts/update_credentials \
   -H "Authorization: Bearer token-nova" -F "locked=true")
