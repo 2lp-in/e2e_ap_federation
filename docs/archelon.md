@@ -563,6 +563,26 @@ porque o default é desenho antigo e corrente
 do projeto, não regressão da 0.22.6. Nenhuma
 das três foi executada: a decisão é dela.
 
+**A decisão saiu (2026-12-24): ajustar a
+condição** — o ticket #62 desbloqueia a alice
+no provisionamento do GoToSocial, com a
+afirmação do destrave antes de o test server
+ser declarado pronto (o desenho mora no
+`docs/gotosocial.md`). A varredura do mesmo
+default deste lado, registrada no #62 com a
+evidência de fonte da 26.12.9, deu **negativa**:
+a bia nasce destravada por desenho — o schema
+declara `locked INTEGER NOT NULL DEFAULT 0`
+(`migrations/0001_initial.sql`), o insert da
+conta local não grava a coluna e o campo
+`[account] locked` do config tem default
+`false`; nenhum acerto entra no harness do
+archelon. A prova viva do acerto é o
+redespacho do tulipa-infra#406 pós-merge do
+#62, com a confirmação que o #59 especificou:
+o passo 2 materializa a relação e nenhum
+FollowRequest fica estacionado.
+
 ## Decisões recusadas
 
 - **Buildar o archelon da fonte no harness**

@@ -397,6 +397,37 @@ sem `sleep` de sincronização (toda espera é o `esperar` da
    padrão do test server da bancada) e avatar = a foto do
    corpus (`corpus/P3.png`, o asset de imagem versionado do
    instrumento), via `PATCH /api/v1/accounts/update_credentials`.
+   **E o destrave da alice** (correção do ticket #62, da
+   investigação do #59): a conta criada pela CLI nasce
+   **`locked` por desenho do GoToSocial** — o `admin
+   account create` monta a conta sem o campo `Locked` e o
+   modelo o declara com `default:true` (a suíte do próprio
+   GtS o afirma), então todo Follow dirigido à alice
+   estaciona como FollowRequest, em silêncio: sem relação,
+   sem `Accept`, sem erro e sem log — foi o que a 3ª
+   tentativa da rodada viva do archelon (tulipa-infra#406)
+   mediu e o #59 identificou na fonte. A coreografia não
+   aprova pedido nenhum (aprovar seria passo manual, ou o
+   SUT aprovando o que não é dele aprovar), então a
+   bancada roda com a alice **destravada por desenho**:
+   logo depois do perfil, o provisionamento manda
+   `PATCH /api/v1/accounts/update_credentials` com
+   `locked=false` no token da própria alice e **afirma o
+   resultado** por `GET /api/v1/accounts/verify_credentials`
+   — `locked` tem que voltar `false` antes de o test
+   server ser declarado pronto; destrave que não pegou é
+   `ERR_PROVISIONAMENTO_DESTRAVE`, nunca a alice trancada
+   seguindo em silêncio pra rodada descobrir no passo 2.
+   A varredura do mesmo default nos outros harnesses,
+   registrada no #62 com a evidência de fonte, deu
+   negativa nos dois: a bia do archelon nasce destravada
+   (schema `locked INTEGER NOT NULL DEFAULT 0`, o insert
+   da conta local não grava a coluna e o config declara o
+   campo com default `false`) e a conta do Trama nasce com
+   aprovação automática (`manuallyApprovesFollowers` lido
+   do perfil com `unwrap_or(false)`, documentado na fonte
+   como "nasce `false`") — o acerto é só deste
+   provisionamento.
 5. **P1 publicado**: o provisionamento chama o **próprio
    driver** (`postar P1`) — o post de abertura nasce pelo
    mesmo caminho que a coreografia observa, não por atalho.
@@ -534,7 +565,17 @@ Esta VM não tem runtime de contêiner, e a prova viva é na
   o `restart` limpar a sujeira; a prova exige o restart
   registrado **depois** do create e **um só** no total
   (a repetição, com a alice já visível, não recria nem
-  reinicia). E confere o **fluxo OAuth real do #29**: o
+  reinicia). E confere o **destrave do #62**: os stubs
+  modelam o default medido (a conta nasce `locked=true`
+  no create e no primeiro uso; registro sem o campo vale
+  `true`; o `update_credentials` com `locked=false`
+  grava o destrave da dona do token e o
+  `verify_credentials` devolve o campo) — a prova exige
+  a alice `locked=false` no registro, um destrave por
+  rodada antes da observação do P1, e a morte nomeada
+  `ERR_PROVISIONAMENTO_DESTRAVE` no cenário do knob
+  `E2E_GTS_STUB_SEM_DESTRAVE=1`, em que o destrave não
+  pega. E confere o **fluxo OAuth real do #29**: o
   stub da API simula o estado de sessão do lado do
   servidor — os parâmetros OAuth só são gravados na
   sessão quando o authorize **abre** o fluxo; o sign_in

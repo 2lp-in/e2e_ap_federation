@@ -113,6 +113,29 @@
 # fim, o harness copiado SOZINHO (sem E2E_GTS_DRIVER) tem
 # que morrer com ERR_PROVISIONAMENTO_ARVORE.
 #
+# E a correção do ticket #62 (da investigação do #59,
+# decisão da Lumen): a alice nasce LOCKED por desenho do
+# GoToSocial 0.22.6 — o create via admin não preenche o
+# campo e o modelo o declara default:true — e o
+# provisionamento nunca a destravava, então todo Follow
+# pra ela estacionava como FollowRequest em silêncio (a
+# 3ª tentativa da rodada viva do archelon, tulipa-infra#406,
+# mediu; o #59 identificou o mecanismo na fonte). O stub
+# da API agora modela o default medido (conta nasce
+# locked=true, registro sem o campo vale true, o
+# update_credentials com locked=false grava o destrave e
+# o verify_credentials devolve o campo), o stub do docker
+# grava locked=true no create, e a prova confere o
+# destrave no registro da alice, um por rodada, ANTES da
+# publicação do P1 — e a morte nomeada
+# ERR_PROVISIONAMENTO_DESTRAVE no cenário do knob
+# E2E_GTS_STUB_SEM_DESTRAVE=1, em que o update_credentials
+# ignora o campo: destrave que não pegou não pode deixar o
+# provisionamento declarar o test server pronto. Sem o
+# passo do destrave no provisionamento, a alice fica
+# locked=true no registro e a prova fica vermelha pelo
+# mecanismo do #59, não por acaso.
+#
 # A prova contra o GtS de verdade é a prova viva na área do
 # obizero (docs/gotosocial.md, pendência nomeada do #5).
 
@@ -210,6 +233,14 @@ fi
 
 confere ".env ganhou o E2E_GTS_TOKEN" \
   grep -q '^E2E_GTS_TOKEN=token-' "$TMP/harness/.env"
+
+# o destrave do #62, já na 1ª execução: a alice nasceu
+# locked=true no create do stub do docker (o default
+# medido) e o provisionamento a destravou — o registro
+# dela guarda locked=false, que é o estado que a rodada
+# consome (sem ele, o Follow do passo 2 estaciona)
+confere "alice destravada no registro (locked=false, ticket #62)" \
+  grep -q '^locked=false$' "$TMP/rede/contas/alice@probe.local"
 
 # o transporte do #22 foi exercitado de verdade: toda a
 # HTTP (do provisionamento e do driver) passou pelo
@@ -368,6 +399,23 @@ confere "um login só por rodada (3 no total)" \
   bash -c "[ \$(grep -cxF 'url https://probe.local/auth/sign_in' '$TMP/rede/chamadas.log') -eq 3 ]"
 confere "uma abertura só por rodada (3 no total)" \
   bash -c "[ \$(grep -cF 'url https://probe.local/oauth/authorize?client_id=' '$TMP/rede/chamadas.log') -eq 3 ]"
+
+# o destrave do #62 no registro de chamadas: um por
+# rodada (3 rodadas verdes até aqui, 3 destraves), e o
+# primeiro ANTES da primeira leitura das postagens da
+# alice (a observação do P1, na seção 5) — destravar
+# depois de publicar seria destravar depois de a
+# coreografia já ter consumido a conta
+LINHA_DESTRAVE=$(grep -n '^update_credentials locked=false$' \
+  "$TMP/rede/chamadas.log" | head -n 1 | cut -d: -f1)
+LINHA_P1=$(grep -n '^url https://probe\.local/api/v1/accounts/[^ ]*/statuses' \
+  "$TMP/rede/chamadas.log" | head -n 1 | cut -d: -f1)
+confere "destrave registrado no update_credentials" \
+  test -n "$LINHA_DESTRAVE"
+confere "um destrave só por rodada (3 no total, ticket #62)" \
+  bash -c "[ \$(grep -c '^update_credentials locked=false$' '$TMP/rede/chamadas.log') -eq 3 ]"
+confere "destrave ANTES da observação do P1 (ticket #62)" \
+  bash -c "[ -n '$LINHA_DESTRAVE' ] && [ -n '$LINHA_P1' ] && [ '$LINHA_DESTRAVE' -lt '$LINHA_P1' ]"
 
 # a busca assinada do #31, no registro de chamadas do
 # stub da API e na sequência do stub do docker: a busca
@@ -657,6 +705,36 @@ fi
 confere "nome divergente: nenhum up aconteceu (morte no preflight)" \
   bash -c "[ \$(grep -c '^seq up' '$TMP/rede/docker.log') -eq $UPS_ANTES ]"
 
+# e o destrave que NÃO pega morre NOMEADO (ticket #62):
+# sob o knob E2E_GTS_STUB_SEM_DESTRAVE=1, o stub ignora o
+# campo locked do update_credentials — o provisionamento
+# manda destravar, o servidor não aplica, e a afirmação
+# por verify_credentials é quem separa "destravada" de
+# "seguindo trancada em silêncio": a morte tem que ser
+# ERR_PROVISIONAMENTO_DESTRAVE, nunca um provisionamento
+# verde com a alice locked (que é o retrato exato da
+# rodada viva que o #59 dissecou). Mundo e harness
+# frescos: a rede e o estado são outros, pra alice nascer
+# do create neste cenário.
+mkdir -p "$TMP/rede2" "$TMP/host-tmp3" "$TMP/sem-destrave"
+cp -r "$RAIZ/servidores/gotosocial/." "$TMP/sem-destrave/"
+printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
+  >"$TMP/sem-destrave/.env"
+if E2E_GTS_STUB_REDE="$TMP/rede2" \
+  E2E_GTS_STUB_SEM_DESTRAVE=1 \
+  TMPDIR="$TMP/host-tmp3" \
+  E2E_GTS_DIRETORIO="$TMP/sem-destrave" \
+  "$TMP/sem-destrave/provisionar.sh" >"$TMP/sem-destrave.log" 2>&1; then
+  printf 'FALHA - destrave que não pega NÃO podia provisionar\n'
+  FALHOU=1
+elif grep -q 'ERR_PROVISIONAMENTO_DESTRAVE' "$TMP/sem-destrave.log"; then
+  printf 'ok - destrave que não pega morre com ERR_PROVISIONAMENTO_DESTRAVE\n'
+else
+  printf 'FALHA - destrave que não pega morreu sem o erro nomeado:\n'
+  cat "$TMP/sem-destrave.log"
+  FALHOU=1
+fi
+
 # e a simulação do stub é a do servidor real (ticket
 # #29), provada direto contra o stub da API: a dança FORA
 # de ordem — login primeiro, authorize depois — recebe o
@@ -788,6 +866,57 @@ confere "cenário: busca assinada da sonda responde 200" \
   test "$COD" = "200"
 confere "cenário: documento do ator tem publicKey" \
   grep -q 'publicKey' "$CORPO_CEN"
+
+# e a simulação do locked é a do servidor real (ticket
+# #62), provada direto contra o stub da API: a conta NOVA
+# nasce locked=true no verify_credentials (o default
+# medido do #59 — o token é semeado, o registro nasce no
+# primeiro uso autenticado); o update_credentials com
+# locked=false destrava a dona do token e o verify o
+# mostra; e o campo volta a true quando mandado — é a
+# semântica inteira que o provisionamento consome, sem
+# atalho (estes cenários rodam DEPOIS das contagens de
+# chamadas: eles também chamam o stub)
+printf 'nova@probe.local\n' >"$TMP/rede/tokens/token-nova"
+COD=$(chama_stub GET \
+  https://probe.local/api/v1/accounts/verify_credentials \
+  -H "Authorization: Bearer token-nova")
+confere "cenário: conta nova responde 200 no verify" \
+  test "$COD" = "200"
+confere "cenário: conta nova nasce locked=true (o default medido)" \
+  grep -q '"locked": true' "$CORPO_CEN"
+COD=$(chama_stub PATCH \
+  https://probe.local/api/v1/accounts/update_credentials \
+  -H "Authorization: Bearer token-nova" -F "locked=false")
+confere "cenário: update_credentials com locked=false responde 200" \
+  test "$COD" = "200"
+confere "cenário: a resposta do destrave já mostra locked=false" \
+  grep -q '"locked": false' "$CORPO_CEN"
+COD=$(chama_stub GET \
+  https://probe.local/api/v1/accounts/verify_credentials \
+  -H "Authorization: Bearer token-nova")
+confere "cenário: verify confirma a conta destravada" \
+  grep -q '"locked": false' "$CORPO_CEN"
+printf 'username=semcampo\ndomain=probe.local\n' \
+  >"$TMP/rede/contas/semcampo@probe.local"
+printf 'semcampo@probe.local\n' >"$TMP/rede/tokens/token-semcampo"
+COD=$(chama_stub GET \
+  https://probe.local/api/v1/accounts/verify_credentials \
+  -H "Authorization: Bearer token-semcampo")
+confere "cenário: registro sem o campo locked responde 200" \
+  test "$COD" = "200"
+confere "cenário: registro sem o campo vale locked=true (o default do modelo)" \
+  grep -q '"locked": true' "$CORPO_CEN"
+COD=$(chama_stub PATCH \
+  https://probe.local/api/v1/accounts/update_credentials \
+  -H "Authorization: Bearer token-nova" -F "locked=true")
+confere "cenário: update_credentials com locked=true responde 200" \
+  test "$COD" = "200"
+COD=$(chama_stub GET \
+  https://probe.local/api/v1/accounts/verify_credentials \
+  -H "Authorization: Bearer token-nova")
+confere "cenário: verify mostra a conta travada de volta" \
+  grep -q '"locked": true' "$CORPO_CEN"
 
 if [ "$FALHOU" -eq 0 ]; then
   printf 'TESTE PROVISIONAMENTO GOTOSOCIAL: VERDE\n'

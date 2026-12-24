@@ -91,6 +91,23 @@
 #   É a causa raiz da 6ª rodada do tulipa-infra#303: sem
 #   esta simulação, o stub entregava o ator pra sonda
 #   anônima e a busca sem assinatura passava invisível.
+# - O LOCKED POR DESENHO (ticket #62, do mecanismo
+#   identificado no #59): conta criada nasce
+#   `locked=true` — no GtS 0.22.6 real, o `admin account
+#   create` monta a conta sem o campo `Locked` e o modelo
+#   o declara com `default:true` (a suíte do próprio GtS
+#   o afirma); registro sem o campo `locked=` vale pelo
+#   mesmo default medido: true. O destrave é o
+#   `update_credentials` com `locked=false`, que grava o
+#   campo no registro da dona do token, e o
+#   `verify_credentials` devolve o campo como a API real
+#   devolve. Sem esta simulação, o stub nascia com a
+#   alice destravada por omissão e o provisionamento sem
+#   o passo do destrave passava invisível — a rodada viva
+#   pagava o Follow estacionado como FollowRequest. O
+#   knob E2E_GTS_STUB_SEM_DESTRAVE=1 faz o
+#   update_credentials IGNORAR o campo (o destrave que
+#   não pega): é o cenário da morte nomeada da afirmação.
 # - A JANELA DE BOOT (ticket #45): restart de daemon não
 #   é instantâneo no mundo real — o stub do docker arma
 #   boot-falhas-restantes (knob E2E_STUB_BOOT_FALHA_ATE)
@@ -131,6 +148,7 @@ CABECALHOS=""
 LOCATION=""
 FORM_FILE=""
 FORM_DESC=""
+FORM_LOCKED=""
 while [ $# -gt 0 ]; do
   case $1 in
     -X)
@@ -155,6 +173,7 @@ while [ $# -gt 0 ]; do
       case $2 in
         file=@*) FORM_FILE=${2#file=@} ;;
         description=*) FORM_DESC=${2#description=} ;;
+        locked=*) FORM_LOCKED=${2#locked=} ;;
       esac
       shift 2
       ;;
@@ -318,11 +337,25 @@ erro_assinatura() {
 
 registra_conta() {
   # registra_conta <handle>: cria o registro se não existe.
+  # A conta nasce locked=true: é o default MEDIDO do
+  # servidor real (ticket #62, mecanismo do #59).
   local handle=$1
   if [ ! -f "$REDE/contas/$handle" ]; then
-    printf 'username=%s\ndomain=%s\n' "${handle%@*}" "${handle#*@}" \
+    printf 'username=%s\ndomain=%s\nlocked=true\n' \
+      "${handle%@*}" "${handle#*@}" \
       >"$REDE/contas/$handle"
   fi
+}
+
+conta_locked() {
+  # conta_locked <handle>: o valor do campo no registro;
+  # registro sem o campo (semeado à mão, ou anterior ao
+  # modelo) vale pelo default medido do GtS real: true —
+  # é o TestPutAccountWithBunDefaultFields deles, aqui.
+  local v
+  v=$(sed -n 's/^locked=//p' "$REDE/contas/$1" 2>/dev/null \
+    | head -n 1)
+  printf '%s' "${v:-true}"
 }
 
 handle_do_token() {
@@ -402,8 +435,10 @@ conta_json() {
     --arg acct "$acct" \
     --arg uri "https://$dom/users/$user" \
     --arg url "https://$dom/@$user" \
+    --argjson locked "$(conta_locked "$handle")" \
     '{id: $id, username: $username, acct: $acct, uri: $uri,
       url: $url, display_name: $username, note: "",
+      locked: $locked,
       followers_count: 0, following_count: 0, statuses_count: 0}'
 }
 
@@ -775,6 +810,25 @@ case $CAMINHO in
     fi
     ;;
   /api/v1/accounts/update_credentials)
+    if [ -n "$FORM_LOCKED" ]; then
+      # o destrave (ou o trave) chega como campo do
+      # formulário e grava no registro da dona do token —
+      # salvo sob o knob do cenário em que ele não pega
+      # (ticket #62): aí o campo é ignorado em silêncio,
+      # como um destrave que o servidor não aplicou
+      printf 'update_credentials locked=%s\n' "$FORM_LOCKED" \
+        >>"$REDE/chamadas.log"
+      if [ "${E2E_GTS_STUB_SEM_DESTRAVE:-}" != "1" ]; then
+        registra_conta "$QUEM"
+        if grep -q '^locked=' "$REDE/contas/$QUEM"; then
+          sed -i "s/^locked=.*/locked=$FORM_LOCKED/" \
+            "$REDE/contas/$QUEM"
+        else
+          printf 'locked=%s\n' "$FORM_LOCKED" \
+            >>"$REDE/contas/$QUEM"
+        fi
+      fi
+    fi
     responde 200 "$(conta_json "$QUEM" "$HOST")"
     ;;
   /api/v1/accounts/*/follow | /api/v1/accounts/*/block)
