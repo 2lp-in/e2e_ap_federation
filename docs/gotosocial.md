@@ -565,7 +565,17 @@ Esta VM não tem runtime de contêiner, e a prova viva é na
   o `restart` limpar a sujeira; a prova exige o restart
   registrado **depois** do create e **um só** no total
   (a repetição, com a alice já visível, não recria nem
-  reinicia). E confere o **fluxo OAuth real do #29**: o
+  reinicia). E confere o **destrave do #62**: os stubs
+  modelam o default medido (a conta nasce `locked=true`
+  no create e no primeiro uso; registro sem o campo vale
+  `true`; o `update_credentials` com `locked=false`
+  grava o destrave da dona do token e o
+  `verify_credentials` devolve o campo) — a prova exige
+  a alice `locked=false` no registro, um destrave por
+  rodada antes da observação do P1, e a morte nomeada
+  `ERR_PROVISIONAMENTO_DESTRAVE` no cenário do knob
+  `E2E_GTS_STUB_SEM_DESTRAVE=1`, em que o destrave não
+  pega. E confere o **fluxo OAuth real do #29**: o
   stub da API simula o estado de sessão do lado do
   servidor — os parâmetros OAuth só são gravados na
   sessão quando o authorize **abre** o fluxo; o sign_in
