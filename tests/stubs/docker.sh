@@ -63,6 +63,18 @@ set -u
 REDE=${E2E_GTS_STUB_REDE:?E2E_GTS_STUB_REDE é obrigatório}
 mkdir -p "$REDE/contas" "$REDE/senhas"
 
+if [ "${1:-}" = "network" ]; then
+  # docker network inspect <nome>: a rede da bancada
+  # existe se a marca está na rede simulada (o harness
+  # do GoToSocial já subiu)
+  if [ "${2:-}" = "inspect" ] && [ -f "$REDE/rede-bancada" ]; then
+    printf '[{}]\n'
+    exit 0
+  fi
+  printf 'stub docker: rede não encontrada\n' >&2
+  exit 1
+fi
+
 if [ "${1:-}" != "compose" ]; then
   printf 'stub docker: só "docker compose" é simulado (veio: %s)\n' "$*" >&2
   exit 1
@@ -220,9 +232,11 @@ case "${1:-}" in
     ;;
   exec)
     shift
-    # pula flags do exec (-T, --no-TTY...) até o serviço
+    # pula flags do exec (-T, --no-TTY...) até o serviço;
+    # -e/--env carregam o valor junto e pulam dois
     while [ $# -gt 0 ]; do
       case $1 in
+        -e | --env) shift 2 ;;
         -*) shift ;;
         *) break ;;
       esac

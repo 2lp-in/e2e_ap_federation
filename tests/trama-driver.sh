@@ -50,14 +50,7 @@ cap() {
 }
 
 drv() {
-  E2E_RUN_ID=$RUN E2E_USUARIA=bia@tested.local \
-    E2E_PAR=alice@probe.local E2E_CORPUS_DIR="$RAIZ/corpus" \
-    E2E_TRAMA_URL=https://tested.local \
-    E2E_TRAMA_TOKEN=$TOK_BIA
-    E2E_TRAMA_ESTADO="$TMP/estado" \
-    E2E_TRAMA_CURL="$STUB" \
-    E2E_TRAMA_STUB_REDE="$TMP/rede" \
-    "$DRV" "$@"
+  env E2E_RUN_ID=$RUN E2E_USUARIA=bia@tested.local E2E_PAR=alice@probe.local E2E_CORPUS_DIR="$RAIZ/corpus" E2E_TRAMA_URL=https://tested.local E2E_TRAMA_TOKEN=$TOK_BIA E2E_TRAMA_ESTADO="$TMP/estado" E2E_TRAMA_CURL="$STUB" E2E_TRAMA_STUB_REDE="$TMP/rede" "$DRV" "$@"
 }
 
 espera_erro() {
@@ -130,11 +123,7 @@ espera_erro "corpus inexistente é ERR_DRIVER_CORPUS" \
 espera_erro "alvo malformado é ERR_DRIVER_INTERFACE" \
   ERR_DRIVER_INTERFACE drv curtir xyz
 
-cap env E2E_RUN_ID=$RUN E2E_USUARIA=bia@tested.local \
-  E2E_PAR=alice@probe.local E2E_CORPUS_DIR="$RAIZ/corpus" \
-  E2E_TRAMA_URL=https://tested.local E2E_TRAMA_TOKEN=$TOK_BIA
-  E2E_TRAMA_ESTADO="$TMP/estado" E2E_TRAMA_CURL="$STUB" \
-  E2E_TRAMA_STUB_REDE="$TMP/rede" "$DRV" postar P1
+cap env E2E_RUN_ID=$RUN E2E_USUARIA=bia@tested.local E2E_PAR=alice@probe.local E2E_CORPUS_DIR="$RAIZ/corpus" E2E_TRAMA_URL=https://tested.local E2E_TRAMA_TOKEN="" E2E_TRAMA_ESTADO="$TMP/estado" E2E_TRAMA_CURL="$STUB" E2E_TRAMA_STUB_REDE="$TMP/rede" "$DRV" postar P1
 if [ "$RC" -eq 2 ] \
   && [ "$(printf '%s\n' "$ERR" | head -n 1 | cut -d: -f1)" \
     = "ERR_DRIVER_INTERFACE" ]; then
@@ -145,14 +134,7 @@ fi
 
 TOK_RUIM=$(printf 'token-%s' errado)
 drv_ruim() {
-  E2E_RUN_ID=$RUN E2E_USUARIA=bia@tested.local \
-    E2E_PAR=alice@probe.local E2E_CORPUS_DIR="$RAIZ/corpus" \
-    E2E_TRAMA_URL=https://tested.local \
-    E2E_TRAMA_TOKEN=$TOK_RUIM \
-    E2E_TRAMA_ESTADO="$TMP/estado" \
-    E2E_TRAMA_CURL="$STUB" \
-    E2E_TRAMA_STUB_REDE="$TMP/rede" \
-    "$DRV" "$@"
+  env E2E_RUN_ID=$RUN E2E_USUARIA=bia@tested.local E2E_PAR=alice@probe.local E2E_CORPUS_DIR="$RAIZ/corpus" E2E_TRAMA_URL=https://tested.local E2E_TRAMA_TOKEN=$TOK_RUIM E2E_TRAMA_ESTADO="$TMP/estado" E2E_TRAMA_CURL="$STUB" E2E_TRAMA_STUB_REDE="$TMP/rede" "$DRV" "$@"
 }
 
 espera_erro "token recusado é ERR_DRIVER_AUTENTICACAO" \
@@ -230,8 +212,12 @@ else
   falha "reposts (rc=$RC, out: $OUT, err: $ERR)"
 fi
 
-# a reply da alice ao P1 da bia: é reação observável
-REF_A_R=$(semeia_post 91 alice@probe.local P2 "$REF_B_P1" "$(texto_corpus P2)")
+# a reply da alice ao P1 da bia: é reação observável.
+# O id vem do contador da rede — os posts do driver já
+# consumiram os ids seguintes ao 90 semeado.
+ID_A_R=$(cat "$TMP/rede/contador")
+REF_A_R=$(semeia_post "$ID_A_R" alice@probe.local P2 "$REF_B_P1" "$(texto_corpus P2)")
+printf '%s\n' "$((ID_A_R + 1))" >"$TMP/rede/contador"
 
 cap drv "recebeu?" P2
 if [ "$RC" -eq 0 ] && [ "$OUT" = "$REF_A_R" ]; then
@@ -279,8 +265,8 @@ fi
 
 espera_erro "contagem de post deletado é ERR_DRIVER_ALVO" \
   ERR_DRIVER_ALVO drv curtidas P1
-espera_erro "sumiu? de corpus sem post conhecido é ERR_DRIVER_ALVO" \
-  ERR_DRIVER_ALVO drv "sumiu?" P4
+espera_erro "sumiu? de referência nunca vista é ERR_DRIVER_ALVO" \
+  ERR_DRIVER_ALVO drv "sumiu?" "https://tested.local/notes/inexistente"
 espera_erro "referência própria sem post é ERR_DRIVER_ALVO" \
   ERR_DRIVER_ALVO drv curtidas "https://tested.local/notes/inexistente"
 

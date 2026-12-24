@@ -1,0 +1,88 @@
+# Harness do Trama como servidor sob teste (ticket #6).
+# O desenho está em docs/trama.md; o essencial:
+#
+# - O Trama não publica imagem: o serviço constrói a
+#   partir do checkout irmão (E2E_TRAMA_REPO), e o
+#   provisionamento confere o commit pinado
+#   (E2E_TRAMA_COMMIT) antes de subir qualquer coisa.
+# - Rede: a bancada NÃO ganha uma rede nova — o SUT
+#   entra na rede selada que o harness do GoToSocial
+#   declara (projeto e2e-gotosocial, rede bancada), como
+#   rede externa. Os dois harnesses sobem no mesmo
+#   compose de rodada; nenhuma porta é publicada.
+# - O TLS de tested.local é do Caddy deste harness
+#   (tls internal); a raiz da CA dele é extraída pelo
+#   provisionamento e montada nos contêineres que
+#   precisam validar o par (e a do GoToSocial entra no
+#   bundle, quando o runner monta os dois lados).
+# - Um tenant só, um domínio: TRAMA_BASE_URL é
+#   https://tested.local e a usuária é bia (o setup do
+#   trama-identity roda no provisionamento).
+
+name: e2e-trama
+
+services:
+  trama:
+    build:
+      context: ${E2E_TRAMA_REPO:?E2E_TRAMA_REPO é o checkout irmão do Trama}
+      dockerfile: Dockerfile
+    image: e2e-trama:local
+    container_name: e2e-trama
+    restart: "no"
+    environment:
+      TRAMA_DB: /data/trama.db
+      TRAMA_SECRETS_DIR: /data/secrets
+      TRAMA_MEDIA_DIR: /data/media
+      TRAMA_BIND: 0.0.0.0:3000
+      TRAMA_BASE_URL: https://tested.local
+      TRAMA_HANDLE: bia
+      SSL_CERT_FILE: /ca/ca-bundle.crt
+    volumes:
+      - trama-data:/data
+      - ./.bancada:/ca:ro
+    mem_limit: 512m
+    cpus: 1.0
+    networks:
+      bancada:
+        aliases:
+          - trama-interno
+
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a9780b30ba336abb92c927b9e352417b7a35bd03738863023847ff184d45f2e
+    container_name: e2e-trama-caddy
+    restart: "no"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    mem_limit: 128m
+    cpus: 0.25
+    networks:
+      bancada:
+        aliases:
+          - tested.local
+
+  # A sonda: o único jeito de falar com a rede selada
+  # a partir do host (molde do harness do GoToSocial,
+  # ticket #22). Só sobe sob demanda (profile), chamada
+  # pelo wrapper que o provisionamento gera.
+  sonda:
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+    profiles:
+      - sonda
+    entrypoint:
+      - curl
+    volumes:
+      - ./.bancada:/ca:ro
+    mem_limit: 64m
+    cpus: 0.25
+    networks:
+      - bancada
+
+networks:
+  bancada:
+    external: true
+    name: e2e-gotosocial_bancada
+
+volumes:
+  trama-data:
+  caddy-data:

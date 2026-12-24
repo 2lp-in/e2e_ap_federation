@@ -267,6 +267,7 @@ if [ "$HOST" = "tested.local" ]; then
       exit 0
       ;;
     /.well-known/webfinger)
+      [ -f "$REDE/trama-setup" ] || erro_json 404 'identidade ainda não criada'
       responde 200 "$(jq -n '{
         subject: "acct:bia@tested.local",
         links: [{
@@ -277,6 +278,7 @@ if [ "$HOST" = "tested.local" ]; then
       exit 0
       ;;
     /ap/actor)
+      [ -f "$REDE/trama-setup" ] || erro_json 404 'identidade ainda não criada'
       responde 200 "$(jq -n '{
         id: "https://tested.local/ap/actor",
         type: "Person",
@@ -301,7 +303,9 @@ if [ "$HOST" = "tested.local" ]; then
       [ -n "$FORM_FILE" ] || erro_json 400 'file ausente'
       N=$(proximo_id)
       cp "$FORM_FILE" "$REDE/midias/$N.png"
-      responde 201 "$(jq -n --arg u "https://tested.local/media/$N.png" '{url: $u}')"
+      # como o servidor real: 201, URL no Location, corpo vazio
+      LOCATION="https://tested.local/media/$N.png"
+      responde 201 ''
       exit 0
       ;;
     /micropub)
@@ -331,15 +335,20 @@ if [ "$HOST" = "tested.local" ]; then
                 --arg u "$pref" \
                 --arg c "$(cat "$REDE/posts/$pid.txt")" \
                 --arg s "$(meta "$pid" cw)" \
-                '. + [{type: ["h-entry"], properties: {
-                   url: [$u], content: [$c]
-                 } + (if $s != "" then {summary: [$s]} else {} end)}]')
+                '. + [{type: ["h-entry"], properties: (
+                   {url: [$u], content: [$c]}
+                   + (if $s != "" then {summary: [$s]} else {} end)
+                 )}]')
             done
             if [ -n "$URL_ALVO" ] \
               && [ "$ITENS" = "[]" ]; then
               erro_json 404 'post não encontrado'
             fi
             responde 200 "$(jq -n --argjson i "$ITENS" '{items: $i}')"
+            exit 0
+            ;;
+          *q=config*)
+            responde 200 '{}'
             exit 0
             ;;
           *)
@@ -474,9 +483,9 @@ case $CAMINHO in
         --arg id "$(ref_de "$pid")" \
         --arg c "<p>$(cat "$REDE/posts/$pid.txt")</p>" \
         --arg s "$(meta "$pid" cw)" \
-        '. + [{type: "Create", object: {
+        '. + [{type: "Create", object: ({
            id: $id, type: "Note", content: $c
-         } + (if $s != "" then {summary: $s} else {} end)}]')
+         } + (if $s != "" then {summary: $s} else {} end))}]')
     done
     responde 200 "$(jq -n --argjson i "$ITENS" '{
       type: "OrderedCollectionPage", orderedItems: $i}')"

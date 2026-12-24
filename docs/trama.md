@@ -26,7 +26,7 @@ CLI, adapter, fetcher) está no ticket #6 (comentários
 - A API de operadora é o **Micropub**: `POST /micropub`
   cria e gere entradas (note, photo, reply, like,
   repost, bookmark; `action=delete` apaga) atrás de
-  Bearer <redacted> escopo `post:write`; `POST
+  Bearer (escopo `post:write`; `POST
   /micropub/media` recebe arquivo com `media:upload`;
   `GET /micropub?q=source` lê as entradas próprias. O
   token nasce pela CLI: `trama-identity token-create`.

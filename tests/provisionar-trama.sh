@@ -21,6 +21,9 @@ PROV=$RAIZ/servidores/trama/provisionar.sh
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/rede" "$TMP/harness" "$TMP/trama-fake"
+# a rede da bancada já existe: o harness do GoToSocial
+# subiu antes (é ele o dono da rede selada)
+touch "$TMP/rede/rede-bancada"
 cp "$RAIZ/servidores/trama/"* "$TMP/harness/" 2>/dev/null || true
 cp "$STUB_DOCKER" "$TMP/bin/docker"
 chmod +x "$TMP/bin/docker"
