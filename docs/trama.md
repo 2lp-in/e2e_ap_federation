@@ -157,6 +157,31 @@ CLI, adapter, fetcher) está no ticket #6 (comentários
   silenciosa. A varredura completa (o que estava
   errado, o que estava certo e conferido) está
   registrada no ticket #39.
+- **A extração da CA espera a PKI existir**
+  (correção do ticket #41): a raiz que o
+  provisionamento extrai do Caddy
+  (`/data/caddy/pki/authorities/local/root.crt`) só
+  existe depois que o Caddy gera a PKI local do
+  `tls internal` — e essa geração é assíncrona em
+  relação ao `up`: o arquivo nasce segundos depois
+  do contêiner, não com ele. A primeira versão
+  extraía **uma única vez, sem espera**, e a rodada
+  inaugural na main `909c472` (tulipa-infra#378)
+  perdeu a corrida: `root.crt` ainda não existia e
+  o provisionamento morreu `ERR_PROVISIONAMENTO_CA`
+  com o SUT de pé. A régua é a do harness do
+  GoToSocial, que resolve a mesma extração com
+  espera nomeada (`esperar GTS_CA extrai_ca`): aqui,
+  a extração é sondada pelo `esperar` da lib sob o
+  gatilho **`TRAMA_CA`**, com o timeout de boot do
+  provisionamento — fato que amadurece se espera
+  nomeado, nunca com tiro único nem com `sleep`
+  fixo; `ERR_PROVISIONAMENTO_CA` só depois de
+  esgotada a espera. A suíte simula a CA aparecendo
+  só na N-ésima tentativa (o stub do docker falha o
+  `cp` as primeiras vezes) e a CA que nunca aparece
+  (morte nomeada, com mais de uma tentativa
+  registrada).
 
 ## Driver (`drivers/trama/driver.sh`)
 
@@ -286,7 +311,19 @@ abaixo.
   é a mesma, chamada uma vez só: trap depois do passo
   10 é no-op, e rodada que morre antes dele derruba
   sem veredito de passo 10, porque quem morreu foi a
-  rodada, não a limpeza. No modo
+  rodada, não a limpeza. E a derrubada tem **ordem**
+  (correção do ticket #41): desce o Trama **antes**
+  do GoToSocial — quem usa a rede externa sai antes
+  de quem a possui. Na ordem original (GtS primeiro),
+  os contêineres do Trama ainda ligados à
+  `bancada-gotosocial_bancada` impediam o `down` do
+  dono de removê-la, e o `down` do Trama não remove
+  rede `external: true`: a rodada inaugural na main
+  `909c472` (tulipa-infra#378) deixou a rede órfã na
+  área, removida à mão na limpeza. A suíte afirma a
+  ordem das invocações de `down` (Trama antes de
+  GtS), não só a contagem — o stub do docker
+  registra o projeto de cada `down`. No modo
   `E2E_PULAR_PROVISIONAMENTO` o runner não sobe nada,
   então não arma trap nenhum: a derrubada do passo 10
   continua sendo a do caminho normal.
@@ -349,6 +386,12 @@ abaixo.
   real do `Dockerfile` pinado
   (`tests/fixtures/layout-trama.txt`) — o
   `/app/trama-identity` presumido quebra aqui.
+  Cobre ainda a extração da CA sob espera nomeada
+  do ticket #41: a CA que aparece só na N-ésima
+  tentativa (o stub falha o `cp` as primeiras
+  vezes) provisiona verde, e a que nunca aparece
+  morre `ERR_PROVISIONAMENTO_CA` depois de
+  esgotada a espera.
 - `tests/runner.sh` — o executor roda a coreografia
   **inteira** contra stubs dos dois lados (falso ×
   falso e gotosocial-stub × trama-stub) e o pacote de
@@ -368,7 +411,11 @@ abaixo.
   morre `ERR_BANCADA_PROVISIONAMENTO` com a saída 2
   da falha original — e o registro do stub mostra o
   `down -v` dos **dois** projetos, executado pelo
-  trap, sem passo 10 no `passos.jsonl`.
+  trap, sem passo 10 no `passos.jsonl`. E afirma a
+  **ordem** da derrubada do ticket #41 — o `down`
+  do Trama antes do do GoToSocial, registrado
+  projeto a projeto pelo stub — na configuração da
+  falha plantada e na de provisionamento real.
 
 As três correções do ticket #39 nasceram do laudo da
 rodada inaugural redespachada (tulipa-infra#378): a
