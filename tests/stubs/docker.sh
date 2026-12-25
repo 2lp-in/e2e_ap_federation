@@ -189,7 +189,22 @@
 #       → marca pixelfed-passport-keys na rede.
 #     docker compose run --rm app php artisan
 #       passport:client --personal --name <nome>
-#       → sucesso seco registrado.
+#       --provider=users
+#       → sucesso seco registrado. O stub MODELA o
+#         comando real (a fonte do Passport v13.10.0,
+#         a versão que a tag fixa — ticket #93): sem
+#         --provider e sem --no-interaction, o comando
+#         PERGUNTA o provider — o stub imprime a
+#         pergunta e lê a resposta do stdin (com o
+#         stdin em EOF, morre na hora, como o
+#         MissingInputException do Symfony; com
+#         terminal, a leitura tem teto curto: nunca
+#         pendura a suíte). Com --no-interaction e sem
+#         --provider, devolve o padrão da pergunta
+#         (o provider do guard api) e passa — o
+#         comportamento medido que faz a suíte pinar
+#         a flag explícita nos argumentos, em vez de
+#         confiar no cinto.
 #     docker compose run --rm app php artisan
 #       migrate:status
 #       → a tabela com as migrações Ran e NENHUMA
@@ -260,9 +275,16 @@ case "${1:-}" in
     shift
     # flags do run: as de valor são registradas quando são
     # volumes (é a montagem que a prova confere); o resto é
-    # pulado até o nome do serviço
+    # pulado até o nome do serviço. O -T é notado à parte:
+    # é ele que a prova dos one-offs do Pixelfed confere
+    # (a ausência do pseudo-TTY, ticket #93)
+    RUN_SEM_TTY=0
     while [ $# -gt 0 ]; do
       case $1 in
+        -T | --no-tty)
+          RUN_SEM_TTY=1
+          shift
+          ;;
         -v | --volume)
           printf 'run volume=%s\n' "$2" >>"$REDE/docker.log"
           # o registro da classe de permissões (ticket #24):
@@ -505,6 +527,17 @@ case "${1:-}" in
           exit 1
           ;;
       esac
+      # o registro da invocação inteira (o comando
+      # depois do serviço) e do TTY: é sobre ele que a
+      # suíte afirma a forma não interativa dos
+      # one-offs (os argumentos do artisan e a
+      # ausência do pseudo-TTY, ticket #93)
+      printf 'run comando=%s\n' "$*" >>"$REDE/docker.log"
+      if [ "$RUN_SEM_TTY" = "1" ]; then
+        printf 'run tty=ausente\n' >>"$REDE/docker.log"
+      else
+        printf 'run tty=presente\n' >>"$REDE/docker.log"
+      fi
       # o comando é `php artisan <subcomando> ...`
       [ "${1:-}" = "php" ] && shift
       [ "${1:-}" = "artisan" ] && shift
@@ -526,8 +559,46 @@ case "${1:-}" in
         passport:client)
           printf 'seq run app php artisan passport:client\n' \
             >>"$REDE/docker.log"
-          printf 'Personal access client created successfully (stub).\n'
-          exit 0
+          shift
+          tem_provider=0
+          tem_no_interaction=0
+          while [ $# -gt 0 ]; do
+            case $1 in
+              --provider | --provider=*) tem_provider=1 ;;
+              --no-interaction) tem_no_interaction=1 ;;
+            esac
+            shift
+          done
+          if [ "$tem_provider" = "1" ]; then
+            printf 'Personal access client created successfully (stub).\n'
+            exit 0
+          fi
+          if [ "$tem_no_interaction" = "1" ]; then
+            # o Symfony não interativo devolve o padrão
+            # da pergunta (o provider do guard api, que
+            # na tag é users): sucesso SEM a flag
+            # explícita — o comportamento medido que
+            # faz a suíte pinar o --provider nos
+            # argumentos, não confiar no cinto (#93)
+            printf 'Personal access client created successfully (stub).\n'
+            exit 0
+          fi
+          # sem provider e interativo: o comando real
+          # PERGUNTA (a fonte do Passport v13.10.0) — o
+          # stub imprime a pergunta e lê a resposta do
+          # stdin: com o stdin em EOF (o /dev/null da
+          # guarda) a leitura morre na hora, como o
+          # MissingInputException do Symfony; com um
+          # terminal aberto, a leitura tem teto curto
+          # — perguntar aqui nunca pendura a suíte (#93)
+          printf 'Which user provider should this client use to retrieve users? [users]: '
+          if read -t 2 -r _resposta_prompt; then
+            printf 'Personal access client created successfully (stub).\n'
+            exit 0
+          fi
+          printf '\n'
+          printf 'stub docker: passport:client: a pergunta do provider ficou sem resposta (MissingInput)\n' >&2
+          exit 1
           ;;
         migrate:status)
           printf 'seq run app php artisan migrate:status\n' \

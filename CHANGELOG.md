@@ -235,6 +235,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Pixelfed (#93, da
+  tentativa 3 do tulipa-infra#475 — abortada no
+  provisionamento, placar 0/0/0): o banco do #89
+  e a sonda do #91 seguraram (boot confirmado
+  em 118s, migrações completas, GtS
+  provisionado, `instance:actor` e
+  `passport:keys` concluídos) e a rodada
+  morreu no one-off seguinte —
+  `passport:client --personal --name
+  bancada-e2e` **travou num prompt interativo**
+  (*"Which user provider should this client use
+  to retrieve users? [users]"*) esperando
+  entrada até a interrupção, aos 900s. A
+  medição na fonte do **Laravel Passport
+  v13.10.0** (a versão que o `composer.lock`
+  da tag v0.15.2 fixa) achou a causa: no
+  caminho `--personal`, o provider é
+  `option('provider') ?: choice(...)` — sem a
+  flag, o comando pergunta; o nome só é
+  perguntado sem `--name`, que o harness já
+  passava. A correção: a chamada ganha
+  **`--provider=users` explícito** (o único
+  provider do `config/auth.php` da tag), e o
+  `oneoff()` ganha a **guarda estrutural
+  anti-prompt** — `compose run -T` (sem
+  pseudo-TTY), stdin em `/dev/null` (EOF
+  imediato: pergunta sem entrada morre com
+  `MissingInputException`) e `--no-interaction`
+  em toda chamada artisan — pra prompt futuro
+  falhar rápido e nomeado, nunca pendurar a
+  rodada. Alternativa recusada com a razão
+  medida: `--no-interaction` sozinho como
+  correção — ele devolve o *padrão* da pergunta
+  (`config('auth.guards.api.provider')`), que
+  na tag vale `users` por coincidência de
+  configuração, não por declaração da chamada;
+  ele entra só como cinto, nunca como
+  substituto da flag. A varredura da classe
+  leu todos os one-offs na fonte:
+  `migrate:status` é relatório, `instance:actor`
+  não pergunta, `passport:keys` erra rápido por
+  desenho e o `user:create` só pergunta no ramo
+  sem as quatro opções que o harness passa — o
+  `passport:client` era o único com pergunta de
+  pé. O stub modela o comando real (sem a flag
+  e sem o cinto, imprime a pergunta e morre em
+  segundos com o stdin em EOF) e a suíte pina
+  os argumentos, o TTY ausente e o cinto
+  inteiro na fonte do `oneoff()`. O registro
+  está em `docs/pixelfed.md` ("Os one-offs não
+  perguntam"). Provas: a suíte de
+  provisionamento verde com 36 verificações,
+  vermelho da ph4 com 8 falhas nomeadas (a
+  corrida feliz morrendo no prompt, como na
+  rodada) e mutação manual 6/6 mortos sobre a
+  flag, o cinto (as três peças) e o modelo do
+  stub.
 - Correção pós-rodada viva do Pixelfed (#91, da
   tentativa 2 do tulipa-infra#475 — abortada no
   provisionamento, placar 0/0/0): o banco do #89
