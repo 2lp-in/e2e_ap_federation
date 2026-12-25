@@ -346,6 +346,67 @@ suíte de provisionamento em 38 verificações e mutação
 manual 5/5 mortos sobre o casamento, a seleção, a
 resolução do action e o modelo do stub.
 
+## A aprovação OOB responde 200 com o código em JSON: o controlador é do produto, não o do Passport (ticket #97)
+
+A tentativa 5 da rodada viva (veículo tulipa-infra#475)
+avançou mais uma camada — boot em 115s, migrações
+completas, one-offs não interativos, conta da bia
+criada, login da dança OK, formulário de aprovação
+localizado e submetido com `_token` — e morreu no
+passo seguinte: a submissão da aprovação devolveu
+**HTTP 200 em vez do 302 esperado** com o `code` no
+`Location`, e a dança encerrou sem access token. A
+medição (fontes primárias: a tag v0.15.2; registro no
+ticket #97) achou a causa — e ela não é uma
+re-renderização nem um erro de validação:
+
+- **O approve do Pixelfed NÃO é o approve do
+  Passport**: `routes/web.php` (grupo `passport.` sob
+  `oauth`) aponta o `POST /oauth/authorize` pro
+  controlador **próprio do produto**,
+  `App\Http\Controllers\OAuth\OobAuthorizationController`,
+  que estende o do Passport mas sobrescreve a forma da
+  resposta.
+- Aprovada a autorização, o controlador ramifica pelo
+  `redirect_uri` do pedido (`isOutOfBandRequest()`):
+  **sendo a URN `urn:ietf:wg:oauth:2.0:oob`, ele
+  devolve `response()->json(['code' => …, 'state' =>
+  …])` — HTTP 200 com o código em JSON no corpo, SEM
+  redirect**; fora do OOB, devolve a resposta
+  convertida do Passport (o 302 com `Location`). A tag
+  traz teste de unidade pinando essa semântica
+  (`tests/Unit/OobAuthorizationTest.php`).
+- A dança **fixa o pedido no ramo OOB por desenho**:
+  registra o app com `redirect_uris` = a URN `oob` e
+  abre o authorize com esse `redirect_uri`. A
+  submissão medida no #95 (os campos do formulário de
+  aprovar, na sessão do jar) é exatamente a que o
+  controlador aceita — o 200 da tentativa 5 É o ramo
+  de sucesso: **o código chegou, no corpo JSON da
+  resposta**, e a dança o descartou (`-o /dev/null`)
+  porque presumia a forma do Passport padrão.
+
+A correção: o passo da aprovação **captura o corpo**
+da resposta e espera a forma medida — **HTTP 200 com
+JSON contendo `code`**, extraído do corpo; outro
+status ou código ausente é `ERR_PROVISIONAMENTO_OAUTH`
+nomeado. **Alternativa recusada, nomeada:** aceitar as
+duas formas (200 JSON ou 302 `Location`) "por
+tolerância" — o ramo OOB é o único alcançável do
+controlador real pra esta dança (ela mesma fixa o
+`redirect_uri`), e tolerar a outra forma é tolerar
+deriva de superfície em silêncio; se o registro do app
+mudar um dia, o erro nomeado é quem avisa. O stub é
+alinhado à superfície medida (aprovar com OOB → 200
+JSON `{code, state}`), e a suíte guarda a forma:
+aprovação respondendo 302 (a deriva presumida) faz a
+dança morrer nomeada. A correção fechou com a bateria
+inteira verde (as 19 suítes, o runner incluído), a
+suíte de provisionamento em 39 verificações e mutação
+manual 5/5 mortos sobre a espera do status, a
+extração do código, o modelo do stub e a captura do
+corpo.
+
 ## Tetos e janela
 
 O Pixelfed é **classe pesada** (teto da rodada de 3072 MiB /
@@ -458,8 +519,13 @@ O caminho principal do mapa, já nascendo com as lições do
    na view real do produto o de negação vem **primeiro**
    (com `_method=DELETE`) e o de aprovação é selecionado
    por não carregá-lo — submeter o errado nega o cliente.
-6. `POST /oauth/authorize` como entregue → 302 cujo
-   `Location` (a URN `oob`) carrega o `code`.
+6. `POST /oauth/authorize` como entregue → **200 com o
+   `code` em JSON no corpo**: o approve é o controlador
+   próprio do produto (`OobAuthorizationController`), e
+   pro `redirect_uri` OOB que a dança fixa ele responde
+   JSON, não redirect — a seção do #97, acima. (A forma
+   302 com o código no `Location` é a do Passport
+   padrão, que este controlador sobrescreve.)
 7. `POST /oauth/token` (`grant_type=authorization_code`)
    troca o código pelo `access_token`, que pousa no `.env`.
 
@@ -713,7 +779,7 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (tentativa 5, pós-#95)
+## Pendência nomeada: a rodada viva (tentativa 6, pós-#97)
 
 A tentativa 1 da rodada viva (veículo tulipa-infra#475)
 abortou no provisionamento: a migration do Pulse contra
@@ -733,10 +799,17 @@ morreu na dança OAuth: o formulário de login era
 procurado pelo action literal relativo, mas a tag o
 renderiza absoluto — o achado da seção «A dança casa o
 formulário como a página o entrega», corrigido no
-**#95**. Nenhum passo rodou em nenhuma das quatro; o
+**#95**. A tentativa 5 avançou outra camada — login e
+consentimento submetidos como a página os entrega — e
+morreu na resposta da aprovação: 200 em vez do 302
+presumido, porque o approve é o controlador próprio
+do produto e responde o código em JSON no corpo pro
+redirect OOB — o achado da seção «A aprovação OOB
+responde 200 com o código em JSON», corrigido no
+**#97**. Nenhum passo rodou em nenhuma das cinco; o
 placar esperado da declaração segue 5/0/6 como régua. A
-tentativa 5 é a pendência que resta: veículo
-tulipa-infra próprio, pós-merge do #95. O placar e a
+tentativa 6 é a pendência que resta: veículo
+tulipa-infra próprio, pós-merge do #97. O placar e a
 linha da tabela de interoperabilidade nascem do pacote
 da rodada, nunca desta documentação.
 

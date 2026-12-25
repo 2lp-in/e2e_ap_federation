@@ -235,6 +235,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Pixelfed (#97, da
+  tentativa 5 do tulipa-infra#475 — abortada no
+  provisionamento, placar 0/0/0): as correções
+  do #89, #91, #93 e #95 seguraram (boot em
+  115s, migrações completas, one-offs não
+  interativos, conta da bia criada, login da
+  dança OK, formulário de aprovação localizado
+  e submetido com `_token`) e a rodada morreu
+  na resposta da **aprovação OAuth**: o POST
+  devolveu **HTTP 200 em vez do 302 esperado**
+  com o `code` no `Location`, e a dança
+  encerrou sem access token. A medição (a
+  fonte da tag v0.15.2; o pacote de auditoria
+  da tentativa não estava anexado ao veículo —
+  registrado no ticket) provou a causa: o
+  approve do Pixelfed **não é o do Passport** —
+  é o controlador próprio do produto
+  (`OobAuthorizationController`), e pro
+  `redirect_uri` OOB (a URN
+  `urn:ietf:wg:oauth:2.0:oob` que a própria
+  dança registra no app e pede no authorize)
+  ele responde **200 com o código em JSON no
+  corpo** (`{code, state}`), sem redirect; o
+  302 com o código no `Location` é a forma do
+  Passport padrão, que esse controlador
+  sobrescreve. O 200 da tentativa era o ramo
+  de sucesso: **o código chegou, no corpo da
+  resposta — e a dança o descartava**
+  (`-o /dev/null`) porque presumia a outra
+  forma. A correção: o `submete_formulario`
+  aprende a capturar o corpo da resposta e o
+  passo da aprovação espera a forma medida —
+  200 com o `code` extraído do corpo JSON;
+  outro status ou código ausente é
+  `ERR_PROVISIONAMENTO_OAUTH` nomeado.
+  **Alternativa recusada, nomeada:** aceitar
+  as duas formas "por tolerância" — o ramo
+  OOB é o único alcançável do controlador real
+  pra dança que fixa a URN, e tolerar a outra
+  forma é tolerar deriva de superfície em
+  silêncio. O stub foi alinhado à superfície
+  medida (aprovar OOB → 200 JSON `{code,
+  state}`), com o knob da deriva
+  (`E2E_PIXELFED_STUB_APROVA_REDIRECT=1`) pra
+  guarda: aprovação respondendo 302 faz o
+  provisionamento morrer nomeado. O registro
+  está em `docs/pixelfed.md` ("A aprovação OOB
+  responde 200 com o código em JSON"). Provas:
+  a suíte de provisionamento verde com 39
+  verificações, as 19 suítes verdes sem
+  regressão, vermelho da ph4 com 5 falhas
+  nomeadas (a corrida feliz morrendo com "a
+  aprovação devolveu HTTP 200 (esperado 302)",
+  a falha exata da rodada) e mutação manual
+  5/5 mortos sobre a espera, a extração, o
+  modelo do stub e a captura do corpo.
 - Correção pós-rodada viva do Pixelfed (#95, da
   tentativa 4 do tulipa-infra#475 — abortada no
   provisionamento, placar 0/0/0): o banco do
