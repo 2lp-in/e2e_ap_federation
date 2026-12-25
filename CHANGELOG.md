@@ -8,6 +8,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Pixelfed como SUT: harness e driver (#82,
+  filho A do #8), no molde dos filhos A do
+  archelon e do Mastodon — `servidores/pixelfed/`
+  com a composição oficial da 0.15.2 (app
+  FrankenPHP, horizon, scheduler, MySQL 9, Redis
+  8; pinos por versão + digest conferidos no
+  registro, sem build em runtime), CA da bancada
+  nos três processos PHP e tetos da classe pesada
+  somando 3072 MiB / 1,90 CPU;
+  provisionamento determinístico com segredos
+  gerados no host, migrações afirmadas pelo
+  `migrate:status`, one-offs oficiais
+  (`instance:actor`, `passport:keys`,
+  `passport:client`), conta pelo `user:create`
+  com a bia afirmada aberta e token pela dança do
+  authorization code (Laravel/Passport). O driver
+  declara **12 das 13** operações do contrato:
+  `postar` fica fora da declaração, com
+  `ERR_DRIVER_NAO_SUPORTADO` nomeado — o produto
+  recusa post de topo sem mídia com 403 (a
+  divergência nº 1 do mapa do #8, julgada no
+  #82); a publicação é o `responder` (reply em
+  texto pleno, mídia assíncrona com a espera
+  `PIXELFED_MIDIA`, CW com `sensitive=true`).
+  Nenhum bypass da barreira da rede selada: a
+  rodada viva espera a decisão do #84, e a
+  integração com o runner é o filho B (#83).
+  Provas offline: certificação de contrato nas 3
+  combinações, suíte do driver e suíte do
+  provisionamento verdes, mutação 6/6 nos pontos
+  críticos, sem regressão nas demais suítes.
 - Linha da rodada completa do Mastodon na
   tabela de interoperabilidade (#79, no molde
   dos #47/#66), gravada dos dados do pacote de

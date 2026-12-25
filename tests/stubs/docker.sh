@@ -176,6 +176,36 @@
 #   que simula o drift de postura (o servidor se
 #   comporta diferente do que o compose declara).
 #
+#   No harness do PIXELFED (ticket #82), o mesmo
+#   molde de despacho (E2E_PIXELFED_STUB_DIR /
+#   E2E_PIXELFED_STUB_CURL pra sonda) e os one-offs
+#   do serviço app, os comandos artisan oficiais do
+#   provisionamento:
+#     docker compose run --rm app php artisan
+#       instance:actor
+#       → marca pixelfed-instancia-ator na rede.
+#     docker compose run --rm app php artisan
+#       passport:keys
+#       → marca pixelfed-passport-keys na rede.
+#     docker compose run --rm app php artisan
+#       passport:client --personal --name <nome>
+#       → sucesso seco registrado.
+#     docker compose run --rm app php artisan
+#       migrate:status
+#       → a tabela com as migrações Ran e NENHUMA
+#         Pending: é ela que o provisionamento lê
+#         pra AFIRMAR as migrações do AUTORUN (não
+#         presumir).
+#     docker compose run --rm app php artisan
+#       user:create --name <n> --username <u>
+#       --email <e> --password <p> --confirm_email=1
+#       → cria a conta no mundo do stub da API
+#         (contas/ com locked=false — a bia nasce
+#         ABERTA e confirmada, como o real com
+#         --confirm_email=1 — e senhas/ com a senha
+#         das opções). Criar de novo é erro, como o
+#         real sobre conta existente.
+#
 # Qualquer outra chamada é erro nomeado no stderr: o stub
 # não finge o que o provisionamento não usa.
 
@@ -463,8 +493,111 @@ case "${1:-}" in
           ;;
       esac
     fi
+    if [ "$servico" = "app" ]; then
+      # os one-offs do Pixelfed (ticket #82): só
+      # valem no compose do harness dele — o despacho
+      # é pelo diretório do compose, como o da sonda
+      case $ARQ_COMPOSE in
+        "${E2E_PIXELFED_STUB_DIR:-/nenhum-harness}"/*) ;;
+        *)
+          printf 'stub docker: run app fora do harness do pixelfed: %s\n' \
+            "$ARQ_COMPOSE" >&2
+          exit 1
+          ;;
+      esac
+      # o comando é `php artisan <subcomando> ...`
+      [ "${1:-}" = "php" ] && shift
+      [ "${1:-}" = "artisan" ] && shift
+      case "${1:-}" in
+        instance:actor)
+          printf 'seq run app php artisan instance:actor\n' \
+            >>"$REDE/docker.log"
+          : >"$REDE/pixelfed-instancia-ator"
+          printf 'Instance actor created (stub)\n'
+          exit 0
+          ;;
+        passport:keys)
+          printf 'seq run app php artisan passport:keys\n' \
+            >>"$REDE/docker.log"
+          : >"$REDE/pixelfed-passport-keys"
+          printf 'Encryption keys generated successfully (stub).\n'
+          exit 0
+          ;;
+        passport:client)
+          printf 'seq run app php artisan passport:client\n' \
+            >>"$REDE/docker.log"
+          printf 'Personal access client created successfully (stub).\n'
+          exit 0
+          ;;
+        migrate:status)
+          printf 'seq run app php artisan migrate:status\n' \
+            >>"$REDE/docker.log"
+          printf 'Migration name .......................................... Batch / Status\n'
+          printf '2014_10_12_000000_create_users_table ........................... [1] Ran\n'
+          printf '2018_04_16_000000_create_statuses_table ........................ [1] Ran\n'
+          exit 0
+          ;;
+        user:create)
+          shift
+          nome_app=""
+          usuaria_app=""
+          email_app=""
+          senha_app=""
+          while [ $# -gt 0 ]; do
+            case $1 in
+              --name=*) nome_app=${1#--name=} ;;
+              --name)
+                nome_app=$2
+                shift
+                ;;
+              --username=*) usuaria_app=${1#--username=} ;;
+              --username)
+                usuaria_app=$2
+                shift
+                ;;
+              --email=*) email_app=${1#--email=} ;;
+              --email)
+                email_app=$2
+                shift
+                ;;
+              --password=*) senha_app=${1#--password=} ;;
+              --password)
+                senha_app=$2
+                shift
+                ;;
+              *) ;;
+            esac
+            shift
+          done
+          mkdir -p "$REDE/contas" "$REDE/senhas"
+          if [ -f "$REDE/contas/$email_app" ]; then
+            printf 'stub docker: user:create: a conta %s já existe\n' \
+              "$email_app" >&2
+            exit 1
+          fi
+          # a bia nasce ABERTA e CONFIRMADA
+          # (locked=false gravado): é o efeito do
+          # --confirm_email=1 do comando real — sem
+          # aprovação manual por padrão, o anti-caso
+          # do GtS do #59
+          printf 'username=%s\ndomain=%s\nlocked=false\n' \
+            "$usuaria_app" "${email_app#*@}" \
+            >"$REDE/contas/$email_app"
+          printf '%s\n' "$senha_app" >"$REDE/senhas/$email_app"
+          printf 'seq run app php artisan user:create\n' \
+            >>"$REDE/docker.log"
+          printf 'User created: %s (%s)\n' "$nome_app" "$email_app"
+          exit 0
+          ;;
+        *)
+          printf 'stub docker: one-off do pixelfed não simulado: %s\n' \
+            "$*" >&2
+          exit 1
+          ;;
+      esac
+    fi
     if [ "$servico" != "sonda" ]; then
-      printf 'stub docker: run só nos serviços sonda, prepara, archelon e web (veio: %s)\n' \
+      printf 'stub docker: run só nos serviços sonda, prepara, archelon, web e app (veio: %s)\n' \
         "$servico" >&2
       exit 1
     fi
@@ -507,6 +640,13 @@ case "${1:-}" in
             export E2E_MASTODON_STUB_AUTORIZADO=${postura_af:-actors}
           fi
           ;;
+      esac
+    fi
+    # e o do pixelfed (ticket #82), pelo mesmo molde
+    if [ -n "${E2E_PIXELFED_STUB_CURL:-}" ] \
+      && [ -n "${E2E_PIXELFED_STUB_DIR:-}" ]; then
+      case $ARQ_COMPOSE in
+        "$E2E_PIXELFED_STUB_DIR"/*) CURL_STUB=$E2E_PIXELFED_STUB_CURL ;;
       esac
     fi
     if [ -z "$CURL_STUB" ]; then

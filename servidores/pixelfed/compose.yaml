@@ -1,0 +1,306 @@
+# Harness do Pixelfed como tested server (SUT) da
+# bancada (tickets #8/#82): a composição oficial do
+# produto — app (FrankenPHP), horizon, scheduler,
+# MySQL 9 e Redis 8 — atrás do Caddy que termina o
+# TLS de tested.local, na rede selada compartilhada
+# da bancada. O desenho é docs/pixelfed.md; o mapa
+# da superfície real está no ticket #8.
+#
+# O PINO É LITERAL E CONFERIDO: as imagens do
+# produto são as oficiais publicadas, por versão +
+# digest conferidos no registro em 2026-12-25 (sem
+# build em runtime — compilar o SUT na rodada
+# quebraria a hermeticidade da bancada). O
+# provisionamento confere em preflight que o
+# compose carrega exatamente os pinos do .env (a
+# guarda do #39: pino é dado, não texto solto).
+#
+# A rede selada NÃO é deste harness: quem a cria é
+# o harness do GoToSocial (projeto
+# bancada-gotosocial), dono da rede e da CA de
+# probe.local. Aqui ela entra como externa, com o
+# nome canônico que o provisionamento confere em
+# preflight. Os serviços de apoio (db e redis) NÃO
+# entram nela: moram na rede interna própria
+# pixelfed-interna, que não roteia pra fora — a
+# superfície de federação do Pixelfed é app +
+# horizon + scheduler, e é só ela que a bancada
+# enxerga.
+#
+# A CA da bancada entra nos TRÊS processos PHP
+# (SSL_CERT_FILE com o bundle conjunto): quem
+# federa é o horizon (toda a federação é fila
+# dele), e processo PHP sem a CA não fala com o
+# par.
+#
+# NÃO HÁ KNOB DE REDE SELADA NESTE COMPOSE — e a
+# ausência é o fato medido (a barreira do ticket
+# #84): o validateUrl do produto recusa host que
+# resolve pra IP não-global, sem exceção oficial
+# pro par da bancada. Nenhum bypass é embutido
+# aqui; a rodada viva espera a decisão do #84.
+#
+# Nenhuma porta é publicada pro host (decisão do
+# ticket #22: `ports:` furaria o selo). O acesso do
+# host à rede selada é o contêiner sonda efêmero
+# (profile sonda), dirigido pelo wrapper que o
+# provisionamento gera.
+#
+# Tetos explícitos (a classe pesada da bancada): os
+# cinco serviços do produto somam 3072 MiB / 1,90
+# CPU — o teto da rodada — a partir da medição
+# pública registrada no mapa (~2,4 GiB em repouso,
+# horizon dominante). Caddy e sonda são o molde
+# compartilhado dos harnesses (128 MiB e 64 MiB),
+# fora da soma. A soma é afirmada na suíte do
+# provisionamento; estouro medido na rodada viva
+# volta como decisão, nunca encolhimento silencioso.
+name: bancada-pixelfed
+services:
+  app:
+    image: ghcr.io/pixelfed/pixelfed:v0.15.2@sha256:e95f23f061d48b5c1d1df57fe7516d05a763679822445ef4b0623f3d9d92447e
+    environment:
+      APP_NAME: "Pixelfed"
+      APP_ENV: production
+      # o APP_KEY e as senhas do banco vêm do .env
+      # deste diretório, gerados pelo provisionamento
+      # ANTES do boot — nunca valor em arquivo
+      # versionado
+      APP_KEY: ${E2E_PIXELFED_APP_KEY}
+      APP_DEBUG: "false"
+      APP_URL: https://tested.local
+      APP_DOMAIN: tested.local
+      # registro fechado por padrão (o desenho do
+      # produto e o da bancada): a conta nasce pela
+      # CLI, nunca pela tela de registro
+      OPEN_REGISTRATION: "false"
+      ENFORCE_EMAIL_VERIFICATION: "true"
+      # OAuth ligado; token pessoal do Passport
+      # DESLIGADO, como o exemplo oficial do produto
+      # traz — o token da bancada é pela dança do
+      # authorization code, não por virar esta chave
+      OAUTH_ENABLED: "true"
+      OAUTH_PAT_ENABLED: "false"
+      TRUST_PROXIES: "*"
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_DATABASE: pixelfed
+      DB_USERNAME: pixelfed
+      DB_PASSWORD: ${E2E_PIXELFED_DB_SENHA}
+      DB_ROOT_PASSWORD: ${E2E_PIXELFED_DB_SENHA_ROOT}
+      REDIS_CLIENT: phpredis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      SESSION_DRIVER: database
+      CACHE_STORE: redis
+      QUEUE_DRIVER: redis
+      ACTIVITY_PUB: "true"
+      AP_REMOTE_FOLLOW: "true"
+      # a confiança na CA conjunta: o bundle com as
+      # raízes dos dois harnesses, montado de
+      # .bancada — vale pros três processos PHP
+      SSL_CERT_FILE: /ca/ca-bundle.crt
+      HEALTHCHECK_PATH: "/up"
+      PHP_POST_MAX_SIZE: "500M"
+      PHP_UPLOAD_MAX_FILE_SIZE: "500M"
+      PHP_OPCACHE_ENABLE: "1"
+      PHP_OPCACHE_VALIDATE_TIMESTAMPS: "0"
+      # o AUTORUN oficial do app: é ELE que roda as
+      # migrações no boot (os outros dois processos
+      # vêm com migration desligada, abaixo) — o
+      # provisionamento AFIRMA o resultado pelo
+      # migrate:status, não presume
+      AUTORUN_ENABLED: "true"
+      AUTORUN_LARAVEL_MIGRATION: "true"
+      AUTORUN_LARAVEL_MIGRATION_ISOLATION: "true"
+      AUTORUN_LARAVEL_STORAGE_LINK: "true"
+      AUTORUN_LARAVEL_EVENT_CACHE: "true"
+      AUTORUN_LARAVEL_ROUTE_CACHE: "true"
+      AUTORUN_LARAVEL_VIEW_CACHE: "true"
+      AUTORUN_LARAVEL_CONFIG_CACHE: "true"
+    volumes:
+      - storage:/var/www/html/storage
+      - ./.bancada:/ca:ro
+    mem_limit: 512m
+    cpus: 0.5
+    depends_on:
+      - db
+      - redis
+    networks:
+      - bancada
+      - pixelfed-interna
+  horizon:
+    image: ghcr.io/pixelfed/pixelfed:v0.15.2@sha256:e95f23f061d48b5c1d1df57fe7516d05a763679822445ef4b0623f3d9d92447e
+    command: ["php", "artisan", "horizon"]
+    environment:
+      APP_NAME: "Pixelfed"
+      APP_ENV: production
+      APP_KEY: ${E2E_PIXELFED_APP_KEY}
+      APP_DEBUG: "false"
+      APP_URL: https://tested.local
+      APP_DOMAIN: tested.local
+      OPEN_REGISTRATION: "false"
+      ENFORCE_EMAIL_VERIFICATION: "true"
+      OAUTH_ENABLED: "true"
+      OAUTH_PAT_ENABLED: "false"
+      TRUST_PROXIES: "*"
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_DATABASE: pixelfed
+      DB_USERNAME: pixelfed
+      DB_PASSWORD: ${E2E_PIXELFED_DB_SENHA}
+      DB_ROOT_PASSWORD: ${E2E_PIXELFED_DB_SENHA_ROOT}
+      REDIS_CLIENT: phpredis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      SESSION_DRIVER: database
+      CACHE_STORE: redis
+      QUEUE_DRIVER: redis
+      ACTIVITY_PUB: "true"
+      AP_REMOTE_FOLLOW: "true"
+      # TODA a federação do Pixelfed é fila do
+      # horizon: a CA vale pra ele igual — sem ela,
+      # a entrega e a busca remota morrem na
+      # validação do certificado do par
+      SSL_CERT_FILE: /ca/ca-bundle.crt
+      PHP_POST_MAX_SIZE: "500M"
+      PHP_UPLOAD_MAX_FILE_SIZE: "500M"
+      PHP_OPCACHE_ENABLE: "1"
+      PHP_OPCACHE_VALIDATE_TIMESTAMPS: "0"
+      AUTORUN_ENABLED: "false"
+      AUTORUN_LARAVEL_MIGRATION: "false"
+      AUTORUN_LARAVEL_MIGRATION_ISOLATION: "false"
+      AUTORUN_LARAVEL_STORAGE_LINK: "true"
+      AUTORUN_LARAVEL_EVENT_CACHE: "false"
+      AUTORUN_LARAVEL_ROUTE_CACHE: "false"
+      AUTORUN_LARAVEL_VIEW_CACHE: "false"
+      AUTORUN_LARAVEL_CONFIG_CACHE: "true"
+    volumes:
+      - storage:/var/www/html/storage
+      - ./.bancada:/ca:ro
+    mem_limit: 1664m
+    cpus: 0.75
+    depends_on:
+      - db
+      - redis
+    networks:
+      - bancada
+      - pixelfed-interna
+  scheduler:
+    image: ghcr.io/pixelfed/pixelfed:v0.15.2@sha256:e95f23f061d48b5c1d1df57fe7516d05a763679822445ef4b0623f3d9d92447e
+    command: ["php", "artisan", "schedule:work"]
+    environment:
+      APP_NAME: "Pixelfed"
+      APP_ENV: production
+      APP_KEY: ${E2E_PIXELFED_APP_KEY}
+      APP_DEBUG: "false"
+      APP_URL: https://tested.local
+      APP_DOMAIN: tested.local
+      OPEN_REGISTRATION: "false"
+      ENFORCE_EMAIL_VERIFICATION: "true"
+      OAUTH_ENABLED: "true"
+      OAUTH_PAT_ENABLED: "false"
+      TRUST_PROXIES: "*"
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_DATABASE: pixelfed
+      DB_USERNAME: pixelfed
+      DB_PASSWORD: ${E2E_PIXELFED_DB_SENHA}
+      DB_ROOT_PASSWORD: ${E2E_PIXELFED_DB_SENHA_ROOT}
+      REDIS_CLIENT: phpredis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      SESSION_DRIVER: database
+      CACHE_STORE: redis
+      QUEUE_DRIVER: redis
+      ACTIVITY_PUB: "true"
+      AP_REMOTE_FOLLOW: "true"
+      SSL_CERT_FILE: /ca/ca-bundle.crt
+      PHP_POST_MAX_SIZE: "500M"
+      PHP_UPLOAD_MAX_FILE_SIZE: "500M"
+      PHP_OPCACHE_ENABLE: "1"
+      PHP_OPCACHE_VALIDATE_TIMESTAMPS: "0"
+      AUTORUN_ENABLED: "false"
+      AUTORUN_LARAVEL_MIGRATION: "false"
+      AUTORUN_LARAVEL_MIGRATION_ISOLATION: "false"
+      AUTORUN_LARAVEL_STORAGE_LINK: "true"
+      AUTORUN_LARAVEL_EVENT_CACHE: "false"
+      AUTORUN_LARAVEL_ROUTE_CACHE: "false"
+      AUTORUN_LARAVEL_VIEW_CACHE: "false"
+      AUTORUN_LARAVEL_CONFIG_CACHE: "true"
+    volumes:
+      - storage:/var/www/html/storage
+      - ./.bancada:/ca:ro
+    mem_limit: 256m
+    cpus: 0.15
+    depends_on:
+      - db
+      - redis
+    networks:
+      - bancada
+      - pixelfed-interna
+  db:
+    image: mysql:9@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96
+    environment:
+      MYSQL_DATABASE: pixelfed
+      MYSQL_USER: pixelfed
+      MYSQL_PASSWORD: ${E2E_PIXELFED_DB_SENHA}
+      MYSQL_ROOT_PASSWORD: ${E2E_PIXELFED_DB_SENHA_ROOT}
+    volumes:
+      - banco:/var/lib/mysql
+    mem_limit: 512m
+    cpus: 0.4
+    networks:
+      - pixelfed-interna
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    mem_limit: 128m
+    cpus: 0.1
+    networks:
+      - pixelfed-interna
+  caddy:
+    # A MESMA imagem pinada dos outros harnesses, com
+    # o MESMO digest (a guarda do ticket #39): a PKI
+    # local é por harness, a imagem é uma só.
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: caddy run --config /etc/caddy/Caddyfile
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    mem_limit: 128m
+    cpus: 0.25
+    networks:
+      bancada:
+        aliases:
+          - tested.local
+  sonda:
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+    profiles:
+      - sonda
+    entrypoint:
+      - curl
+    volumes:
+      - ./.bancada:/ca:ro
+    mem_limit: 64m
+    cpus: 0.25
+    networks:
+      - bancada
+
+networks:
+  bancada:
+    external: true
+    name: bancada-gotosocial_bancada
+  pixelfed-interna:
+    internal: true
+
+volumes:
+  banco:
+  storage:
+  redis-data:
+  caddy-data:
