@@ -88,9 +88,12 @@
 #       morre ERR_BANCADA_SEM_JANELA um MiB abaixo
 #       de teto + reserva e passa no exato) e NÃO
 #       cabe no envelope antigo de 1024 MiB dos
-#       SUTs leves; e a janela de boot do
-#       provisionamento do Mastodon é a orçada em
-#       minutos (600s), não os 180s genéricos.
+#       SUTs leves — que seguem no envelope deles,
+#       com o pino dos dois lados da fronteira (o
+#       teto novo é desta configuração, não global);
+#       e a janela de boot do provisionamento do
+#       Mastodon é a orçada em minutos (600s), não
+#       os 180s genéricos.
 #
 # E a correção da contagem da tabela (ticket #50): a
 # suíte copiava a tabela de verdade e afirmava o
@@ -1326,7 +1329,12 @@ fi
 
 # (2) o runner aplica o teto novo a esta
 # configuração: um MiB abaixo de teto + reserva, a
-# pré-checagem morre nomeada; no exato, passa
+# pré-checagem morre nomeada; no exato, passa. E o
+# pino do outro lado: o teto novo é DESTA
+# configuração — os SUTs leves seguem no envelope
+# de 1024 MiB deles (um teto global disfarçado
+# passaria as duas sondas do Mastodon e só este
+# pino o pega)
 OUT=$(E2E_SUT=mastodon E2E_TESTE_MEM_LIVRE_MB=4095 \
   E2E_DRV_A="$T12/bin/drv-a" E2E_DRV_B="$T12/bin/drv-b" \
   roda_runner "$T12" rodada-teto-1) && RC=0 || RC=$?
@@ -1337,9 +1345,35 @@ if grep -q 'ERR_BANCADA_SEM_JANELA' "$T12/runner.err"; then
 else
   falha "tetos do #70: stderr sem o erro nomeado: $(cat "$T12/runner.err")"
 fi
-OUT=$(E2E_SUT=mastodon E2E_TESTE_MEM_LIVRE_MB=4096 \
+OUT=$(E2E_SUT=archelon E2E_TESTE_MEM_LIVRE_MB=2047 \
   E2E_DRV_A="$T12/bin/drv-a" E2E_DRV_B="$T12/bin/drv-b" \
   roda_runner "$T12" rodada-teto-2) && RC=0 || RC=$?
+confere "tetos do #70: os SUTs leves seguem no envelope deles (2047 morre)" \
+  "$RC" "2"
+OUT=$(E2E_SUT=archelon E2E_TESTE_MEM_LIVRE_MB=2048 \
+  E2E_DRV_A="$T12/bin/drv-a" E2E_DRV_B="$T12/bin/drv-b" \
+  roda_runner "$T12" rodada-teto-3) && RC=0 || RC=$?
+confere "tetos do #70: os SUTs leves rodam no exato do envelope deles (2048)" \
+  "$RC" "0"
+# a sonda positiva do Mastodon tem mundo próprio:
+# a rodada do archelon acima já viveu no mundo
+# compartilhado, e rodada de driver falso sobre
+# mundo vivido não é sonda limpa
+mkdir -p "$T12/rede2"
+cat >"$T12/bin/drv-a2" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T12/rede2
+exec $DRV_FALSO "\$@"
+EOF
+cat >"$T12/bin/drv-b2" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T12/rede2
+exec $DRV_FALSO "\$@"
+EOF
+chmod +x "$T12/bin/drv-a2" "$T12/bin/drv-b2"
+OUT=$(E2E_SUT=mastodon E2E_TESTE_MEM_LIVRE_MB=4096 \
+  E2E_DRV_A="$T12/bin/drv-a2" E2E_DRV_B="$T12/bin/drv-b2" \
+  roda_runner "$T12" rodada-teto-4) && RC=0 || RC=$?
 confere "tetos do #70: livre = teto + reserva roda a rodada inteira" \
   "$RC" "0"
 
