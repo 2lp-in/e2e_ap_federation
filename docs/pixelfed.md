@@ -19,8 +19,11 @@ não muda isso: ela roda sobre os stubs, como nos filhos
 B anteriores. A tentativa 1 da rodada viva morreu no
 provisionamento pelo pino do banco (o MySQL 9 do
 compose oficial × a migration do Pulse), corrigido no
-**#89** — seção «O banco» abaixo; a tentativa 2 é a
-pendência nomeada no fim deste roteiro.
+**#89** — seção «O banco» abaixo. A tentativa 2 avançou
+uma camada e morreu na sonda de boot: o harness
+esperava `/up`, rota que a 0.15.2 não tem, corrigido
+no **#91** — seção «A superfície de saúde» abaixo; a
+tentativa 3 é a pendência nomeada no fim deste roteiro.
 
 ## O software, como ele é
 
@@ -106,6 +109,83 @@ de janela curta — apodrece na próxima remoção) e instalar
 o `component_classic_hashing` no banco (provado inútil pra
 generated column, e seria modificar o SUT em runtime).
 
+## A superfície de saúde: `/api/v1/instance`, não o `/up` que a tag não tem (ticket #91)
+
+A tentativa 2 da rodada viva (veículo tulipa-infra#475,
+laudo 26001) avançou uma camada — o banco do #89
+segurou, migrações verdes, FrankenPHP de pé — e morreu
+na sonda de boot: o harness esperava `GET /up` e a
+0.15.2 respondeu **404**, com o app vivo
+(`GET /api/v1/instance` respondeu 200 no mesmo
+instante). A medição na fonte da tag (registro no #91)
+achou a causa em três níveis:
+
+- A tag **declara** `health: '/up'` no
+  `bootstrap/app.php` (linha 72), mas registra as rotas
+  por um callback `using:` próprio. No framework
+  travado no `composer.lock` da tag (laravel/framework
+  v13.38.0), o `withRouting()` só constrói o callback
+  que registra a rota de saúde
+  (`Route::get($health, HealthCheck::class)`) quando
+  `using` é null — com `using` próprio, o `health:` é
+  silenciosamente ignorado. **A rota `/up` não existe
+  na 0.15.2**: é declaração morta no próprio produto.
+- O compose oficial da tag aponta
+  `HEALTHCHECK_PATH: "/up"` (linha 53) pra essa mesma
+  rota morta — o healthcheck oficial nasce quebrado
+  contra a própria tag, e o harness herdou os dois
+  apontamentos dele: o do compose e o da
+  `sonda_boot()` do provisionamento.
+- A sonda nasceu de **presunção** (o `/up` é o padrão
+  de saúde do Laravel), não da superfície medida da
+  tag — a classe de defeito que esta bancada já pagou
+  nos #53/#55/#64/#73/#75/#77.
+
+A superfície de boot deste harness é
+**`GET /api/v1/instance`** (`routes/api.php:138` →
+`ApiV1Controller@instance`, pública):
+
+- É o **molde da casa**: o GoToSocial boota em
+  `/api/v1/instance`, o Mastodon em
+  `/api/v2/instance` — a sonda de boot da bancada é o
+  endpoint de instância da API do produto.
+- **Medida ao vivo** na tentativa 2: 200 com o app de
+  pé, no mesmo instante do 404 do `/up`.
+- **Atravessa a pilha inteira** — Caddy, FrankenPHP,
+  roteamento, controller — e, na primeira resposta
+  (cache frio), consulta o banco (`User::count`,
+  `User::whereIsAdmin`, `Instance::count`) e grava no
+  cache: prova app + banco + cache servindo, não só o
+  servidor web. O cache de 1800s do endpoint não
+  enfraquece a sonda: quem libera a espera é a
+  primeira resposta 200, e as afirmações seguintes do
+  provisionamento (migrações, WebFinger, ator,
+  `verify_credentials`) têm superfícies próprias.
+- O limitador `api` do produto é 512/min por IP
+  (`AppServiceProvider` da tag): a sondagem de 2s em
+  2s não chega perto.
+
+**Alternativa recusada: `GET /api/service/health-check`**
+— a rota de saúde dedicada do produto
+(`routes/api.php:61` → `HealthCheckController@get`,
+pública, 200 `OK` em texto puro). O controller
+devolve uma constante sem tocar banco nem cache:
+prova que o Laravel roteia, não que o app serve os
+dados de que os passos seguintes do provisionamento
+dependem. Fica registrada como superfície medida
+existente — não é a sonda de boot desta bancada.
+
+Os dois consumidores da superfície — o
+`HEALTHCHECK_PATH` do compose e a `sonda_boot()` do
+provisionamento — apontam pra **mesma** rota, e a
+suíte de provisionamento afirma a coerência dos dois
+contra a superfície medida: o stub responde **404**
+ao `/up` (o fato da tag), então uma sonda de volta
+pra rota morta é boot que nunca confirma, e a
+superfície medida inteira fica pinada no stub
+(`/up` 404, `/api/service/health-check` 200,
+`/api/v1/instance` 200).
+
 ## Tetos e janela
 
 O Pixelfed é **classe pesada** (teto da rodada de 3072 MiB /
@@ -166,7 +246,8 @@ Determinístico, sem UI, na ordem estrutural que a suíte
    da sonda na forma canônica dos outros harnesses.
 4. Sobe o resto; **boot afirmado** pela espera nomeada
    `PIXELFED_BOOT` sobre a superfície de saúde do produto
-   (`/up`), e **migrações afirmadas** pelo one-off
+   (`/api/v1/instance` — seção «A superfície de saúde»), e
+   **migrações afirmadas** pelo one-off
    `php artisan migrate:status` sem nada pendente
    (`ERR_PROVISIONAMENTO_MIGRACOES`) — as migrações são do
    `AUTORUN` do app, e afirmar é ler o estado, não presumir.
@@ -346,7 +427,9 @@ de terceiro, seguro só pela rede sem saída).
   preflights nomeados, pinos como dado, tetos somados na
   classe pesada, a dança na ordem com a sessão regenerada
   mantida, a conta trancada morrendo nomeada, a senha que
-  não pousa em arquivo, a idempotência.
+  não pousa em arquivo, a idempotência, a superfície de
+  saúde medida pinada (o `/up` 404 do stub e a coerência
+  sonda de boot × `HEALTHCHECK_PATH` do compose).
 - `tests/runner.sh` (configurações 13–15, ticket #83) —
   a seleção do SUT no executor: a coreografia inteira
   sobre os stubs com o placar que a declaração promete
@@ -462,17 +545,21 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (tentativa 2, pós-#89)
+## Pendência nomeada: a rodada viva (tentativa 3, pós-#91)
 
 A tentativa 1 da rodada viva (veículo tulipa-infra#475)
 abortou no provisionamento: a migration do Pulse contra
 o MySQL 9 pinado — o achado da seção "O banco", corrigido
-no **#89** com o pino `mysql:8.4`. Nenhum passo rodou; o
-placar esperado da declaração segue 5/0/6 como régua. A
-tentativa 2 é a pendência que resta: veículo tulipa-infra
-próprio, pós-merge do #89. O placar e a linha da tabela de
-interoperabilidade nascem do pacote da rodada, nunca
-desta documentação.
+no **#89** com o pino `mysql:8.4`. A tentativa 2 avançou
+uma camada — o banco segurou, migrações verdes — e
+morreu na sonda de boot: o `/up` que o harness esperava
+não existe na 0.15.2 — o achado da seção «A superfície
+de saúde», corrigido no **#91**. Nenhum passo rodou em
+nenhuma das duas; o placar esperado da declaração segue
+5/0/6 como régua. A tentativa 3 é a pendência que resta:
+veículo tulipa-infra próprio, pós-merge do #91. O placar
+e a linha da tabela de interoperabilidade nascem do
+pacote da rodada, nunca desta documentação.
 
 ## Decisões recusadas
 
