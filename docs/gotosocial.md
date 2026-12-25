@@ -48,7 +48,27 @@ E a sonda, idem (registro, 2026-12-22, correção do ticket
 `sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a`.
 
 - **Rede selada**: rede `bancada` com `internal: true` e
-  sub-rede própria; **nenhum serviço tem porta publicada**
+  sub-rede própria, **`45.148.10.0/24`** — faixa **global**
+  alocada (RIPE), sem anúncio nosso e sem rota pra fora:
+  a renumeração é a decisão do **#84** (desenhada pela
+  Lumen, medida naquele ticket), implementada no **#86**.
+  A faixa era privada (`172.30.10.0/24`) até o #86; quem
+  obrigou a troca foi o Pixelfed, cujo `validateUrl`
+  julga o IP resolvido e rejeita qualquer não-global sem
+  knob — com a faixa global, ele federa com o SUT
+  intocado, sem bypass nenhum, e o bloqueio do
+  trama#103 se dissolve no ambiente da bancada pela
+  mesma razão (a guarda dele julga o IP resolvido). O
+  risco residual é o registrado no #84: a faixa é de
+  terceiro, segura só porque a rede é interna e sem
+  saída — o passo 0 de cada rodada é a prova. A subnet
+  mora **só** no `ipam` deste compose (os demais
+  harnesses consomem a rede como externa) e as knobs
+  que a nomeiam (`GTS_HTTP_CLIENT_ALLOW_IPS`,
+  `GTS_TRUSTED_PROXIES` aqui; `ALLOWED_PRIVATE_ADDRESSES`
+  no Mastodon) a acompanham em lockstep, sob o preflight
+  de coerência dos provisionamentos. **Nenhum serviço
+  tem porta publicada**
   (correção do ticket #22, abaixo). Nenhum domínio
   público, nenhum vhost no Caddy de produção. Os domínios
   da bancada (`probe.local`, `tested.local`,
@@ -165,8 +185,10 @@ E a sonda, idem (registro, 2026-12-22, correção do ticket
     semântica: a allowlist é conferida **antes** dos
     bloqueios hardcoded, e o resto da proteção segue de
     pé). O serviço `gotosocial` do compose ganha
-    `GTS_HTTP_CLIENT_ALLOW_IPS: "172.30.10.0/24"` — **a
-    sub-rede exata da bancada**, a mesma que o `ipam` do
+    `GTS_HTTP_CLIENT_ALLOW_IPS: "45.148.10.0/24"` — **a
+    sub-rede exata da bancada** (desde o #86, a faixa
+    global do #84; a allowlist segue declarada em
+    lockstep enquanto a knob existir), a mesma que o `ipam` do
     compose fixa pra rede `bancada` e que já é o escopo
     do `trusted-proxies`. A decisão registrada: **a
     bancada declara a própria LAN como confiável pro

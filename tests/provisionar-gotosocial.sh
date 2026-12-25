@@ -484,14 +484,20 @@ confere "WebFinger da sonda aponta o self pro ator" \
 # provisionamento confere a cada rodada; aqui a prova
 # fixa o valor de hoje, pra troca de sub-rede ser
 # emenda deliberada dos três lugares, nunca deriva.
+# O valor de hoje é a faixa GLOBAL do #84 (renumeração
+# do #86): fixar a literal aqui é o que impede a
+# deriva CONJUNTA — dono e knobs mudando juntos pra
+# outra faixa privada passariam em todos os preflights
+# de coerência e reabririam em silêncio a barreira do
+# Pixelfed, cujo validateUrl julga o IP resolvido.
 confere "compose: sub-rede da bancada fixada no ipam" \
-  grep -q 'subnet: 172\.30\.10\.0/24' \
+  grep -q 'subnet: 45\.148\.10\.0/24' \
   "$RAIZ/servidores/gotosocial/compose.yaml"
 confere "compose: gotosocial com allow-ips da sub-rede da bancada" \
-  grep -q 'GTS_HTTP_CLIENT_ALLOW_IPS: "172\.30\.10\.0/24"' \
+  grep -q 'GTS_HTTP_CLIENT_ALLOW_IPS: "45\.148\.10\.0/24"' \
   "$RAIZ/servidores/gotosocial/compose.yaml"
 confere "compose: trusted-proxies com o mesmo CIDR da allowlist" \
-  grep -q 'GTS_TRUSTED_PROXIES: 172\.30\.10\.0/24' \
+  grep -q 'GTS_TRUSTED_PROXIES: 45\.148\.10\.0/24' \
   "$RAIZ/servidores/gotosocial/compose.yaml"
 # e o nome do projeto (ticket #37): é DESTE compose que
 # sai a rede bancada-gotosocial_bancada que o harness do
@@ -636,7 +642,7 @@ confere "sem allowlist: nenhum up aconteceu (morte no preflight)" \
 # presença de uma linha qualquer
 mkdir -p "$TMP/allowlist-divergente"
 cp -r "$RAIZ/servidores/gotosocial/." "$TMP/allowlist-divergente/"
-sed -i 's|GTS_HTTP_CLIENT_ALLOW_IPS: "172.30.10.0/24"|GTS_HTTP_CLIENT_ALLOW_IPS: "172.30.99.0/24"|' \
+sed -i 's|GTS_HTTP_CLIENT_ALLOW_IPS: "45.148.10.0/24"|GTS_HTTP_CLIENT_ALLOW_IPS: "45.148.99.0/24"|' \
   "$TMP/allowlist-divergente/compose.yaml"
 printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
   >"$TMP/allowlist-divergente/.env"
@@ -660,7 +666,7 @@ confere "allowlist divergente: nenhum up aconteceu (morte no preflight)" \
 # morte nomeada, mesmo preflight
 mkdir -p "$TMP/proxies-divergente"
 cp -r "$RAIZ/servidores/gotosocial/." "$TMP/proxies-divergente/"
-sed -i 's|GTS_TRUSTED_PROXIES: 172.30.10.0/24|GTS_TRUSTED_PROXIES: 172.30.99.0/24|' \
+sed -i 's|GTS_TRUSTED_PROXIES: 45.148.10.0/24|GTS_TRUSTED_PROXIES: 45.148.99.0/24|' \
   "$TMP/proxies-divergente/compose.yaml"
 printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
   >"$TMP/proxies-divergente/.env"

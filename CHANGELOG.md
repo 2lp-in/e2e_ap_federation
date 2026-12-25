@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- A rede selada da bancada renumerada pra
+  faixa **global** `45.148.10.0/24` (#86,
+  implementação da decisão do #84): a subnet
+  muda na definição única do dono (compose do
+  GoToSocial) e as knobs a acompanham em
+  lockstep — `GTS_TRUSTED_PROXIES` e
+  `GTS_HTTP_CLIENT_ALLOW_IPS` no test server,
+  `ALLOWED_PRIVATE_ADDRESSES` ×2 no Mastodon
+  (inertes com IP global; a guarda passa a ser
+  a coerência, afirmada nos preflights e nas
+  suítes, com a literal canônica fixada na
+  suíte do dono contra a deriva conjunta).
+  Com a faixa global, o Pixelfed federa com o
+  SUT intocado — sem bypass, sem remendo — e
+  o bloqueio do trama#103 se dissolve no
+  ambiente da bancada. A documentação viva
+  registra a decisão, a razão medida e o
+  risco residual (espaço de terceiro, seguro
+  só pela rede `internal: true` sem saída).
+  Provas: as 19 suítes verdes sem regressão
+  (rc conferido suíte a suíte) e mutação
+  matando a deriva conjunta pra faixa privada
+  e pra outra faixa global nas duas suítes de
+  provisionamento — mutação que também
+  expôs e corrigiu a guarda pré-existente
+  com a literal antiga escapada, invisível à
+  varredura da implementação.
+
 ### Added
 - Pixelfed selecionável no runner (#83, filho B
   do #8): `E2E_SUT=pixelfed` no

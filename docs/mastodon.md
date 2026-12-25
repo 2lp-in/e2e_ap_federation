@@ -198,7 +198,7 @@ SUT sob teste é o Mastodon como ele é entregue.
   `LOCAL_DOMAIN=tested.local` (sem `WEB_DOMAIN` —
   handle e hospedagem no mesmo domínio, molde dos
   outros SUTs); `ALLOWED_PRIVATE_ADDRESSES=
-  172.30.10.0/24` — **a knob da rede selada** (ver
+  45.148.10.0/24` — **a knob da rede selada** (ver
   abaixo); `AUTHORIZED_FETCH=none` no web e no
   sidekiq — **a knob da postura de federação**
   (ver abaixo); o bundle da CA da bancada montado +
@@ -215,7 +215,7 @@ SUT sob teste é o Mastodon como ele é entregue.
   caminho compartilhado de saída (`Request`) — vale
   pra fetch (WebFinger, ator, mídia) e pra entrega
   (inbox do par). O valor da bancada é a sub-rede
-  canônica da rede selada, `172.30.10.0/24` — o
+  canônica da rede selada, `45.148.10.0/24` — o
   mesmo escopo do `GTS_HTTP_CLIENT_ALLOW_IPS`
   (#33), com o mesmo preflight de coerência: a
   subnet declarada na allowlist tem que ser a da
@@ -224,7 +224,13 @@ SUT sob teste é o Mastodon como ele é entregue.
   morreria como no trama#103; com ele, a federação
   na LAN da bancada anda — e **nenhuma outra**
   proteção é desligada: a allowlist abre só a
-  faixa declarada.
+  faixa declarada. Desde o #86 a faixa da bancada
+  é **global** (a renumeração do #84): a knob fica
+  inerte — IP global não está no bloqueio que ela
+  recorta — mas segue declarada em lockstep com a
+  subnet do dono, e o preflight de coerência segue
+  valendo: a guarda é a coerência dos lugares onde
+  o CIDR mora, não a necessidade do recorte.
 - **A postura de federação: TEM knob, e a bancada
   a declara** — o #77. Na 5.0 o padrão de
   `AUTHORIZED_FETCH` é `actors`: o documento do

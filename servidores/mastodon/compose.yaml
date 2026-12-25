@@ -55,8 +55,12 @@ services:
       # da bancada — é a knob que o Trama não tem
       # (lumen/trama#103). O valor é a subnet da rede
       # do dono, e o provisionamento confere a
-      # coerência dos dois em preflight.
-      ALLOWED_PRIVATE_ADDRESSES: "172.30.10.0/24"
+      # coerência dos dois em preflight. Desde o #86
+      # a subnet do dono é a faixa GLOBAL do #84: a
+      # knob fica inerte (IP global não é recortado
+      # do bloqueio), mas segue declarada em lockstep
+      # — a guarda é a coerência, não a necessidade.
+      ALLOWED_PRIVATE_ADDRESSES: "45.148.10.0/24"
       # a knob da postura de federação (ticket #77):
       # na 5.0 o padrão de AUTHORIZED_FETCH é
       # `actors` — o documento do ator só sai pra
@@ -113,7 +117,7 @@ services:
       # sidekiq: a knob e a CA valem pra ele igual —
       # sem elas, a entrega sai mas a busca remota
       # (a resolução) morre na guarda SSRF
-      ALLOWED_PRIVATE_ADDRESSES: "172.30.10.0/24"
+      ALLOWED_PRIVATE_ADDRESSES: "45.148.10.0/24"
       # a postura de federação vale pra ele igual
       # (ticket #77): AUTHORIZED_FETCH em none, a
       # knob que o web declara

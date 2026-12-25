@@ -378,7 +378,7 @@ fi
 mkdir -p "$TMP/harness-subrede"
 cp -r "$RAIZ/servidores/mastodon/." "$TMP/harness-subrede/"
 cp "$TMP/harness/.env" "$TMP/harness-subrede/.env"
-sed -i 's|172.30.10.0/24|10.99.0.0/24|' \
+sed -i 's|45.148.10.0/24|10.99.0.0/24|' \
   "$TMP/harness-subrede/compose.yaml"
 OUT=$(env PATH="$TMP/bin:$PATH" \
   TMPDIR="$TMP/mk" \
@@ -397,6 +397,21 @@ if [ "$RC" -eq 2 ] \
   ok "allowlist fora da subnet da bancada é ERR_PROVISIONAMENTO_REDE no preflight"
 else
   falha "subnet incoerente (rc=$RC): $(cat "$TMP/prov-subrede.err")"
+fi
+
+# a faixa canônica em si (tickets #84/#86): a
+# coerência com a subnet do dono não basta — dono e
+# allowlist podem derivar juntos pra outra faixa
+# privada numa troca futura e a barreira do Pixelfed
+# reabriria em silêncio. A allowlist deste harness
+# diz a faixa global da decisão do #84,
+# 45.148.10.0/24, nas DUAS linhas (web e sidekiq)
+NLIST=$(grep -cF 'ALLOWED_PRIVATE_ADDRESSES: "45.148.10.0/24"' \
+  "$RAIZ/servidores/mastodon/compose.yaml" || true)
+if [ "$NLIST" = "2" ]; then
+  ok "ALLOWED_PRIVATE_ADDRESSES é a faixa global canônica do #84 (45.148.10.0/24) nas duas linhas"
+else
+  falha "ALLOWED_PRIVATE_ADDRESSES fora da faixa canônica do #84 ($NLIST/2 linhas em 45.148.10.0/24)"
 fi
 
 # a knob da postura de federação fora de `none`
