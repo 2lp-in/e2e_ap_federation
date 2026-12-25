@@ -680,8 +680,12 @@ com preflight de coerência, as sondas do bloco
 de verificações imprimindo o observado, o stub
 reproduzindo a superfície medida com a postura
 saindo do compose) é o #77, **entregue neste
-ciclo**; a **tentativa 4** é a pendência que
-resta, pós-merge dele. E a
+ciclo**: suítes do provisionamento, do contrato,
+do driver e do runner verdes sem regressão,
+mutação manual 4/4 mortos no ponto da correção
+e o `cccp check --strict` sem falha nova; a
+**tentativa 4** é a pendência que resta,
+pós-merge dele. E a
 **stack final roda as duas versões** (a decisão
 do #70): a 5.0.4 primeiro, a 4.7.10 depois, com o
 mesmo harness — cada rodada com o seu pacote de
