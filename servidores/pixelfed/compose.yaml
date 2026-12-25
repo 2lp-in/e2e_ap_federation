@@ -1,10 +1,22 @@
 # Harness do Pixelfed como tested server (SUT) da
 # bancada (tickets #8/#82): a composição oficial do
 # produto — app (FrankenPHP), horizon, scheduler,
-# MySQL 9 e Redis 8 — atrás do Caddy que termina o
+# MySQL e Redis 8 — atrás do Caddy que termina o
 # TLS de tested.local, na rede selada compartilhada
 # da bancada. O desenho é docs/pixelfed.md; o mapa
 # da superfície real está no ticket #8.
+#
+# A LINHA DO BANCO DIVERGE DO COMPOSE OFICIAL
+# (ticket #89): o oficial pina mysql:9, mas a
+# migration do Pulse do produto (generated column
+# com MD5()) quebra no MySQL 9.6+ — o MD5() saiu do
+# binário do servidor e função carregável não é
+# permitida em generated column (erro 3763, medido
+# na tentativa 1 da rodada viva). O pino aqui é
+# mysql:8.4, a linha LTS dentro do suporte que o
+# produto documenta ("MySQL 8+"); a medição e a
+# alternativa recusada (MariaDB) estão no #89 e em
+# docs/pixelfed.md, seção "O banco".
 #
 # O PINO É LITERAL E CONFERIDO: as imagens do
 # produto são as oficiais publicadas, por versão +
@@ -243,7 +255,7 @@ services:
       - bancada
       - pixelfed-interna
   db:
-    image: mysql:9@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96
+    image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
     environment:
       MYSQL_DATABASE: pixelfed
       MYSQL_USER: pixelfed

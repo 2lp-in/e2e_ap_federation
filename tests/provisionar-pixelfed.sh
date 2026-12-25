@@ -70,7 +70,12 @@ falha() {
 }
 
 DIGEST_PIX=e95f23f061d48b5c1d1df57fe7516d05a763679822445ef4b0623f3d9d92447e
-DIGEST_MYSQL=5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96
+# o banco é a linha 8.4 (LTS), não a 9 do compose
+# oficial: a migration do Pulse usa MD5() em generated
+# column e o MySQL 9.6+ o removeu do binário — a
+# medição e a escolha estão no ticket #89 e em
+# docs/pixelfed.md ("O banco")
+DIGEST_MYSQL=40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
 DIGEST_REDIS=7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/e2e-prov-pixelfed.XXXXXX")
@@ -444,7 +449,7 @@ fi
 # imagens, e o env.example documenta os mesmos
 if grep -q "ghcr.io/pixelfed/pixelfed:v0.15.2@sha256:$DIGEST_PIX" \
   "$COMPOSE" \
-  && grep -q "mysql:9@sha256:$DIGEST_MYSQL" "$COMPOSE" \
+  && grep -q "mysql:8.4@sha256:$DIGEST_MYSQL" "$COMPOSE" \
   && grep -q "redis:8-alpine@sha256:$DIGEST_REDIS" "$COMPOSE" \
   && grep -q "^E2E_PIXELFED_DIGEST=$DIGEST_PIX\$" "$ENV_EX" \
   && grep -q "^E2E_PIXELFED_DIGEST_MYSQL=$DIGEST_MYSQL\$" "$ENV_EX" \
