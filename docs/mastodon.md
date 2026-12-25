@@ -525,9 +525,21 @@ E2E_SUT=mastodon E2E_RUN_ID=<id-da-rodada> \
 
 A rodada viva GoToSocial × Mastodon é pendência
 separada, como em todos os SUTs: veículo
-tulipa-infra próprio, pós-merge do PR do #68
-(filho A, já mergeado) e deste, do #69, pedida
-pela conversa da bancada. E a
+tulipa-infra próprio, pedida pela conversa da
+bancada. A **tentativa 1** rodou (tulipa-infra#461,
+main `0907236`): o test server provisionou inteiro,
+o Mastodon subiu em 13s, a bia foi criada pelo
+tootctl — e a dança OAuth morreu no sign_in com
+HTTP 422, placar 0/0/0. A investigação do **#73**
+mediu a causa no pacote e na fonte da 5.0.4: o
+422 era a rejeição de CSRF do Rails
+(`protect_from_forgery with: :exception`), não a
+senha — a dança presumida POSTava sem o
+`authenticity_token` da sessão, e a senha nunca
+foi verificada. A correção (dança e stub
+alinhados à superfície medida) é o #73; a
+**tentativa 2** é a pendência que resta, pós-merge
+dele. E a
 **stack final roda as duas versões** (a decisão
 do #70): a 5.0.4 primeiro, a 4.7.10 depois, com o
 mesmo harness — cada rodada com o seu pacote de
