@@ -204,7 +204,7 @@ As outras operações, sobre a superfície medida:
   (medido no mapa) — o driver manda os dois sempre que o
   item tem CW, e a suíte pina os dois lados (sem
   `sensitive`, o spoiler cai no stub como cai no produto).
-- **`seguir`/`deixar_de_seguir`**: a resolução de conta
+- **`seguir`**: a resolução de conta
   remota é pela **busca v2 com `resolve=true`** — o
   `accounts/lookup` não resolve remoto (divergência 2 do
   mapa). Lookup primeiro (barato e local); 404 → busca que
@@ -222,9 +222,11 @@ As outras operações, sobre a superfície medida:
   (`favourites_count`/`reblogs_count`) do post próprio, no
   molde dos outros drivers.
 - **`sumiu?`**: `GET` do status → 404. **`deletar`**: DELETE
-  do status próprio. **`bloquear`/`desbloquear`**: as rotas
-  de block/unblock da API v1, com a relação afirmada pela
-  leitura de `relationships`.
+  do status próprio. **`bloquear`**: a rota de block da
+  API v1; o corte vale nos dois sentidos na leitura do
+  próprio servidor, e o driver registra o bloqueio no
+  estado local pras observações seguintes (o molde dos
+  outros drivers).
 - A `uri` AP que o produto expõe pode vir sobrescrita pela
   URL web (registro de setembro, divergência 4): o driver
   trabalha com os **ids da API**, nunca parseando a `uri` —
