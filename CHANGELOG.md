@@ -134,6 +134,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Mastodon (#73, da
+  tentativa 1 do tulipa-infra#461 — abortada no
+  provisionamento, placar 0/0/0): a dança OAuth
+  morreu no sign_in com HTTP 422. A investigação
+  (pacote da tentativa + fonte oficial da
+  v5.0.4) mediu a causa: **não era a senha** — a
+  captura do tootctl confere com a fonte
+  (`New password: <SecureRandom.hex>`), e a
+  senha nunca chegou a ser verificada. O
+  Mastodon é Rails com `protect_from_forgery
+  with: :exception` na aplicação inteira, e a
+  dança presumida (herdada do molde do
+  GoToSocial, que é Go e não tem CSRF de
+  formulário) POSTava email+senha direto, sem o
+  `authenticity_token` da sessão — rejeição de
+  CSRF em 422 antes do Devise. A dança passa a
+  buscar a página de login na mesma sessão e a
+  submeter o token colhido dela, e a aprovação
+  submete o token colhido da página de
+  consentimento (a mesma classe, um passo
+  depois); token que não se colhe é
+  `ERR_PROVISIONAMENTO_OAUTH` nomeado, nunca
+  POST sem ele, e a mensagem do sign_in perde a
+  presunção de que a senha foi recusada. O stub
+  reproduz a superfície medida (páginas com o
+  token amarrado à sessão; POST sem ele morre
+  em 422 antes da senha), com guardas na suíte
+  pros dois pontos e mutação manual 3/3 mortos
+  no ponto da correção.
 - Correção pós-rodada viva do archelon (#64, da
   4ª tentativa do tulipa-infra#406 — a primeira
   com a coreografia inteira, 10 passam / 1
