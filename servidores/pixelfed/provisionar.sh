@@ -418,8 +418,15 @@ esperar PIXELFED_BOOT sonda_boot "$ESPERA_TIMEOUT_BOOT" \
 oneoff() {
   # oneoff <args do artisan...>: um comando one-off
   # no serviço app, com a saída capturada em
-  # ONEOFF_SAIDA.
-  ONEOFF_SAIDA=$(compose run --rm app php artisan "$@") \
+  # ONEOFF_SAIDA. A forma é NÃO INTERATIVA por
+  # construção (a guarda do ticket #93): -T (sem
+  # pseudo-TTY), o stdin em /dev/null (EOF imediato)
+  # e --no-interaction ao fim dos args — pergunta
+  # nenhuma espera resposta aqui: ou o comando tem
+  # todas as opções de que precisa, ou morre nomeado
+  # na hora, nunca pendurado (a morte da tentativa 3
+  # da rodada viva foi um prompt esperando 900s).
+  ONEOFF_SAIDA=$(compose run --rm -T app php artisan "$@" --no-interaction </dev/null) \
     || erro ERR_PROVISIONAMENTO "o one-off falhou: php artisan $*"
 }
 
@@ -435,10 +442,16 @@ printf 'migrações afirmadas pelo migrate:status (nada pendente)\n'
 # as chaves do Passport e o cliente pessoal (a
 # superfície OAuth completa do produto, mesmo a
 # dança sendo o caminho do token — OAUTH_PAT_ENABLED
-# segue desligado, como o exemplo oficial traz)
+# segue desligado, como o exemplo oficial traz).
+# O cliente pessoal vai com --provider=users
+# EXPLÍCITO: sem ele, o comando do Passport PERGUNTA
+# o provider (a fonte da v13.10.0, a que a tag fixa —
+# a medição está em docs/pixelfed.md, ticket #93);
+# users é o único provider do config/auth.php da tag.
 oneoff instance:actor
 oneoff passport:keys
-oneoff passport:client --personal --name bancada-e2e
+oneoff passport:client --personal --name bancada-e2e \
+  --provider=users
 printf 'one-offs oficiais: instance:actor, passport:keys, passport:client\n'
 
 # ----------------------------------------------------------------
