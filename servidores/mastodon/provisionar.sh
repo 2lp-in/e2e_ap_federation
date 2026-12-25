@@ -770,7 +770,7 @@ webfinger_ok() {
   corpo=${resp%|HTTP:*}
   if [ "$cod" = "200" ] \
     && printf '%s' "$corpo" \
-      | grep -q 'acct:bia@tested.local'; then
+    | grep -q 'acct:bia@tested.local'; then
     printf 'webfinger servido (HTTP 200): %s\n' \
       "$(printf '%s' "$corpo" \
         | jq -r '.subject // ""' 2>/dev/null)"

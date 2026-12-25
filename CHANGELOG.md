@@ -134,6 +134,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Mastodon (#77, da
+  tentativa 3 do tulipa-infra#461 — abortada no
+  provisionamento, placar 0/0/0): com as
+  correções do #73 e do #75 ao vivo, a dança
+  OAuth concluiu inteira e o provisionamento
+  morreu na espera seguinte, `MASTODON_ATOR`,
+  com a sonda vazia pelos 120s inteiros. A
+  investigação (pacote da tentativa + fonte
+  oficial da v5.0.4) mediu a causa: **a postura
+  de federação da 5.0** — o PR #40283 criou o
+  valor `actors` pra `AUTHORIZED_FETCH` e ele
+  é o padrão da linha: o documento do ator só é
+  servido a busca **assinada**, e a sonda da
+  bancada, que não é servidor federado e não
+  tem chave, recebia **401** a cada sondagem —
+  que a sonda capturava sem nunca imprimir: a
+  espera expirou sem causa legível (o defeito
+  irmão). A correção, em três partes: o harness
+  declara a knob do produto,
+  `AUTHORIZED_FETCH=none` no web e no sidekiq,
+  com **preflight de coerência** no
+  provisionamento (compose fora de `none` morre
+  `ERR_PROVISIONAMENTO_REDE` antes de qualquer
+  contêiner, no molde da subnet × allowlist); as
+  sondas do bloco de verificações (WebFinger,
+  ator, outbox) **imprimem o observado** —
+  código HTTP e trecho do corpo, e a evidência
+  no sucesso — pra espera que expira nomear a
+  última resposta real, nunca `(vazia)`; e o
+  stub da API reproduz a superfície medida (a
+  postura sai do compose do harness, entregue
+  pelo stub do docker; sem knob, o padrão é o
+  medido, `actors`), com a suíte provando a
+  corrida em **drift** de postura morrendo na
+  espera do ator com o 401 nomeado. A federação
+  entre os servidores segue assinada dos dois
+  lados, com ou sem a knob. A tentativa 4 da
+  rodada viva é pendência separada, pós-merge.
 - Correção pós-rodada viva do Mastodon (#75, da
   tentativa 2 do tulipa-infra#461 — abortada no
   provisionamento, placar 0/0/0): com a correção
