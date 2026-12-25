@@ -26,9 +26,12 @@ anteriores.
   A composição oficial do produto tem **cinco serviços**: o
   `app` (web, `:8080`, único com `AUTORUN_LARAVEL_MIGRATION=true`),
   o `horizon` (toda a federação assíncrona mora na fila dele),
-  o `scheduler`, o **MySQL 9** e o **Redis 8**. O Postgres da
+  o `scheduler`, o **MySQL 8.4** e o **Redis 8**. O Postgres da
   bancada improvisada de setembro/2026 era desvio *best
-  effort* do desenho oficial; aqui vale o oficial.
+  effort* do desenho oficial; aqui vale o oficial. A linha
+  do banco é a única divergência em relação ao compose
+  oficial (que pina o MySQL 9): ela é medida, e a seção
+  "O banco" abaixo a registra.
 - Registro fechado por padrão (`OPEN_REGISTRATION=false`,
   `ENFORCE_EMAIL_VERIFICATION=true`): a conta da rodada nasce
   pela CLI oficial, nunca pela tela de registro.
@@ -44,7 +47,7 @@ anteriores.
 | Imagem | Pino |
 | --- | --- |
 | `ghcr.io/pixelfed/pixelfed` | `v0.15.2@sha256:e95f23f061d48b5c1d1df57fe7516d05a763679822445ef4b0623f3d9d92447e` |
-| `mysql` | `9@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96` |
+| `mysql` | `8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea` |
 | `redis` | `8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2` |
 | `caddy` | molde da casa (`caddy:2.11.9-alpine`, digest no compose) |
 | sonda | molde da casa (`curlimages/curl`, digest no compose) |
@@ -54,6 +57,51 @@ Pixelfed bate com o pino da bancada de setembro. O
 provisionamento confere em preflight que o compose carrega
 exatamente o pino do `.env` (a guarda do #39: pino é dado,
 não texto solto).
+
+## O banco: MySQL 8.4, não o 9 do compose oficial (ticket #89)
+
+A única divergência deste harness em relação à composição
+oficial da 0.15.2 é a linha do banco — e ela é um achado
+sobre o produto, medido na tentativa 1 da rodada viva
+(veículo tulipa-infra#475, laudo 25912):
+
+- A migration do Pulse que o produto publica
+  (`database/migrations/2023_06_07_000001_create_pulse_tables.php`)
+  define o `key_hash` das três tabelas `pulse_*`, pro driver
+  MySQL/MariaDB, como generated column com
+  `unhex(md5(`key`))`.
+- O MySQL depreciou `MD5()`/`SHA1()` na 9.4.0 e os **removeu
+  do binário do servidor na 9.6.0**, movidos pro componente
+  `component_classic_hashing` (não instalado por padrão).
+  Função carregável não é permitida em expressão de
+  generated column nem com o componente instalado: o
+  servidor responde o erro **3763** — `Expression of
+  generated column contains a disallowed function` —, o
+  erro exato da rodada, com a tag flutuante `mysql:9`
+  resolvendo pra 9.7.4. O AUTORUN morre na migration e o
+  `/up` nunca sobe.
+- O suporte que o produto **documenta** (README da 0.15.2)
+  é "MySQL 8+ ou MariaDB 11+" — a linha documentada é o
+  MySQL 8, não o 9. E nada no upstream exercita essa
+  migration contra MySQL: o CI obrigatório roda só com
+  SQLite em memória, e o CI de matriz de bancos é
+  experimental, manual, "expected to fail" e
+  `continue-on-error` em tudo (e usa `mysql:9` também).
+
+O pino aqui é, portanto, **`mysql:8.4`** — a linha LTS,
+dentro do suporte documentado, com o `MD5()` nativo e
+permitido em generated column: a migration roda como o
+produto a entrega, sem tocar no SUT. **Alternativa
+recusada: MariaDB 11/12** — também documentada e também
+rodaria a migration, mas troca o fornecedor do banco em
+relação ao compose oficial, e o próprio README marca a
+divergência que é superfície do SUT (no MariaDB o strict
+mode é o padrão; no MySQL, não). A correção é a
+divergência mínima que resolve a causa medida. Recusados
+também: pinar um 9.x anterior à remoção (linha Innovation,
+de janela curta — apodrece na próxima remoção) e instalar
+o `component_classic_hashing` no banco (provado inútil pra
+generated column, e seria modificar o SUT em runtime).
 
 ## Tetos e janela
 
@@ -67,7 +115,7 @@ aponta ~2,4 GiB em repouso, com o Horizon dominante
 | app | 512 MiB | 0.5 |
 | horizon | 1664 MiB | 0.75 |
 | scheduler | 256 MiB | 0.15 |
-| db (MySQL 9) | 512 MiB | 0.4 |
+| db (MySQL 8.4) | 512 MiB | 0.4 |
 | redis | 128 MiB | 0.1 |
 | **soma** | **3072 MiB** | **1.9** |
 
@@ -411,15 +459,17 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (pós-#86)
+## Pendência nomeada: a rodada viva (tentativa 2, pós-#89)
 
-Com os filhos A (#82) e B (#83) mergeados e a
-renumeração do **#86** a caminho, a rodada viva
-(GoToSocial × Pixelfed, coreografia de 11 passos da
-SPEC-001) é a pendência que resta: veículo
-tulipa-infra próprio, pós-merge do #86. O placar e a
-linha da tabela de interoperabilidade nascem do
-pacote da rodada, nunca desta documentação.
+A tentativa 1 da rodada viva (veículo tulipa-infra#475)
+abortou no provisionamento: a migration do Pulse contra
+o MySQL 9 pinado — o achado da seção "O banco", corrigido
+no **#89** com o pino `mysql:8.4`. Nenhum passo rodou; o
+placar esperado da declaração segue 5/0/6 como régua. A
+tentativa 2 é a pendência que resta: veículo tulipa-infra
+próprio, pós-merge do #89. O placar e a linha da tabela de
+interoperabilidade nascem do pacote da rodada, nunca
+desta documentação.
 
 ## Decisões recusadas
 
@@ -434,8 +484,9 @@ pacote da rodada, nunca desta documentação.
   runner); a forma absorvida é a declaração, julgada no
   #82 (comentário 25665).
 - **Postgres no lugar do MySQL**: era o desvio de setembro;
-  a composição oficial da 0.15.2 é MySQL 9, e harness de
-  SUT segue o produto, não o improviso.
+  a composição oficial da 0.15.2 é MySQL (a linha pinada é
+  a 8.4, pelo #89), e harness de SUT segue o produto, não
+  o improviso.
 - **Build da imagem em runtime**: a imagem oficial é
   publicada e pinada por digest; compilar o SUT na rodada
   quebraria a hermeticidade da bancada.
