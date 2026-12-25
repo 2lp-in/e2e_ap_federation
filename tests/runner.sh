@@ -61,6 +61,37 @@
 #      archelon.log no pacote e a derrubada archelon
 #      antes de GtS.
 #
+# E as configurações do Mastodon (ticket #69, filho
+# B do #7), o terceiro SUT selecionável:
+#   10. gotosocial × mastodon sem provisionamento —
+#       os drivers reais sobre os stubs: o Mastodon
+#       declara as 13 operações, então a coreografia
+#       roda INTEIRA e os 11 passos passam (como o
+#       archelon, contra o Trama da configuração 2);
+#       e o rodada.json nomeia o SUT pelos padrões
+#       do runner (Mastodon + a linha pinada do
+#       harness, 5.0.4), sem E2E_SUT_NOME/VERSAO.
+#   11. provisionamento real conjunto com o
+#       mastodon — os dois provisionamentos sobre os
+#       stubs: o token e os segredos da instância
+#       que o provisionamento gerar fora do pacote
+#       (a varredura os cobre), a CA do mastodon
+#       anexada ao bundle do GtS com restart,
+#       mastodon.log no pacote e a derrubada
+#       mastodon antes de GtS.
+#   12. os tetos e a janela da decisão do #70 no
+#       orçamento do runner: a soma dos cinco
+#       serviços do Mastodon lida do compose
+#       versionado (2944 MiB / 2,00 CPU) cabe no
+#       teto que o runner afirma pra esta
+#       configuração (3072 MiB — a pré-checagem
+#       morre ERR_BANCADA_SEM_JANELA um MiB abaixo
+#       de teto + reserva e passa no exato) e NÃO
+#       cabe no envelope antigo de 1024 MiB dos
+#       SUTs leves; e a janela de boot do
+#       provisionamento do Mastodon é a orçada em
+#       minutos (600s), não os 180s genéricos.
+#
 # E a correção da contagem da tabela (ticket #50): a
 # suíte copiava a tabela de verdade e afirmava o
 # TOTAL de linhas de dados — que era 1 enquanto a
@@ -98,10 +129,12 @@ STUB_DOCKER=$RAIZ/tests/stubs/docker.sh
 STUB_GTS=$RAIZ/tests/stubs/gotosocial-curl.sh
 STUB_TRAMA=$RAIZ/tests/stubs/trama-curl.sh
 STUB_ARCH=$RAIZ/tests/stubs/archelon-curl.sh
+STUB_MAST=$RAIZ/tests/stubs/mastodon-curl.sh
 DRV_FALSO=$RAIZ/drivers/falso/driver.sh
 DRV_GTS=$RAIZ/drivers/gotosocial/driver.sh
 DRV_TRAMA=$RAIZ/drivers/trama/driver.sh
 DRV_ARCH=$RAIZ/drivers/archelon/driver.sh
+DRV_MAST=$RAIZ/drivers/mastodon/driver.sh
 RODADA=$RAIZ/runner/rodada.sh
 
 TOTAL=0
@@ -151,14 +184,16 @@ linhas_tabela() {
 mundo() {
   local tmp=$1
   mkdir -p "$tmp/bin" "$tmp/rede" "$tmp/saida" \
-    "$tmp/h-gts" "$tmp/h-trama" "$tmp/h-archelon"
+    "$tmp/h-gts" "$tmp/h-trama" "$tmp/h-archelon" \
+    "$tmp/h-mastodon"
   cp "$STUB_DOCKER" "$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
   cp -r "$RAIZ/servidores/gotosocial/." "$tmp/h-gts/"
   cp -r "$RAIZ/servidores/trama/." "$tmp/h-trama/"
   cp -r "$RAIZ/servidores/archelon/." "$tmp/h-archelon/"
+  cp -r "$RAIZ/servidores/mastodon/." "$tmp/h-mastodon/"
   rm -f "$tmp/h-gts/.env" "$tmp/h-trama/.env" \
-    "$tmp/h-archelon/.env"
+    "$tmp/h-archelon/.env" "$tmp/h-mastodon/.env"
   cp "$RAIZ/docs/INTEROPERABILIDADE.md" "$tmp/tabela.md"
   # a sonda de egress: alcançar fora da rede FALHA
   cat >"$tmp/bin/egress" <<'EOF'
@@ -182,7 +217,8 @@ roda_runner() {
     E2E_GTS_DIRETORIO="$tmp/h-gts" \
     E2E_TRAMA_DIRETORIO="$tmp/h-trama" \
     E2E_ARCHELON_DIRETORIO="$tmp/h-archelon" \
-    E2E_MEM_LIVRE_MB=999999 \
+    E2E_MASTODON_DIRETORIO="$tmp/h-mastodon" \
+    E2E_MEM_LIVRE_MB="${E2E_TESTE_MEM_LIVRE_MB:-999999}" \
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
     E2E_TIMEOUT_NEGATIVO=3 E2E_TIMEOUT_BOOT=10 \
@@ -207,17 +243,22 @@ roda_runner_real() {
     E2E_GTS_DIRETORIO="$tmp/h-gts" \
     E2E_TRAMA_DIRETORIO="$tmp/h-trama" \
     E2E_ARCHELON_DIRETORIO="$tmp/h-archelon" \
+    E2E_MASTODON_DIRETORIO="$tmp/h-mastodon" \
     E2E_GTS_DRIVER="$DRV_GTS" \
     E2E_TRAMA_DRIVER="$DRV_TRAMA" \
     E2E_ARCHELON_DRIVER="$DRV_ARCH" \
+    E2E_MASTODON_DRIVER="$DRV_MAST" \
     E2E_GTS_STUB_REDE="$tmp/rede" \
     E2E_TRAMA_STUB_REDE="$tmp/rede" \
     E2E_ARCHELON_STUB_REDE="$tmp/rede" \
+    E2E_MASTODON_STUB_REDE="$tmp/rede" \
     E2E_GTS_STUB_CURL="$STUB_GTS" \
     E2E_TRAMA_STUB_CURL="$STUB_TRAMA" \
     E2E_ARCHELON_STUB_CURL="$STUB_ARCH" \
+    E2E_MASTODON_STUB_CURL="$STUB_MAST" \
     E2E_TRAMA_STUB_DIR="$tmp/h-trama" \
     E2E_ARCHELON_STUB_DIR="$tmp/h-archelon" \
+    E2E_MASTODON_STUB_DIR="$tmp/h-mastodon" \
     E2E_MEM_LIVRE_MB=999999 \
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
@@ -1000,6 +1041,320 @@ fi
 confere "archelon real: a tabela ganhou exatamente uma linha" \
   "$(linhas_tabela "$T9/tabela.md")" "$((ANTES9 + 1))"
 rm -rf "$T9"
+
+# ================================================================
+# Configuração 10: gotosocial × mastodon, sem
+# provisionamento — o terceiro SUT selecionável
+# (ticket #69)
+# ================================================================
+# O mesmo pareamento das configurações 2 e 8, com o
+# SUT trocado: os drivers reais sobre os stubs, a
+# rede compartilhada dos dois mundos (o mundo do
+# stub do Mastodon é o formato da rede falsa, como
+# o do archelon). O veredito honesto é o do
+# archelon, não o do Trama: o Mastodon declara as
+# 13 operações, então a coreografia roda inteira e
+# os 11 passos passam — nenhum "não suportado". E o
+# rodada.json nomeia o SUT pelos PADRÕES do runner
+# (sem E2E_SUT_NOME/E2E_SUT_VERSAO no ambiente):
+# Mastodon, e a linha pinada lida do harness.
+
+T10=$(mktemp -d)
+mundo "$T10"
+ANTES10=$(linhas_tabela "$T10/tabela.md")
+mkdir -p "$T10/rede/contas" "$T10/rede/tokens" "$T10/estado-a" "$T10/estado-b"
+# o mundo do stub do GoToSocial: a alice existe e
+# tem token (o molde da configuração 2)
+printf 'alice\n' >"$T10/rede/contas/alice"
+# e o mundo do stub do Mastodon: as contas pelo
+# handle completo, com o registro dele (o molde de
+# tests/mastodon.sh)
+printf 'username=alice\ndomain=probe.local\nlocked=false\n' \
+  >"$T10/rede/contas/alice@probe.local"
+printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+  >"$T10/rede/contas/bia@tested.local"
+TOK_A10=$(printf 'token-%s' alice)
+TOK_B10=$(printf 'token-%s' bia)
+printf 'alice@probe.local\n' >"$T10/rede/tokens/$TOK_A10"
+printf 'bia@tested.local\n' >"$T10/rede/tokens/$TOK_B10"
+printf '1\n' >"$T10/rede/contador"
+# o .env do harness do mastodon, como o
+# provisionamento o deixaria: a linha pinada e o
+# token da bia (a varredura do pacote o lê daqui)
+printf 'E2E_MASTODON_VERSAO=5.0.4\nE2E_MASTODON_TOKEN=%s\n' \
+  "$TOK_B10" >"$T10/h-mastodon/.env"
+cat >"$T10/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_GTS_URL=https://probe.local
+export E2E_GTS_TOKEN=$TOK_A10
+export E2E_GTS_ESTADO=$T10/estado-a
+export E2E_GTS_CURL=$STUB_GTS
+export E2E_GTS_STUB_REDE=$T10/rede
+exec $DRV_GTS "\$@"
+EOF
+cat >"$T10/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_MASTODON_URL=https://tested.local
+export E2E_MASTODON_TOKEN=$TOK_B10
+export E2E_MASTODON_ESTADO=$T10/estado-b
+export E2E_MASTODON_CURL=$STUB_MAST
+export E2E_MASTODON_STUB_REDE=$T10/rede
+exec $DRV_MAST "\$@"
+EOF
+chmod +x "$T10/bin/drv-a" "$T10/bin/drv-b"
+
+OUT=$(E2E_SUT=mastodon \
+  E2E_DRV_A="$T10/bin/drv-a" E2E_DRV_B="$T10/bin/drv-b" \
+  roda_runner "$T10" rodada-mastodon-1) && RC=0 || RC=$?
+PACOTE=$T10/saida/rodada-rodada-mastodon-1
+
+confere "gts×mastodon: o runner sai 0" "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "gts×mastodon: o pacote existe com passos.jsonl"
+  confere "gts×mastodon: 11 passos registrados" \
+    "$(wc -l <"$PACOTE/passos.jsonl" | tr -d ' ')" "11"
+  for p in 0 1 2 3 4 5 6 7 8 9 10; do
+    confere "gts×mastodon: passo $p passa" \
+      "$(veredito "$PACOTE" "$p")" "passa"
+  done
+  confere "gts×mastodon: placar do rodada.json é 11/0/0" \
+    "$(jq -r '"\(.passos.passa)/\(.passos.falha)/\(.passos.nao_suportado)"' "$PACOTE/rodada.json")" \
+    "11/0/0"
+  confere "gts×mastodon: o rodada.json nomeia o SUT pelo padrão (Mastodon)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Mastodon"
+  confere "gts×mastodon: a versão do SUT é a linha pinada do harness" \
+    "$(jq -r .sut.versao "$PACOTE/rodada.json")" "5.0.4"
+  confere "gts×mastodon: sem subida, nenhum down é invocado" \
+    "$(ordem_down "$T10/rede/docker.log")" ""
+else
+  falha "gts×mastodon: pacote não foi gerado: $OUT / $(cat "$T10/runner.err")"
+fi
+confere "gts×mastodon: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T10/tabela.md")" "$((ANTES10 + 1))"
+if grep '^| 20' "$T10/tabela.md" | grep -q 'Mastodon 5.0.4'; then
+  ok "gts×mastodon: a linha da tabela nomeia o SUT e a linha pinada"
+else
+  falha "gts×mastodon: linha da tabela: $(grep '^| 20' "$T10/tabela.md" | tail -n 1)"
+fi
+rm -rf "$T10"
+
+# ================================================================
+# Configuração 11: provisionamento REAL conjunto
+# com o mastodon (ticket #69) — o pacote sem
+# segredo, a fiação conjunta e a derrubada, com o
+# SUT novo
+# ================================================================
+# A configuração 9 com o SUT trocado: os dois
+# provisionamentos rodam sobre os stubs (o do
+# Mastodon com os one-offs de segredo, o db:prepare,
+# o tootctl e a dança OAuth do stub do docker) e a
+# rodada fecha verde. As afirmações: o token que o
+# provisionamento do Mastodon gerar NÃO está no
+# pacote — nem o SECRET_KEY_BASE que os one-offs
+# gerarem (a varredura cobre as chaves de segredo
+# do SUT: o token e os segredos da instância), a CA
+# do mastodon é anexada ao bundle do GtS com o
+# restart conjunto, os logs do pacote são
+# gotosocial.log + mastodon.log com conteúdo,
+# coletados antes da derrubada, e a ordem da
+# derrubada é mastodon antes de GtS.
+
+T11=$(mktemp -d)
+mundo "$T11"
+ANTES11=$(linhas_tabela "$T11/tabela.md")
+mkdir -p "$T11/host-tmp"
+touch "$T11/rede/rede-bancada"
+printf 'E2E_GTS_SENHA_ALICE=canario-69-senha-alice\nE2E_GTS_TOKEN=\n' \
+  >"$T11/h-gts/.env"
+# o .env do harness do mastodon com o trio do pino
+# (o par corrente, 5.0.4) e o token vazio: quem o
+# preenche é o provisionamento, pela dança
+{
+  printf 'E2E_MASTODON_VERSAO=5.0.4\n'
+  printf 'E2E_MASTODON_DIGEST=43636fa58e4a441c44ad99aa2366de73f970b01517c69f1a32f8664d9067b526\n'
+  printf 'E2E_MASTODON_STREAMING_DIGEST=575efd94b36bfd615a3542ee2b61bb3b1355b8e5ed65224410027a1fb4763d52\n'
+  printf 'E2E_MASTODON_TOKEN=\n'
+} >"$T11/h-mastodon/.env"
+
+OUT=$(E2E_SUT=mastodon roda_runner_real "$T11" rodada-mastodon-real-1) \
+  && RC=0 || RC=$?
+PACOTE=$T11/saida/rodada-rodada-mastodon-real-1
+
+confere "mastodon real: a rodada com provisionamento conjunto sai 0" "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "mastodon real: o pacote existe com passos.jsonl"
+  confere "mastodon real: passo 1 passa (provisionamento + P1)" \
+    "$(veredito "$PACOTE" 1)" "passa"
+  confere "mastodon real: passo 10 passa (derrubada)" \
+    "$(veredito "$PACOTE" 10)" "passa"
+  NDOWNS11=$(grep -c 'seq down$' "$T11/rede/docker.log" || true)
+  confere "mastodon real: a derrubada rodou uma vez só (down -v ×2)" \
+    "$NDOWNS11" "2"
+  confere "mastodon real: a ordem da derrubada é mastodon antes de GtS" \
+    "$(ordem_down "$T11/rede/docker.log")" "h-mastodon h-gts "
+  if grep -q 'raiz-de-ca-de-mentira-da-bancada-h-mastodon' \
+    "$T11/h-gts/.bancada/ca-raiz.crt"; then
+    ok "mastodon real: a CA do mastodon foi anexada ao bundle do GtS"
+  else
+    falha "mastodon real: a CA do mastodon não está no bundle do GtS"
+  fi
+  NRESTART11=$(grep -c 'seq restart gotosocial' "$T11/rede/docker.log" || true)
+  confere "mastodon real: o restart conjunto é o segundo restart do GtS" \
+    "$NRESTART11" "2"
+  LINHA_LOG11=$(grep -n 'seq logs projeto=' "$T11/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  LINHA_DOWN11=$(grep -n 'seq down projeto=' "$T11/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  if [ -n "$LINHA_LOG11" ] && [ -n "$LINHA_DOWN11" ] \
+    && [ "$LINHA_LOG11" -lt "$LINHA_DOWN11" ]; then
+    ok "mastodon real: os logs são coletados antes da derrubada"
+  else
+    falha "mastodon real: ordem logs×down (logs na linha ${LINHA_LOG11:-nenhuma}, down na ${LINHA_DOWN11:-nenhuma})"
+  fi
+  if grep -q 'stub: log falso do projeto' "$PACOTE/logs/gotosocial.log" \
+    && grep -q 'stub: log falso do projeto' "$PACOTE/logs/mastodon.log"; then
+    ok "mastodon real: os logs do pacote são gotosocial.log + mastodon.log, com conteúdo"
+  else
+    falha "mastodon real: logs do pacote (gts: $(ls "$PACOTE/logs" 2>/dev/null | tr '\n' ' '))"
+  fi
+  confere "mastodon real: o rodada.json nomeia o SUT pelo padrão (Mastodon)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Mastodon"
+  confere "mastodon real: a versão do SUT é a linha pinada" \
+    "$(jq -r .sut.versao "$PACOTE/rodada.json")" "5.0.4"
+else
+  falha "mastodon real: pacote não foi gerado: $OUT / $(cat "$T11/runner.err")"
+fi
+TOK_B11=$(sed -n 's/^E2E_MASTODON_TOKEN=//p' "$T11/h-mastodon/.env" | tail -n 1)
+if [ -n "$TOK_B11" ]; then
+  ok "mastodon real: o provisionamento gerou o token do mastodon"
+else
+  falha "mastodon real: o token não foi gerado no .env do harness"
+fi
+if [ -n "$TOK_B11" ] && grep -rqF "$TOK_B11" "$PACOTE" 2>/dev/null; then
+  falha "mastodon real: o pacote contém o token do mastodon (a varredura não o cobre)"
+else
+  ok "mastodon real: o pacote não contém o token do mastodon"
+fi
+SEGREDO11=$(sed -n 's/^E2E_MASTODON_SECRET_KEY_BASE=//p' \
+  "$T11/h-mastodon/.env" | tail -n 1)
+if [ -n "$SEGREDO11" ]; then
+  ok "mastodon real: o provisionamento gerou os segredos da instância"
+else
+  falha "mastodon real: o SECRET_KEY_BASE não foi gerado no .env do harness"
+fi
+if [ -n "$SEGREDO11" ] && grep -rqF "$SEGREDO11" "$PACOTE" 2>/dev/null; then
+  falha "mastodon real: o pacote contém um segredo da instância (a varredura não o cobre)"
+else
+  ok "mastodon real: o pacote não contém segredo da instância"
+fi
+if grep -q "sed -n 's/^E2E_MASTODON_TOKEN=" "$PACOTE/bin/drv-b"; then
+  ok "mastodon real: o wrapper drv-b resolve o token do mastodon na invocação"
+else
+  falha "mastodon real: o wrapper drv-b não resolve o token do mastodon"
+fi
+confere "mastodon real: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T11/tabela.md")" "$((ANTES11 + 1))"
+rm -rf "$T11"
+
+# ================================================================
+# Configuração 12: os tetos e a janela da decisão
+# do #70 no orçamento do runner (ticket #69)
+# ================================================================
+# O Mastodon não cabe no envelope dos SUTs leves:
+# a decisão do #70 deu teto novo à rodada com ele
+# (~3 GiB / 2 CPU) em vez de encolher o SUT. Aqui o
+# orçamento é afirmado como DADO, em três leituras:
+# (1) a soma dos cinco serviços, lida do compose
+# versionado, é a declarada pelo filho A (2944
+# MiB / 2,00 CPU) — cabe no teto de 3072 MiB e NÃO
+# cabe nos 1024 MiB antigos; (2) o runner APLICA o
+# teto novo a esta configuração: com a RAM livre um
+# MiB abaixo de teto + reserva (3072 + 1024), a
+# pré-checagem morre ERR_BANCADA_SEM_JANELA; no
+# exato, a rodada passa pela pré-checagem e roda;
+# (3) a janela de boot do provisionamento do
+# Mastodon é a orçada em minutos da decisão (600s
+# padrão), não os 180s genéricos da lib.
+
+T12=$(mktemp -d)
+mundo "$T12"
+mkdir -p "$T12/rede"
+cat >"$T12/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T12/rede
+exec $DRV_FALSO "\$@"
+EOF
+cat >"$T12/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T12/rede
+exec $DRV_FALSO "\$@"
+EOF
+chmod +x "$T12/bin/drv-a" "$T12/bin/drv-b"
+
+# (1) a soma lida do compose versionado (a técnica
+# da suíte do provisionamento)
+awk '
+  /^  [a-z][a-z-]*:$/ { svc = $1; sub(/:$/, "", svc) }
+  /mem_limit:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    if (v ~ /g$/) { n = substr(v, 1, length(v) - 1) * 1024 }
+    else if (v ~ /m$/) { n = substr(v, 1, length(v) - 1) }
+    else { n = v }
+    mem[svc] = n
+  }
+  /cpus:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    cpu[svc] = v
+  }
+  END {
+    m5 = mem["web"] + mem["sidekiq"] + mem["streaming"] \
+      + mem["db"] + mem["redis"]
+    c5 = cpu["web"] + cpu["sidekiq"] + cpu["streaming"] \
+      + cpu["db"] + cpu["redis"]
+    printf "%d %.2f\n", m5, c5
+  }' "$RAIZ/servidores/mastodon/compose.yaml" >"$T12/tetos.txt"
+read -r MEM12 CPU12 <"$T12/tetos.txt"
+confere "tetos do #70: os cinco serviços somam 2944 MiB" \
+  "$MEM12" "2944"
+confere "tetos do #70: os cinco serviços somam 2.00 CPU" \
+  "$CPU12" "2.00"
+if [ "$MEM12" -le 3072 ] && [ "$MEM12" -gt 1024 ]; then
+  ok "tetos do #70: a soma cabe no teto da rodada do Mastodon (3072) e não no envelope antigo (1024)"
+else
+  falha "tetos do #70: a soma de ${MEM12} MiB não discrimina os dois tetos"
+fi
+
+# (2) o runner aplica o teto novo a esta
+# configuração: um MiB abaixo de teto + reserva, a
+# pré-checagem morre nomeada; no exato, passa
+OUT=$(E2E_SUT=mastodon E2E_TESTE_MEM_LIVRE_MB=4095 \
+  E2E_DRV_A="$T12/bin/drv-a" E2E_DRV_B="$T12/bin/drv-b" \
+  roda_runner "$T12" rodada-teto-1) && RC=0 || RC=$?
+confere "tetos do #70: livre = teto + reserva − 1 morre na pré-checagem" \
+  "$RC" "2"
+if grep -q 'ERR_BANCADA_SEM_JANELA' "$T12/runner.err"; then
+  ok "tetos do #70: a morte é nomeada ERR_BANCADA_SEM_JANELA"
+else
+  falha "tetos do #70: stderr sem o erro nomeado: $(cat "$T12/runner.err")"
+fi
+OUT=$(E2E_SUT=mastodon E2E_TESTE_MEM_LIVRE_MB=4096 \
+  E2E_DRV_A="$T12/bin/drv-a" E2E_DRV_B="$T12/bin/drv-b" \
+  roda_runner "$T12" rodada-teto-2) && RC=0 || RC=$?
+confere "tetos do #70: livre = teto + reserva roda a rodada inteira" \
+  "$RC" "0"
+
+# (3) a janela de boot orçada em minutos
+BOOT12=$(grep -o 'E2E_TIMEOUT_BOOT:-[0-9]*' \
+  "$RAIZ/servidores/mastodon/provisionar.sh" \
+  | head -n 1 | cut -d- -f2)
+confere "janela do #70: o boot do Mastodon é orçado em 600s" \
+  "$BOOT12" "600"
+if [ "${BOOT12:-0}" -gt 180 ]; then
+  ok "janela do #70: o orçamento de boot é em minutos, não os 180s genéricos"
+else
+  falha "janela do #70: orçamento de boot de ${BOOT12:-0}s não é o da decisão"
+fi
+rm -rf "$T12"
 
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"
