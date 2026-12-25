@@ -1,0 +1,312 @@
+# Pixelfed: a rede social de fotos como tested server (tickets #8 e #82)
+
+O Pixelfed é o quarto software sob teste (SUT) da bancada: a
+rede social federada de fotos, escrita em PHP sobre Laravel,
+pinada na **0.15.2**. Este ticket (#82, filho A do #8) entrega o
+harness (`servidores/pixelfed/`) e o driver
+(`drivers/pixelfed/driver.sh`) na interface única do contrato do
+#4, com as provas offline contra stubs que reproduzem a
+superfície **medida** no mapa do #8 (comentário 25637 daquele
+ticket: a leitura da fonte da tag v0.15.2, arquivo a arquivo).
+
+A integração com o runner é o filho B (#83), e a **rodada viva
+espera a decisão do #84** (a barreira da rede selada, seção
+própria abaixo) — harness e driver nascem sem bypass nenhum.
+
+## O software, como ele é
+
+- Laravel servido por **FrankenPHP** na imagem oficial
+  publicada `ghcr.io/pixelfed/pixelfed` (sem build em runtime).
+  A composição oficial do produto tem **cinco serviços**: o
+  `app` (web, `:8080`, único com `AUTORUN_LARAVEL_MIGRATION=true`),
+  o `horizon` (toda a federação assíncrona mora na fila dele),
+  o `scheduler`, o **MySQL 9** e o **Redis 8**. O Postgres da
+  bancada improvisada de setembro/2026 era desvio *best
+  effort* do desenho oficial; aqui vale o oficial.
+- Registro fechado por padrão (`OPEN_REGISTRATION=false`,
+  `ENFORCE_EMAIL_VERIFICATION=true`): a conta da rodada nasce
+  pela CLI oficial, nunca pela tela de registro.
+- `AUTHORIZED_FETCH` existe e o padrão do produto é `false`;
+  a bancada não liga — o ator da bia é servido a quem pede,
+  como no desenho dos outros harnesses.
+- A federação é fila do Horizon: toda entrega e todo fetch
+  remoto é assíncrono. A latência sob teto é um desconhecido
+  nomeado da rodada viva, não uma presunção deste filho.
+
+## Pinos (versão + digest, conferidos no registro)
+
+| Imagem | Pino |
+| --- | --- |
+| `ghcr.io/pixelfed/pixelfed` | `v0.15.2@sha256:e95f23f061d48b5c1d1df57fe7516d05a763679822445ef4b0623f3d9d92447e` |
+| `mysql` | `9@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96` |
+| `redis` | `8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2` |
+| `caddy` | molde da casa (`caddy:2.11.9-alpine`, digest no compose) |
+| sonda | molde da casa (`curlimages/curl`, digest no compose) |
+
+Os digests foram conferidos no registro em 2026-12-25; o do
+Pixelfed bate com o pino da bancada de setembro. O
+provisionamento confere em preflight que o compose carrega
+exatamente o pino do `.env` (a guarda do #39: pino é dado,
+não texto solto).
+
+## Tetos e janela
+
+O Pixelfed é **classe pesada** (teto da rodada de 3072 MiB /
+2 CPU). A medição pública de terceiros registrada no mapa
+aponta ~2,4 GiB em repouso, com o Horizon dominante
+(~1,5 GiB). Tetos declarados por serviço, somando o teto:
+
+| Serviço | Memória | CPU |
+| --- | --- | --- |
+| app | 512 MiB | 0.5 |
+| horizon | 1664 MiB | 0.75 |
+| scheduler | 256 MiB | 0.15 |
+| db (MySQL 9) | 512 MiB | 0.4 |
+| redis | 128 MiB | 0.1 |
+| **soma** | **3072 MiB** | **1.9** |
+
+Caddy (128 MiB) e sonda (64 MiB) são o molde compartilhado,
+fora da soma — como no harness do Mastodon. A soma é afirmada
+na suíte de provisionamento. **Estouro medido na rodada viva
+volta como decisão da Lumen** — nenhum teto aqui foi encolhido
+em silêncio para caber.
+
+## Harness (`servidores/pixelfed/`)
+
+`compose.yaml`, `Caddyfile`, `env.example` e
+`provisionar.sh`, no molde dos outros harnesses:
+
+- Rede selada da bancada como **externa** (dona: o harness do
+  GoToSocial), subnet canônica `172.30.10.0/24`; rede interna
+  própria (`pixelfed-interna`, `internal: true`) só para
+  db/redis e os três processos PHP. Nenhuma porta publicada.
+- A **CA da bancada entra nos três processos PHP** (app,
+  horizon, scheduler) por `SSL_CERT_FILE` apontando para o
+  bundle conjunto — é o horizon que faz os fetches federados,
+  e processo PHP sem a CA não fala com o par.
+- O Caddy termina o TLS de `tested.local` e faz proxy para o
+  app em `:8080` (o FrankenPHP serve HTTP puro por dentro).
+- O volume `storage` é compartilhado pelos três processos PHP
+  (é onde moram as chaves do Passport e a mídia).
+
+### Provisionamento (`provisionar.sh`)
+
+Determinístico, sem UI, na ordem estrutural que a suíte
+`tests/provisionar-pixelfed.sh` prova sobre os stubs:
+
+1. **Preflights nomeados**, antes de qualquer contêiner:
+   pino malformado ou divergente entre `.env` e compose,
+   rede da bancada com nome divergente ou ausente, compose
+   sem a rede canônica, harness copiado sem a âncora da
+   árvore.
+2. **Segredos gerados no host**: `APP_KEY` no formato do
+   Laravel (`base64:` + 32 bytes) e as senhas do MySQL
+   (banco e root) entram no `.env` (modo 600) se faltarem —
+   idempotente, nunca regenerados por cima.
+3. Sobe o Caddy, extrai a CA sob espera nomeada
+   (`PIXELFED_CA`), monta o bundle conjunto e gera o wrapper
+   da sonda na forma canônica dos outros harnesses.
+4. Sobe o resto; **boot afirmado** pela espera nomeada
+   `PIXELFED_BOOT` sobre a superfície de saúde do produto
+   (`/up`), e **migrações afirmadas** pelo one-off
+   `php artisan migrate:status` sem nada pendente
+   (`ERR_PROVISIONAMENTO_MIGRACOES`) — as migrações são do
+   `AUTORUN` do app, e afirmar é ler o estado, não presumir.
+5. **One-offs oficiais**, por `compose run --rm app`:
+   `php artisan instance:actor`, `php artisan passport:keys`
+   e `php artisan passport:client --personal`.
+6. **A conta**: `php artisan user:create` com todas as
+   opções e `--confirm_email=1` (nesse caminho a CLI não
+   pergunta nada) — só se o WebFinger da bia ainda não
+   responde. A senha é gerada na hora, vive só na memória do
+   provisionamento para a dança, e **nunca pousa em arquivo**
+   (o `.env` ganha o token, nunca a senha).
+7. **O token**, pela dança do authorization code (abaixo).
+8. **Afirmações públicas**: WebFinger, ator e outbox da bia
+   sob esperas nomeadas, e a conta **afirmada aberta** por
+   `GET /api/v1/accounts/verify_credentials`
+   (`locked=false`) — a lição do #62: afirmar, nunca
+   presumir. Bia trancada é `ERR_PROVISIONAMENTO_TRANCADA`.
+
+Fragilidade nomeada: o produto **não tem CLI de reset de
+senha**. Se o token do `.env` morrer com a conta já existente,
+o provisionamento morre `ERR_PROVISIONAMENTO_OAUTH` nomeando
+a causa — não há superfície oficial de recuperação, e
+inventar uma (tinker, SQL) seria sair da superfície medida.
+
+### A dança do token (authorization code)
+
+O caminho principal do mapa, já nascendo com as lições do
+#73 (CSRF) e do #75 (sessão descartada):
+
+1. `POST /api/v1/apps` registra o cliente da bancada
+   (`redirect_uris` = URN `oob`); reaproveitado se já houver.
+2. `GET /oauth/authorize` sem sessão → o Passport redireciona
+   para o login do Laravel, guardando os parâmetros OAuth na
+   sessão.
+3. `GET /login`: a página é colhida e o **formulário é
+   submetido como entregue** — campos ocultos lidos da própria
+   página (o `_token` CSRF entre eles), nunca remontados.
+4. `POST /login` com e-mail/senha da bia. O Laravel
+   **regenera o id da sessão** no login: o cookie da resposta
+   é guardado (`-b` **e** `-c` em todas as chamadas da dança)
+   — descartar a sessão nova é a morte medida do #75.
+5. `GET /oauth/authorize` de novo → a página de consentimento;
+   o formulário de aprovação é colhido **por formulário**
+   (a página tem também o formulário de negação, com
+   `_method=DELETE` — submeter o errado nega o cliente).
+6. `POST /oauth/authorize` como entregue → 302 cujo
+   `Location` (a URN `oob`) carrega o `code`.
+7. `POST /oauth/token` (`grant_type=authorization_code`)
+   troca o código pelo `access_token`, que pousa no `.env`.
+
+Token já presente e válido (provado por
+`verify_credentials`) dispensa a dança — a segunda corrida é
+idempotente.
+
+## Driver (`drivers/pixelfed/driver.sh`)
+
+Na interface única do contrato do #4, com a declaração
+julgada no comentário 25665 do #82:
+
+**O driver declara 12 das 13 operações. `postar` NÃO é
+declarado.**
+
+A divergência 1 do mapa, medida na fonte da 0.15.2:
+`storeStatus` recusa com **403 `Empty statuses are not
+allowed`** o post de topo sem `media_ids` e sem
+`in_reply_to_id`. P1, P2 e P4 como post de topo não têm
+superfície; P3 (foto) é pleno; reply em texto é pleno.
+
+A forma foi julgada contra o contrato, não por gosto: a
+suíte de contrato e o runner tratam qualquer saída ≠ 0 de
+ação de passo como **falha** — não existe "não suportado por
+item" dentro de operação declarada. O único canal de
+não-suportado da SPEC-001 é a declaração de `capacidades`.
+Declarar `postar` pelo P3 seria declarar pelo item que
+passa; anexar mídia ao P1/P2/P4 só para contornar a recusa
+seria contorno, não superfície. Fora da declaração, o driver
+responde `postar` com `ERR_DRIVER_NAO_SUPORTADO` nomeado
+carregando a divergência — e a certificação sai verde nas
+três combinações com o padrão nomeado de não-suportados, no
+molde do Trama (9 de 13).
+
+As outras operações, sobre a superfície medida:
+
+- **`responder`** pleno: reply em texto é aceito pelo
+  produto; com mídia quando o item a tem (P3). A maquinaria
+  de mídia mora aqui: upload em `POST /api/v2/media` com o
+  alt do corpus e **espera nomeada** (`PIXELFED_MIDIA`) sobre
+  o `GET /api/v1/media/<id>` até a mídia ter URL — o
+  processamento é assíncrono (Horizon) e postar antes é 422
+  nomeado, nunca silêncio.
+- **CW**: `spoiler_text` só cola com `sensitive=true` junto
+  (medido no mapa) — o driver manda os dois sempre que o
+  item tem CW, e a suíte pina os dois lados (sem
+  `sensitive`, o spoiler cai no stub como cai no produto).
+- **`seguir`/`deixar_de_seguir`**: a resolução de conta
+  remota é pela **busca v2 com `resolve=true`** — o
+  `accounts/lookup` não resolve remoto (divergência 2 do
+  mapa). Lookup primeiro (barato e local); 404 → busca que
+  resolve.
+- **`seguidoras`/`seguindo`**: lidos **das listas**
+  (`followers`/`following`), nunca dos contadores do perfil
+  — a idiossincrasia registrada desde setembro (divergência
+  3: o recálculo de contadores ignorava o alvo remoto) não
+  tem como contaminar a leitura. A divergência 3 fica
+  nomeada para re-medição na rodada viva.
+- **`recebeu?`**: timeline home para o item de corpus; para
+  referência (URL), a busca com `resolve` pela URL como
+  conferência precisa — os dois caminhos do mapa.
+- **`curtidas`/`reposts`**: os contadores do status
+  (`favourites_count`/`reblogs_count`) do post próprio, no
+  molde dos outros drivers.
+- **`sumiu?`**: `GET` do status → 404. **`deletar`**: DELETE
+  do status próprio. **`bloquear`/`desbloquear`**: as rotas
+  de block/unblock da API v1, com a relação afirmada pela
+  leitura de `relationships`.
+- A `uri` AP que o produto expõe pode vir sobrescrita pela
+  URL web (registro de setembro, divergência 4): o driver
+  trabalha com os **ids da API**, nunca parseando a `uri` —
+  a divergência fica nomeada para a rodada viva medir de
+  novo, com dono nela.
+
+## A barreira da rede selada (a decisão do #84)
+
+Medida no mapa e repetida aqui porque ela desenha o que
+este filho **não** faz: o `Helpers::validateUrl()` do
+produto rejeita qualquer host que resolve para IP
+não-global — "the SSRF signal and is never allowed" — e os
+alívios oficiais (denylist configurável, exceções de
+desenvolvimento) **não cobrem o par da bancada**. Não há
+knob. É o caso do trama#103 sem a válvula que o archelon
+tem (`ALLOW_PRIVATE_ADDRESSES`).
+
+O precedente de setembro foi remendo no SUT (desligar o
+`isPublicIp()` em runtime). **Este filho não embute bypass
+nenhum**: harness e driver nascem com a barreira declarada.
+As superfícies que o provisionamento afirma são servidas
+pelo SUT a quem pede de dentro da rede selada — a barreira
+só morde a federação SUT→par. A **rodada viva espera a
+decisão do #84**: (a) bypass explícito registrado, (b) spike
+sem remendo, ou (c) outra saída. Sem a decisão, a rodada não
+federa — e isso é registro, não bloqueio deste filho.
+
+## Provas offline (sem contêiner)
+
+- `tests/pixelfed.sh` — a certificação do contrato do #4
+  (suíte `drivers/contrato/suite.sh`) nas três combinações
+  do molde: falso×pixelfed, pixelfed×falso,
+  pixelfed×pixelfed, contra `tests/stubs/pixelfed-curl.sh`.
+- `tests/pixelfed-driver.sh` — o driver contra o stub:
+  a declaração exata (12 operações, `postar` fora), o
+  não-suportado nomeado, o pin do 403 no stub, o CW com e
+  sem `sensitive`, a mídia assíncrona com espera nomeada, a
+  resolução pela busca (e o lookup que não resolve), as
+  listas como verdade dos contadores, o vocabulário de
+  erros do contrato.
+- `tests/provisionar-pixelfed.sh` — o provisionamento
+  contra os stubs de docker e de curl: ordem estrutural,
+  preflights nomeados, pinos como dado, tetos somados na
+  classe pesada, a dança na ordem com a sessão regenerada
+  mantida, a conta trancada morrendo nomeada, a senha que
+  não pousa em arquivo, a idempotência.
+- O stub `tests/stubs/pixelfed-curl.sh` reproduz a
+  semântica **medida**: a recusa 403 do post de topo sem
+  mídia, o spoiler que só cola com `sensitive`, a busca v2
+  que resolve e marca conhecida (e o lookup que não), a
+  mídia assíncrona, as listas como verdade, a dança OAuth
+  com sessão Laravel (regeneração no login, `_token` por
+  sessão, formulário de negação distinto do de aprovação).
+
+## Pendência nomeada: a rodada viva (filho B + decisão do #84)
+
+Com o merge deste filho, a integração com o runner é o
+**#83**. A rodada viva (GoToSocial × Pixelfed, coreografia
+de 11 passos da SPEC-001) espera **também** a decisão do
+**#84** sobre a barreira — sem ela, os passos de federação
+não têm como passar, e fingir o contrário não é opção. O
+placar e a linha da tabela de interoperabilidade nascem do
+pacote da rodada, nunca desta documentação.
+
+## Decisões recusadas
+
+- **Token pessoal do Passport como caminho principal**:
+  exige ligar `OAUTH_PAT_ENABLED` (o exemplo oficial do
+  produto traz `false` — virar a chave muda a postura do
+  SUT por conveniência do instrumento) e cunhar o token
+  não tem superfície de CLI. Fica como alternativa nomeada
+  no mapa, não como desenho.
+- **`postar` declarado com não-suportado por item**: o
+  contrato não absorve (ação ≠ 0 é falha na suíte e no
+  runner); a forma absorvida é a declaração, julgada no
+  #82 (comentário 25665).
+- **Postgres no lugar do MySQL**: era o desvio de setembro;
+  a composição oficial da 0.15.2 é MySQL 9, e harness de
+  SUT segue o produto, não o improviso.
+- **Build da imagem em runtime**: a imagem oficial é
+  publicada e pinada por digest; compilar o SUT na rodada
+  quebraria a hermeticidade da bancada.
+- **Remendo da barreira embutido no harness**: a decisão é
+  do #84, da Lumen — este ciclo entrega o instrumento sem
+  bypass, com a barreira declarada e nomeada.
