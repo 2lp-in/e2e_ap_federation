@@ -166,10 +166,40 @@
 #   contas que a dona do token segue (e os dela),
 #   como ela os vê — é a superfície do `recebeu?`
 #   do mapa.
+# - A POSTURA DE FEDERAÇÃO (AUTHORIZED_FETCH), a
+#   superfície que a tentativa 3 da rodada viva
+#   mediu e o #77 registra: na 5.0 o valor
+#   `actors` (PR #40283) é o PADRÃO — o documento
+#   do ator só é servido a busca ASSINADA (com
+#   cabeçalho Signature); sem assinatura, 401 sem
+#   publicKey. Com `all` (o `true` histórico),
+#   posts e coleções também exigem assinatura;
+#   com `none`, os documentos públicos são
+#   servidos sem assinatura — é a knob que o
+#   harness declara. O WebFinger é isento em
+#   qualquer postura. A postura do mundo é
+#   E2E_MASTODON_STUB_AUTORIZADO (padrão:
+#   `actors`, o medido); no provisionamento, quem
+#   a entrega é o stub do docker, que a extrai do
+#   compose do harness — a superfície sai do
+#   mesmo arquivo que a pilha real roda, por
+#   construção. O mapa do #7 desenhava o ator
+#   servido sem assinatura (o comportamento
+#   pré-5.0) e a primeira versão deste stub o
+#   reproduzia: a divergência era invisível
+#   offline, a família do #55 e do #64.
 
 set -u
 
 REDE=${E2E_MASTODON_STUB_REDE:?E2E_MASTODON_STUB_REDE é obrigatório}
+
+# a postura de federação do mundo (a superfície
+# medida do #77): o padrão é `actors`, o da 5.0.4
+# sem a knob — documento do ator só pra busca
+# assinada. `none` é a knob que o harness declara;
+# `all` estende a exigência às coleções.
+AUTORIZADO=${E2E_MASTODON_STUB_AUTORIZADO:-actors}
+
 mkdir -p "$REDE/posts" "$REDE/seguidos" "$REDE/curtidas" \
   "$REDE/reposts" "$REDE/bloqueios" "$REDE/contas" \
   "$REDE/tokens" "$REDE/midias" "$REDE/conhecidas" \
@@ -183,6 +213,7 @@ METODO=GET
 URL=""
 TOKEN=""
 HDR_ACCEPT=""
+HDR_ASSINATURA=""
 DADOS=""
 SAIDA=""
 FORMATO=""
@@ -201,6 +232,7 @@ while [ $# -gt 0 ]; do
       case $2 in
         "Authorization: Bearer "*) TOKEN=${2#Authorization: Bearer } ;;
         "Accept: "*) HDR_ACCEPT=${2#Accept: } ;;
+        "Signature: "*) HDR_ASSINATURA=${2#Signature: } ;;
       esac
       shift 2
       ;;
@@ -694,6 +726,15 @@ case $CAMINHO in
     exit 0
     ;;
   /users/*/outbox)
+    # sob `all` (o `true` histórico), a coleção
+    # também é documento de federação assinada —
+    # sob `actors`, só o ator é (a superfície
+    # medida do #77)
+    if { [ "$AUTORIZADO" = "all" ] \
+      || [ "$AUTORIZADO" = "true" ]; } \
+      && [ -z "$HDR_ASSINATURA" ]; then
+      erro_json 401 "This action requires a signed request"
+    fi
     user=${CAMINHO#/users/}
     user=${user%/outbox}
     achou=""
@@ -718,6 +759,23 @@ case $CAMINHO in
     ;;
   /users/*)
     user=${CAMINHO#/users/}
+    # o DOCUMENTO DO ATOR (o caminho exato, sem
+    # sub-recurso): fora da postura `none`, ele só
+    # é servido a busca assinada — sem o cabeçalho
+    # Signature, 401 sem publicKey, como a 5.0.4
+    # no padrão `actors` responde (a morte da
+    # tentativa 3 da rodada viva, #77: a sonda da
+    # bancada não tem chave e nunca o leria)
+    case $user in
+      */*) ;;
+      *)
+        if [ "$METODO" = "GET" ] \
+          && [ "$AUTORIZADO" != "none" ] \
+          && [ -z "$HDR_ASSINATURA" ]; then
+          erro_json 401 "This action requires a signed request"
+        fi
+        ;;
+    esac
     achou=""
     for c in "$REDE/contas"/*; do
       [ -f "$c" ] || continue
