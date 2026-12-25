@@ -400,7 +400,12 @@ mudar um dia, o erro nomeado é quem avisa. O stub é
 alinhado à superfície medida (aprovar com OOB → 200
 JSON `{code, state}`), e a suíte guarda a forma:
 aprovação respondendo 302 (a deriva presumida) faz a
-dança morrer nomeada.
+dança morrer nomeada. A correção fechou com a bateria
+inteira verde (as 19 suítes, o runner incluído), a
+suíte de provisionamento em 39 verificações e mutação
+manual 5/5 mortos sobre a espera do status, a
+extração do código, o modelo do stub e a captura do
+corpo.
 
 ## Tetos e janela
 
