@@ -36,6 +36,18 @@
 #     ERR_PROVISIONAMENTO_TRANCADA — e o caminho até
 #     lá exercita a recuperação do token pelo
 #     reset-password do tootctl.
+#   - a SESSÃO NO COOKIE e os TOKENS POR FORMULÁRIO
+#     (#75): a página de consentimento do stub carrega
+#     DOIS formulários (aprovar/DELETE da negação)
+#     com authenticity_tokens DISTINTOS e os sete
+#     campos ocultos do formulário real; a aprovação
+#     com o token da negação é 422; a aprovação com o
+#     token certo mas o cookie PRÉ-página (a resposta
+#     da página de consentimento descartada — a morte
+#     medida da tentativa 2 da rodada viva) é 422; a
+#     aprovação como a página a entregou (token do
+#     formulário de aprovar + cookie da resposta
+#     guardado) é 302 com código.
 #   - a SENHA da bia não pousa em arquivo nenhum: o
 #     .env ganha o token, nunca a senha.
 #   - a IDEMPOTÊNCIA: a segunda corrida reaproveita
@@ -614,6 +626,140 @@ if [ "$saida" = "422" ]; then
   ok "aprovação do authorize SEM authenticity_token é 422 (a mesma classe, um passo depois)"
 else
   falha "aprovação sem authenticity_token: http=$saida (esperado 422)"
+fi
+
+# ================================================================
+# A sessão no cookie e os tokens por formulário (#75)
+# ================================================================
+#
+# A superfície medida na fonte da 5.0.4 (investigação
+# no ticket): a sessão é cookie_store (a sessão
+# inteira viaja no _mastodon_session) e o Devise
+# reseta o token CSRF bruto na autenticação — o
+# token da página de consentimento mora na sessão
+# que a RESPOSTA dela devolve por Set-Cookie. E a
+# página tem dois formulários (aprovar POST, negar
+# DELETE) com tokens por formulário
+# (per_form_csrf_tokens) e sete campos ocultos cada.
+
+mkdir -p "$TMP/rede-danca2/contas" \
+  "$TMP/rede-danca2/senhas" "$TMP/rede-danca2/apps"
+printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+  >"$TMP/rede-danca2/contas/bia@tested.local"
+printf 'senha-certa\n' >"$TMP/rede-danca2/senhas/bia@tested.local"
+printf 'segredo-x\n' >"$TMP/rede-danca2/apps/app-x"
+REDE2=$TMP/rede-danca2
+JAR3=$TMP/cookies3.txt
+URL_AUTH='https://tested.local/oauth/authorize?client_id=app-x&redirect_uri=urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob&response_type=code&scope=read+write+follow'
+stub2() { E2E_MASTODON_STUB_REDE="$REDE2" bash "$STUB_CURL" "$@"; }
+
+# a dança até a página de consentimento: abertura,
+# login (token da página, cookie guardado), sign_in
+stub2 -sS -c "$JAR3" "$URL_AUTH" >/dev/null 2>&1
+pagina_login=$(stub2 -sS -b "$JAR3" -c "$JAR3" \
+  https://tested.local/auth/sign_in)
+tok_login=$(printf '%s' "$pagina_login" \
+  | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
+  | head -n 1)
+saida=$(stub2 -sS -X POST -b "$JAR3" -c "$JAR3" \
+  --data-urlencode "authenticity_token=$tok_login" \
+  --data-urlencode 'user[email]=bia@tested.local' \
+  --data-urlencode 'user[password]=senha-certa' \
+  -o /dev/null -w '%{http_code}' \
+  https://tested.local/auth/sign_in)
+if [ "$saida" = "302" ]; then
+  ok "sign_in da dança do #75 passa (302)"
+else
+  falha "sign_in da dança do #75: http=$saida (esperado 302)"
+fi
+cp "$JAR3" "$TMP/cookies3-pre.txt"
+
+# a página de consentimento SEM guardar o cookie da
+# resposta (o jar fica o pré-página, como a dança
+# antiga fazia): os dois tokens da página, um por
+# formulário — o primeiro é o de aprovar, o segundo
+# o da negação
+pagina_a=$(stub2 -sS -b "$JAR3" "$URL_AUTH")
+tok_aprova=$(printf '%s' "$pagina_a" \
+  | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
+  | head -n 1)
+tok_nega=$(printf '%s' "$pagina_a" \
+  | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
+  | sed -n '2p')
+CAMPOS_OK=1
+for campo in authenticity_token client_id redirect_uri \
+  code_challenge code_challenge_method state \
+  response_type scope; do
+  printf '%s' "$pagina_a" | grep -q "name=\"$campo\"" \
+    || CAMPOS_OK=0
+done
+if [ -n "$tok_aprova" ] && [ -n "$tok_nega" ] \
+  && [ "$tok_aprova" != "$tok_nega" ] \
+  && [ "$CAMPOS_OK" -eq 1 ]; then
+  ok "a página de consentimento carrega dois tokens distintos (aprovar ≠ negar) e os sete campos ocultos"
+else
+  falha "página de consentimento: aprova=[$tok_aprova] nega=[$tok_nega] campos_ok=$CAMPOS_OK"
+fi
+
+# a morte medida da tentativa 2: o token CERTO da
+# página com o cookie PRÉ-página (a sessão que a
+# resposta da página devolveu foi descartada) — o
+# Rails não encontra o token na sessão apresentada
+saida=$(stub2 -sS -X POST -b "$TMP/cookies3-pre.txt" \
+  --data-urlencode "authenticity_token=$tok_aprova" \
+  --data-urlencode 'client_id=app-x' \
+  --data-urlencode 'redirect_uri=urn:ietf:wg:oauth:2.0:oob' \
+  --data-urlencode 'response_type=code' \
+  --data-urlencode 'scope=read write follow' \
+  -o /dev/null -w '%{http_code}' \
+  https://tested.local/oauth/authorize)
+if [ "$saida" = "422" ]; then
+  ok "aprovação com o token certo e o cookie pré-página é 422 (a morte da tentativa 2, #75)"
+else
+  falha "aprovação com cookie pré-página: http=$saida (esperado 422)"
+fi
+
+# a página de novo, agora guardando o cookie da
+# resposta: o token da NEGAÇÃO no POST de aprovação
+# é 422 (token é do formulário, não da página)
+pagina_b=$(stub2 -sS -b "$JAR3" -c "$JAR3" "$URL_AUTH")
+tok_aprova_b=$(printf '%s' "$pagina_b" \
+  | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
+  | head -n 1)
+saida=$(stub2 -sS -X POST -b "$JAR3" \
+  --data-urlencode "authenticity_token=$tok_nega" \
+  --data-urlencode 'client_id=app-x' \
+  --data-urlencode 'redirect_uri=urn:ietf:wg:oauth:2.0:oob' \
+  --data-urlencode 'response_type=code' \
+  --data-urlencode 'scope=read write follow' \
+  -o /dev/null -w '%{http_code}' \
+  https://tested.local/oauth/authorize)
+if [ "$saida" = "422" ]; then
+  ok "aprovação com o token do formulário da negação é 422 (per_form_csrf_tokens)"
+else
+  falha "aprovação com token da negação: http=$saida (esperado 422)"
+fi
+
+# e a aprovação como a página a entregou — o token
+# do formulário de aprovar, os sete campos, o
+# cookie da resposta guardado — é 302 com código
+saida=$(stub2 -sS -X POST -b "$JAR3" \
+  -D "$TMP/cabec3.txt" \
+  --data-urlencode "authenticity_token=$tok_aprova_b" \
+  --data-urlencode 'client_id=app-x' \
+  --data-urlencode 'redirect_uri=urn:ietf:wg:oauth:2.0:oob' \
+  --data-urlencode 'code_challenge=' \
+  --data-urlencode 'code_challenge_method=' \
+  --data-urlencode 'state=' \
+  --data-urlencode 'response_type=code' \
+  --data-urlencode 'scope=read write follow' \
+  -o /dev/null -w '%{http_code}' \
+  https://tested.local/oauth/authorize)
+if [ "$saida" = "302" ] \
+  && grep -q 'code=' "$TMP/cabec3.txt"; then
+  ok "aprovação como a página a entregou é 302 com código no Location"
+else
+  falha "aprovação entregue: http=$saida cabec=$(cat "$TMP/cabec3.txt" 2>/dev/null)"
 fi
 
 if [ "$FALHAS" -gt 0 ]; then
