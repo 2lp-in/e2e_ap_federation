@@ -95,6 +95,46 @@
 #       Mastodon é a orçada em minutos (600s), não
 #       os 180s genéricos.
 #
+# E as configurações do Pixelfed (ticket #83, filho
+# B do #8), o quarto SUT selecionável:
+#   13. gotosocial × pixelfed sem provisionamento —
+#       os drivers reais sobre os stubs: o Pixelfed
+#       declara 12 das 13 operações (o `postar` fora
+#       pela divergência nº 1 do mapa do #8), então
+#       o veredito honesto NÃO é o placar cheio dos
+#       SUTs de 13: os passos 0–3 passam, o passo 4
+#       é "não suportado" nomeado (a operação postar
+#       não declarada pelo lado do SUT), os passos
+#       5–9 herdam o veredito nomeado como
+#       dependentes e o passo 10 derruba — placar
+#       5/0/6, rodada SEM FALHAS ("não suportado"
+#       não reprova: é o veredito da SPEC-001 pra
+#       capacidade não declarada); e o rodada.json
+#       nomeia o SUT pelos padrões do runner
+#       (Pixelfed + a linha pinada do harness,
+#       0.15.2), sem E2E_SUT_NOME/VERSAO.
+#   14. provisionamento real conjunto com o
+#       pixelfed — os dois provisionamentos sobre
+#       os stubs: o token e os segredos da instância
+#       que o provisionamento gerar fora do pacote
+#       (a varredura os cobre: o token, o APP_KEY e
+#       as senhas do MySQL), a CA do pixelfed
+#       anexada ao bundle do GtS com restart,
+#       pixelfed.log no pacote e a derrubada
+#       pixelfed antes de GtS.
+#   15. os tetos da classe pesada no orçamento do
+#       runner: a soma dos cinco serviços do
+#       Pixelfed lida do compose versionado (3072
+#       MiB / 1,90 CPU) é exatamente o teto que o
+#       runner afirma pra esta configuração (3072
+#       MiB — a pré-checagem morre
+#       ERR_BANCADA_SEM_JANELA um MiB abaixo de
+#       teto + reserva e passa no exato) e NÃO cabe
+#       no envelope de 1024 MiB dos SUTs leves; e a
+#       janela de boot do provisionamento do
+#       Pixelfed é a orçada em minutos (600s), não
+#       os 180s genéricos.
+#
 # E a correção da contagem da tabela (ticket #50): a
 # suíte copiava a tabela de verdade e afirmava o
 # TOTAL de linhas de dados — que era 1 enquanto a
@@ -133,11 +173,13 @@ STUB_GTS=$RAIZ/tests/stubs/gotosocial-curl.sh
 STUB_TRAMA=$RAIZ/tests/stubs/trama-curl.sh
 STUB_ARCH=$RAIZ/tests/stubs/archelon-curl.sh
 STUB_MAST=$RAIZ/tests/stubs/mastodon-curl.sh
+STUB_PIX=$RAIZ/tests/stubs/pixelfed-curl.sh
 DRV_FALSO=$RAIZ/drivers/falso/driver.sh
 DRV_GTS=$RAIZ/drivers/gotosocial/driver.sh
 DRV_TRAMA=$RAIZ/drivers/trama/driver.sh
 DRV_ARCH=$RAIZ/drivers/archelon/driver.sh
 DRV_MAST=$RAIZ/drivers/mastodon/driver.sh
+DRV_PIX=$RAIZ/drivers/pixelfed/driver.sh
 RODADA=$RAIZ/runner/rodada.sh
 
 TOTAL=0
@@ -188,15 +230,17 @@ mundo() {
   local tmp=$1
   mkdir -p "$tmp/bin" "$tmp/rede" "$tmp/saida" \
     "$tmp/h-gts" "$tmp/h-trama" "$tmp/h-archelon" \
-    "$tmp/h-mastodon"
+    "$tmp/h-mastodon" "$tmp/h-pixelfed"
   cp "$STUB_DOCKER" "$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
   cp -r "$RAIZ/servidores/gotosocial/." "$tmp/h-gts/"
   cp -r "$RAIZ/servidores/trama/." "$tmp/h-trama/"
   cp -r "$RAIZ/servidores/archelon/." "$tmp/h-archelon/"
   cp -r "$RAIZ/servidores/mastodon/." "$tmp/h-mastodon/"
+  cp -r "$RAIZ/servidores/pixelfed/." "$tmp/h-pixelfed/"
   rm -f "$tmp/h-gts/.env" "$tmp/h-trama/.env" \
-    "$tmp/h-archelon/.env" "$tmp/h-mastodon/.env"
+    "$tmp/h-archelon/.env" "$tmp/h-mastodon/.env" \
+    "$tmp/h-pixelfed/.env"
   cp "$RAIZ/docs/INTEROPERABILIDADE.md" "$tmp/tabela.md"
   # a sonda de egress: alcançar fora da rede FALHA
   cat >"$tmp/bin/egress" <<'EOF'
@@ -221,6 +265,7 @@ roda_runner() {
     E2E_TRAMA_DIRETORIO="$tmp/h-trama" \
     E2E_ARCHELON_DIRETORIO="$tmp/h-archelon" \
     E2E_MASTODON_DIRETORIO="$tmp/h-mastodon" \
+    E2E_PIXELFED_DIRETORIO="$tmp/h-pixelfed" \
     E2E_MEM_LIVRE_MB="${E2E_TESTE_MEM_LIVRE_MB:-999999}" \
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
@@ -247,21 +292,26 @@ roda_runner_real() {
     E2E_TRAMA_DIRETORIO="$tmp/h-trama" \
     E2E_ARCHELON_DIRETORIO="$tmp/h-archelon" \
     E2E_MASTODON_DIRETORIO="$tmp/h-mastodon" \
+    E2E_PIXELFED_DIRETORIO="$tmp/h-pixelfed" \
     E2E_GTS_DRIVER="$DRV_GTS" \
     E2E_TRAMA_DRIVER="$DRV_TRAMA" \
     E2E_ARCHELON_DRIVER="$DRV_ARCH" \
     E2E_MASTODON_DRIVER="$DRV_MAST" \
+    E2E_PIXELFED_DRIVER="$DRV_PIX" \
     E2E_GTS_STUB_REDE="$tmp/rede" \
     E2E_TRAMA_STUB_REDE="$tmp/rede" \
     E2E_ARCHELON_STUB_REDE="$tmp/rede" \
     E2E_MASTODON_STUB_REDE="$tmp/rede" \
+    E2E_PIXELFED_STUB_REDE="$tmp/rede" \
     E2E_GTS_STUB_CURL="$STUB_GTS" \
     E2E_TRAMA_STUB_CURL="$STUB_TRAMA" \
     E2E_ARCHELON_STUB_CURL="$STUB_ARCH" \
     E2E_MASTODON_STUB_CURL="$STUB_MAST" \
+    E2E_PIXELFED_STUB_CURL="$STUB_PIX" \
     E2E_TRAMA_STUB_DIR="$tmp/h-trama" \
     E2E_ARCHELON_STUB_DIR="$tmp/h-archelon" \
     E2E_MASTODON_STUB_DIR="$tmp/h-mastodon" \
+    E2E_PIXELFED_STUB_DIR="$tmp/h-pixelfed" \
     E2E_MEM_LIVRE_MB=999999 \
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
@@ -1389,6 +1439,352 @@ else
   falha "janela do #70: orçamento de boot de ${BOOT12:-0}s não é o da decisão"
 fi
 rm -rf "$T12"
+
+# ================================================================
+# Configuração 13: gotosocial × pixelfed, sem
+# provisionamento — o quarto SUT selecionável
+# (ticket #83)
+# ================================================================
+# O mesmo pareamento das configurações 2, 8 e 10,
+# com o SUT trocado: os drivers reais sobre os
+# stubs, a rede compartilhada dos dois mundos (o
+# mundo do stub do Pixelfed é o formato da rede
+# falsa, como o dos outros). O veredito honesto
+# NÃO é o placar cheio do archelon e do Mastodon:
+# o Pixelfed declara 12 das 13 operações, com o
+# postar fora pela divergência nº 1 do mapa do #8
+# — os passos 0–3 passam, o passo 4 é "não
+# suportado" nomeado pelo portão do contrato e os
+# passos 5–9 herdam o veredito como dependentes;
+# o passo 10 derruba. Placar 5/0/6, e o runner sai
+# 0: "não suportado" não reprova a rodada. E o
+# rodada.json nomeia o SUT pelos PADRÕES do runner
+# (sem E2E_SUT_NOME/E2E_SUT_VERSAO no ambiente):
+# Pixelfed, e a linha pinada lida do harness.
+
+T13=$(mktemp -d)
+mundo "$T13"
+ANTES13=$(linhas_tabela "$T13/tabela.md")
+mkdir -p "$T13/rede/contas" "$T13/rede/tokens" "$T13/estado-a" "$T13/estado-b"
+# o mundo do stub do GoToSocial: a alice existe e
+# tem token (o molde da configuração 2)
+printf 'alice\n' >"$T13/rede/contas/alice"
+# e o mundo do stub do Pixelfed: as contas pelo
+# handle completo, nascendo abertas (o molde de
+# tests/pixelfed.sh)
+printf 'username=alice\ndomain=probe.local\nlocked=false\n' \
+  >"$T13/rede/contas/alice@probe.local"
+printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+  >"$T13/rede/contas/bia@tested.local"
+TOK_A13=$(printf 'token-%s' alice)
+TOK_B13=$(printf 'token-%s' bia)
+printf 'alice@probe.local\n' >"$T13/rede/tokens/$TOK_A13"
+printf 'bia@tested.local\n' >"$T13/rede/tokens/$TOK_B13"
+printf '1\n' >"$T13/rede/contador"
+# o .env do harness do pixelfed, como o
+# provisionamento o deixaria: a linha pinada e o
+# token da bia (a varredura do pacote o lê daqui)
+printf 'E2E_PIXELFED_VERSAO=0.15.2\nE2E_PIXELFED_TOKEN=%s\n' \
+  "$TOK_B13" >"$T13/h-pixelfed/.env"
+cat >"$T13/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_GTS_URL=https://probe.local
+export E2E_GTS_TOKEN=$TOK_A13
+export E2E_GTS_ESTADO=$T13/estado-a
+export E2E_GTS_CURL=$STUB_GTS
+export E2E_GTS_STUB_REDE=$T13/rede
+exec $DRV_GTS "\$@"
+EOF
+cat >"$T13/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_PIXELFED_URL=https://tested.local
+export E2E_PIXELFED_TOKEN=$TOK_B13
+export E2E_PIXELFED_ESTADO=$T13/estado-b
+export E2E_PIXELFED_CURL=$STUB_PIX
+export E2E_PIXELFED_STUB_REDE=$T13/rede
+exec $DRV_PIX "\$@"
+EOF
+chmod +x "$T13/bin/drv-a" "$T13/bin/drv-b"
+
+OUT=$(E2E_SUT=pixelfed \
+  E2E_DRV_A="$T13/bin/drv-a" E2E_DRV_B="$T13/bin/drv-b" \
+  roda_runner "$T13" rodada-pixelfed-1) && RC=0 || RC=$?
+PACOTE=$T13/saida/rodada-rodada-pixelfed-1
+
+confere "gts×pixelfed: o runner sai 0 (não suportado não reprova)" "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "gts×pixelfed: o pacote existe com passos.jsonl"
+  confere "gts×pixelfed: 11 passos registrados" \
+    "$(wc -l <"$PACOTE/passos.jsonl" | tr -d ' ')" "11"
+  for p in 0 1 2 3 10; do
+    confere "gts×pixelfed: passo $p passa" \
+      "$(veredito "$PACOTE" "$p")" "passa"
+  done
+  for p in 4 5 6 7 8 9; do
+    confere "gts×pixelfed: passo $p é não suportado" \
+      "$(veredito "$PACOTE" "$p")" "não suportado"
+  done
+  confere "gts×pixelfed: o passo 4 nomeia o postar não declarado" \
+    "$(jq -r 'select(.passo == 4) | .evidencia' "$PACOTE/passos.jsonl")" \
+    "operação postar não declarada pelo lado b (passo 4)"
+  confere "gts×pixelfed: os dependentes herdam a causa nomeada" \
+    "$(jq -r 'select(.passo == 9) | .evidencia' "$PACOTE/passos.jsonl")" \
+    "depende de: operação postar não declarada pelo lado b (passo 4)"
+  confere "gts×pixelfed: placar do rodada.json é 5/0/6" \
+    "$(jq -r '"\(.passos.passa)/\(.passos.falha)/\(.passos.nao_suportado)"' "$PACOTE/rodada.json")" \
+    "5/0/6"
+  confere "gts×pixelfed: o rodada.json nomeia o SUT pelo padrão (Pixelfed)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Pixelfed"
+  confere "gts×pixelfed: a versão do SUT é a linha pinada do harness" \
+    "$(jq -r .sut.versao "$PACOTE/rodada.json")" "0.15.2"
+  confere "gts×pixelfed: sem subida, nenhum down é invocado" \
+    "$(ordem_down "$T13/rede/docker.log")" ""
+else
+  falha "gts×pixelfed: pacote não foi gerado: $OUT / $(cat "$T13/runner.err")"
+fi
+confere "gts×pixelfed: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T13/tabela.md")" "$((ANTES13 + 1))"
+if grep '^| 20' "$T13/tabela.md" | grep -q 'Pixelfed 0.15.2'; then
+  ok "gts×pixelfed: a linha da tabela nomeia o SUT e a linha pinada"
+else
+  falha "gts×pixelfed: linha da tabela: $(grep '^| 20' "$T13/tabela.md" | tail -n 1)"
+fi
+rm -rf "$T13"
+
+# ================================================================
+# Configuração 14: provisionamento REAL conjunto
+# com o pixelfed (ticket #83) — o pacote sem
+# segredo, a fiação conjunta e a derrubada, com o
+# SUT novo
+# ================================================================
+# A configuração 11 com o SUT trocado: os dois
+# provisionamentos rodam sobre os stubs (o do
+# Pixelfed com os segredos gerados no host, os
+# one-offs oficiais e a dança Laravel/Passport do
+# stub do docker) e a rodada fecha sem falhas. As
+# afirmações: o token que o provisionamento do
+# Pixelfed gerar NÃO está no pacote — nem o
+# APP_KEY nem as senhas do MySQL que ele gerar no
+# host (a varredura cobre as chaves de segredo do
+# SUT: o token e os segredos da instância), a CA
+# do pixelfed é anexada ao bundle do GtS com o
+# restart conjunto, os logs do pacote são
+# gotosocial.log + pixelfed.log com conteúdo,
+# coletados antes da derrubada, e a ordem da
+# derrubada é pixelfed antes de GtS.
+
+T14=$(mktemp -d)
+mundo "$T14"
+ANTES14=$(linhas_tabela "$T14/tabela.md")
+mkdir -p "$T14/host-tmp"
+touch "$T14/rede/rede-bancada"
+printf 'E2E_GTS_SENHA_ALICE=canario-83-senha-alice\nE2E_GTS_TOKEN=\n' \
+  >"$T14/h-gts/.env"
+# o .env do harness do pixelfed com a linha pinada
+# e os três digests, e o token vazio: quem o
+# preenche é o provisionamento, pela dança
+{
+  printf 'E2E_PIXELFED_VERSAO=0.15.2\n'
+  printf 'E2E_PIXELFED_DIGEST=e95f23f061d48b5c1d1df57fe7516d05a763679822445ef4b0623f3d9d92447e\n'
+  printf 'E2E_PIXELFED_DIGEST_MYSQL=5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96\n'
+  printf 'E2E_PIXELFED_DIGEST_REDIS=7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2\n'
+  printf 'E2E_PIXELFED_TOKEN=\n'
+} >"$T14/h-pixelfed/.env"
+
+OUT=$(E2E_SUT=pixelfed roda_runner_real "$T14" rodada-pixelfed-real-1) \
+  && RC=0 || RC=$?
+PACOTE=$T14/saida/rodada-rodada-pixelfed-real-1
+
+confere "pixelfed real: a rodada com provisionamento conjunto sai 0" "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "pixelfed real: o pacote existe com passos.jsonl"
+  confere "pixelfed real: passo 1 passa (provisionamento + P1)" \
+    "$(veredito "$PACOTE" 1)" "passa"
+  confere "pixelfed real: passo 10 passa (derrubada)" \
+    "$(veredito "$PACOTE" 10)" "passa"
+  NDOWNS14=$(grep -c 'seq down$' "$T14/rede/docker.log" || true)
+  confere "pixelfed real: a derrubada rodou uma vez só (down -v ×2)" \
+    "$NDOWNS14" "2"
+  confere "pixelfed real: a ordem da derrubada é pixelfed antes de GtS" \
+    "$(ordem_down "$T14/rede/docker.log")" "h-pixelfed h-gts "
+  if grep -q 'raiz-de-ca-de-mentira-da-bancada-h-pixelfed' \
+    "$T14/h-gts/.bancada/ca-raiz.crt"; then
+    ok "pixelfed real: a CA do pixelfed foi anexada ao bundle do GtS"
+  else
+    falha "pixelfed real: a CA do pixelfed não está no bundle do GtS"
+  fi
+  NRESTART14=$(grep -c 'seq restart gotosocial' "$T14/rede/docker.log" || true)
+  confere "pixelfed real: o restart conjunto é o segundo restart do GtS" \
+    "$NRESTART14" "2"
+  LINHA_LOG14=$(grep -n 'seq logs projeto=' "$T14/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  LINHA_DOWN14=$(grep -n 'seq down projeto=' "$T14/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  if [ -n "$LINHA_LOG14" ] && [ -n "$LINHA_DOWN14" ] \
+    && [ "$LINHA_LOG14" -lt "$LINHA_DOWN14" ]; then
+    ok "pixelfed real: os logs são coletados antes da derrubada"
+  else
+    falha "pixelfed real: ordem logs×down (logs na linha ${LINHA_LOG14:-nenhuma}, down na ${LINHA_DOWN14:-nenhuma})"
+  fi
+  if grep -q 'stub: log falso do projeto' "$PACOTE/logs/gotosocial.log" \
+    && grep -q 'stub: log falso do projeto' "$PACOTE/logs/pixelfed.log"; then
+    ok "pixelfed real: os logs do pacote são gotosocial.log + pixelfed.log, com conteúdo"
+  else
+    falha "pixelfed real: logs do pacote (gts: $(ls "$PACOTE/logs" 2>/dev/null | tr '\n' ' '))"
+  fi
+  confere "pixelfed real: o rodada.json nomeia o SUT pelo padrão (Pixelfed)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Pixelfed"
+  confere "pixelfed real: a versão do SUT é a linha pinada" \
+    "$(jq -r .sut.versao "$PACOTE/rodada.json")" "0.15.2"
+else
+  falha "pixelfed real: pacote não foi gerado: $OUT / $(cat "$T14/runner.err")"
+fi
+TOK_B14=$(sed -n 's/^E2E_PIXELFED_TOKEN=//p' "$T14/h-pixelfed/.env" | tail -n 1)
+if [ -n "$TOK_B14" ]; then
+  ok "pixelfed real: o provisionamento gerou o token do pixelfed"
+else
+  falha "pixelfed real: o token não foi gerado no .env do harness"
+fi
+if [ -n "$TOK_B14" ] && grep -rqF "$TOK_B14" "$PACOTE" 2>/dev/null; then
+  falha "pixelfed real: o pacote contém o token do pixelfed (a varredura não o cobre)"
+else
+  ok "pixelfed real: o pacote não contém o token do pixelfed"
+fi
+SEGREDO14=$(sed -n 's/^E2E_PIXELFED_APP_KEY=//p' \
+  "$T14/h-pixelfed/.env" | tail -n 1)
+if [ -n "$SEGREDO14" ]; then
+  ok "pixelfed real: o provisionamento gerou os segredos da instância"
+else
+  falha "pixelfed real: o APP_KEY não foi gerado no .env do harness"
+fi
+if [ -n "$SEGREDO14" ] && grep -rqF "$SEGREDO14" "$PACOTE" 2>/dev/null; then
+  falha "pixelfed real: o pacote contém um segredo da instância (a varredura não o cobre)"
+else
+  ok "pixelfed real: o pacote não contém segredo da instância"
+fi
+if grep -q "sed -n 's/^E2E_PIXELFED_TOKEN=" "$PACOTE/bin/drv-b"; then
+  ok "pixelfed real: o wrapper drv-b resolve o token do pixelfed na invocação"
+else
+  falha "pixelfed real: o wrapper drv-b não resolve o token do pixelfed"
+fi
+confere "pixelfed real: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T14/tabela.md")" "$((ANTES14 + 1))"
+rm -rf "$T14"
+
+# ================================================================
+# Configuração 15: os tetos da classe pesada e a
+# janela no orçamento do runner (ticket #83)
+# ================================================================
+# O Pixelfed é classe pesada, como o Mastodon: a
+# soma dos cinco serviços do produto é o teto da
+# rodada (3072 MiB), não o envelope dos SUTs
+# leves. Aqui o orçamento é afirmado como DADO,
+# em três leituras: (1) a soma dos cinco serviços,
+# lida do compose versionado, é a declarada pelo
+# filho A (3072 MiB / 1,90 CPU) — é exatamente o
+# teto de 3072 MiB e NÃO cabe nos 1024 MiB dos
+# leves; (2) o runner APLICA o teto pesado a esta
+# configuração: com a RAM livre um MiB abaixo de
+# teto + reserva (3072 + 1024), a pré-checagem
+# morre ERR_BANCADA_SEM_JANELA; no exato, a rodada
+# passa pela pré-checagem e roda; (3) a janela de
+# boot do provisionamento do Pixelfed é a orçada
+# em minutos (600s padrão), não os 180s genéricos
+# da lib.
+
+T15=$(mktemp -d)
+mundo "$T15"
+mkdir -p "$T15/rede"
+cat >"$T15/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T15/rede
+exec $DRV_FALSO "\$@"
+EOF
+cat >"$T15/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T15/rede
+exec $DRV_FALSO "\$@"
+EOF
+chmod +x "$T15/bin/drv-a" "$T15/bin/drv-b"
+
+# (1) a soma lida do compose versionado (a técnica
+# da suíte do provisionamento)
+awk '
+  /^  [a-z][a-z-]*:$/ { svc = $1; sub(/:$/, "", svc) }
+  /mem_limit:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    if (v ~ /g$/) { n = substr(v, 1, length(v) - 1) * 1024 }
+    else if (v ~ /m$/) { n = substr(v, 1, length(v) - 1) }
+    else { n = v }
+    mem[svc] = n
+  }
+  /cpus:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    cpu[svc] = v
+  }
+  END {
+    m5 = mem["app"] + mem["horizon"] + mem["scheduler"] \
+      + mem["db"] + mem["redis"]
+    c5 = cpu["app"] + cpu["horizon"] + cpu["scheduler"] \
+      + cpu["db"] + cpu["redis"]
+    printf "%d %.2f\n", m5, c5
+  }' "$RAIZ/servidores/pixelfed/compose.yaml" >"$T15/tetos.txt"
+read -r MEM15 CPU15 <"$T15/tetos.txt"
+confere "tetos do pixelfed: os cinco serviços somam 3072 MiB" \
+  "$MEM15" "3072"
+confere "tetos do pixelfed: os cinco serviços somam 1.90 CPU" \
+  "$CPU15" "1.90"
+if [ "$MEM15" -le 3072 ] && [ "$MEM15" -gt 1024 ]; then
+  ok "tetos do pixelfed: a soma é o teto pesado (3072) e não cabe no envelope dos leves (1024)"
+else
+  falha "tetos do pixelfed: a soma de ${MEM15} MiB não discrimina os dois tetos"
+fi
+
+# (2) o runner aplica o teto pesado a esta
+# configuração: um MiB abaixo de teto + reserva, a
+# pré-checagem morre nomeada; no exato, passa
+OUT=$(E2E_SUT=pixelfed E2E_TESTE_MEM_LIVRE_MB=4095 \
+  E2E_DRV_A="$T15/bin/drv-a" E2E_DRV_B="$T15/bin/drv-b" \
+  roda_runner "$T15" rodada-teto-pix-1) && RC=0 || RC=$?
+confere "tetos do pixelfed: livre = teto + reserva − 1 morre na pré-checagem" \
+  "$RC" "2"
+if grep -q 'ERR_BANCADA_SEM_JANELA' "$T15/runner.err"; then
+  ok "tetos do pixelfed: a morte é nomeada ERR_BANCADA_SEM_JANELA"
+else
+  falha "tetos do pixelfed: stderr sem o erro nomeado: $(cat "$T15/runner.err")"
+fi
+# a sonda positiva tem mundo próprio: rodada de
+# driver falso sobre mundo vivido não é sonda limpa
+mkdir -p "$T15/rede2"
+cat >"$T15/bin/drv-a2" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T15/rede2
+exec $DRV_FALSO "\$@"
+EOF
+cat >"$T15/bin/drv-b2" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T15/rede2
+exec $DRV_FALSO "\$@"
+EOF
+chmod +x "$T15/bin/drv-a2" "$T15/bin/drv-b2"
+OUT=$(E2E_SUT=pixelfed E2E_TESTE_MEM_LIVRE_MB=4096 \
+  E2E_DRV_A="$T15/bin/drv-a2" E2E_DRV_B="$T15/bin/drv-b2" \
+  roda_runner "$T15" rodada-teto-pix-2) && RC=0 || RC=$?
+confere "tetos do pixelfed: livre = teto + reserva roda a rodada inteira" \
+  "$RC" "0"
+
+# (3) a janela de boot orçada em minutos
+BOOT15=$(grep -o 'E2E_TIMEOUT_BOOT:-[0-9]*' \
+  "$RAIZ/servidores/pixelfed/provisionar.sh" \
+  | head -n 1 | cut -d- -f2)
+confere "janela do pixelfed: o boot é orçado em 600s" \
+  "$BOOT15" "600"
+if [ "${BOOT15:-0}" -gt 180 ]; then
+  ok "janela do pixelfed: o orçamento de boot é em minutos, não os 180s genéricos"
+else
+  falha "janela do pixelfed: orçamento de boot de ${BOOT15:-0}s não é o da classe pesada"
+fi
+rm -rf "$T15"
 
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"
