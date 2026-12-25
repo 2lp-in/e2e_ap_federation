@@ -8,6 +8,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Mastodon como SUT da bancada (#68, filho A do
+  #7; a decisão de limites é o #70): harness em
+  `servidores/mastodon/` e driver em
+  `drivers/mastodon/`, na interface única do
+  contrato do #4, com as 13 operações sobre a
+  superfície real medida no mapa do #7. O pino é
+  PARÂMETRO, não fork: a versão e os digests das
+  imagens interpolam do .env (par corrente
+  5.0.4; o par 4.7.10 da stack final documentado
+  no env.example, pro mesmo harness rodar as
+  duas). Os tetos da decisão entram como dado
+  afirmado: os cinco serviços da composição
+  oficial (web, streaming, sidekiq, db e redis —
+  os dois últimos em rede interna própria) somam
+  2944 MiB / 2,00 CPU, dentro do teto da rodada
+  (~3 GiB / 2 CPU). Provisionamento
+  determinístico: segredos por one-off antes do
+  boot, db:prepare one-off, CA sob espera
+  nomeada, a bia criada pelo tootctl nascendo
+  aberta AFIRMADA (ERR_PROVISIONAMENTO_TRANCADA,
+  a lição do #62), token pela dança app +
+  authorization code com recuperação por
+  reset-password e a senha nunca persistida.
+  Driver com as divergências nomeadas do mapa:
+  resolução remota pela busca com resolve=true
+  (o lookup não resolve), mídia assíncrona de
+  verdade (202/`url: null`, espera nomeada
+  MASTODON_MIDIA sobre `GET /api/v1/media/<id>`)
+  e `recebeu?` pela timeline home. Stub da API
+  com a semântica medida, certificação de
+  contrato nas 3 combinações, suítes diretas do
+  driver e do provisionamento e a guarda de
+  digests do #39 estendida à forma interpolada
+  do pino. A integração com o runner é o filho
+  B (#69); a rodada viva vem depois dele.
 - Linha da rodada completa do archelon na
   tabela de interoperabilidade (#66, no molde
   do #47), gravada dos dados do pacote de
