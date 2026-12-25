@@ -235,6 +235,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Pixelfed (#95, da
+  tentativa 4 do tulipa-infra#475 — abortada no
+  provisionamento, placar 0/0/0): o banco do
+  #89, a sonda do #91 e os one-offs do #93
+  seguraram (boot em 107s, migrações completas,
+  conta da bia criada, GtS verde) e a rodada
+  morreu na **dança OAuth** — o
+  provisionamento procurava o formulário de
+  login pela correspondência literal do action
+  relativo, mas o template da tag v0.15.2
+  renderiza `route('login')` como **URL
+  absoluta** (`https://tested.local/login`):
+  sem casar o formulário, o `_token` nunca era
+  colhido e o login nunca acontecia. A
+  medição (os templates da tag e o Passport
+  v13.10.0 do `composer.lock` dela) mediu a
+  superfície inteira e achou a segunda camada
+  antes de ela custar uma tentativa: a página
+  de consentimento é a view **própria** do
+  produto (`auth/oauth/authorize`, pelo
+  `Passport::authorizationView` dela), com o
+  formulário de **negar PRIMEIRO** e o de
+  **aprovar SEGUNDO** — os dois com o mesmo
+  action absoluto — e um terceiro formulário,
+  o de logout; o discriminador medido entre
+  aprovar e negar é o `_method=DELETE`, que só
+  o de negar carrega. A correção aplica o
+  princípio do #75 inteiro: a dança **identifica
+  cada formulário pelo caminho final do action
+  renderizado** (casa absoluto e relativo),
+  **extrai o action como a página o entregou e
+  posta nele** (relativo resolvido contra a
+  base da instância; action de outro host é
+  morte nomeada) e **seleciona o aprovar como
+  o formulário sem `_method`**. O stub foi
+  alinhado à superfície medida (actions
+  absolutos, negar primeiro, os campos medidos
+  `_token`/`state`/`client_id`/`auth_token` —
+  sem os `redirect_uri`/`response_type`/`scope`
+  que ele modelava a mais — e o formulário de
+  logout presente), e a suíte guarda a fonte do
+  provisionamento contra o casamento literal de
+  action presumido. O registro está em
+  `docs/pixelfed.md` ("A dança casa o formulário
+  como a página o entrega"). Provas: a suíte de
+  provisionamento verde com 38 verificações, as
+  19 suítes verdes sem regressão, vermelho da
+  ph4 com 5 falhas nomeadas (a corrida feliz
+  morrendo no formulário de login, como na
+  rodada) e mutação manual 5/5 mortos sobre o
+  casamento, a seleção, a resolução e o modelo
+  do stub.
 - Correção pós-rodada viva do Pixelfed (#93, da
   tentativa 3 do tulipa-infra#475 — abortada no
   provisionamento, placar 0/0/0): o banco do #89

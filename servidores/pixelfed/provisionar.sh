@@ -492,7 +492,14 @@ fi
 # dela: o cookie de TODAS as respostas é guardado,
 # -b e -c, porque é ele que carrega a sessão
 # regenerada — descartá-la é submeter o resto da
-# dança com uma sessão morta).
+# dança com uma sessão morta). "Como a página o
+# entregou" inclui o ACTION: na tag ele é ABSOLUTO
+# (o route() do Laravel renderiza a URL inteira), e
+# é nele que a dança posta — presumir o action
+# relativo e casá-lo por literal foi a morte da
+# tentativa 4 da rodada viva (#95): o formulário
+# nunca casava, o `_token` nunca era colhido e o
+# login nunca acontecia.
 # ----------------------------------------------------------------
 
 token_valido() {
@@ -509,78 +516,182 @@ token_valido() {
 REDIR_OOB='urn:ietf:wg:oauth:2.0:oob'
 REDIR_OOB_ENC='urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob'
 
-campos_formulario() {
-  # campos_formulario <html> <action>: os campos
-  # ocultos do PRIMEIRO formulário com esse action
-  # na página, um nome=valor por linha, na ordem
-  # do documento — a submissão como a página a
-  # entregou (#75). O escopo é o formulário, nunca
-  # a página inteira: a página de consentimento do
-  # Passport tem dois formulários pro mesmo action
-  # (aprovar e negar, este com _method=DELETE), e a
-  # colheita de página inteira submeteria o
-  # formulário errado por acidente de ordem.
-  printf '%s' "$1" | awk -v act="$2" '
-    BEGIN { dentro = 0 }
+seleciona_formulario() {
+  # seleciona_formulario <html> <caminho> <modo>
+  # [sem_metodo]: o motor da dança. Percorre a
+  # página e seleciona o formulário cujo action
+  # RENDERIZADO termina no <caminho> — a tag
+  # renderiza actions absolutos (o route() do
+  # Laravel), e casar o action por literal presumido
+  # foi a morte da tentativa 4 (#95); identificar
+  # pelo caminho final casa as duas formas, a
+  # absoluta da tag e a relativa que outra página
+  # entregue. Com <modo>=campos, imprime as tags
+  # dos campos ocultos do formulário selecionado;
+  # com <modo>=acao, imprime o action como
+  # renderizado. Com sem_metodo, os formulários
+  # que carregam um campo `_method` são pulados:
+  # na página de consentimento medida da tag, o
+  # formulário de NEGAR (com `_method=DELETE`) vem
+  # ANTES do de aprovar, os dois com o mesmo
+  # action — colher "o primeiro" é submeter a
+  # negação. Os formulários das páginas medidas
+  # têm a tag de abertura numa linha só e os
+  # campos ocultos de uma linha (os templates da
+  # tag, conferidos no #95) — é sobre essa
+  # superfície que o motor anda; vários
+  # formulários na mesma linha (a forma em que os
+  # stubs servem as páginas) são percorridos em
+  # sequência, um candidato por vez.
+  local html=$1 caminho=$2 modo=$3 sem_metodo=0
+  [ "${4:-}" = "sem_metodo" ] && sem_metodo=1
+  printf '%s' "$html" | awk \
+    -v cam="$caminho" -v modo="$modo" \
+    -v sem_metodo="$sem_metodo" '
+    function action_renderizado(tag,    i, v, j) {
+      i = index(tag, "action=\"")
+      if (i == 0) { return "" }
+      v = substr(tag, i + 8)
+      j = index(v, "\"")
+      if (j == 0) { return "" }
+      return substr(v, 1, j - 1)
+    }
+    function termina_no_caminho(valor) {
+      return length(valor) >= length(cam) \
+        && substr(valor, length(valor) \
+          - length(cam) + 1) == cam
+    }
+    BEGIN { dentro = 0; n = 0; tem_metodo = 0; acao = "" }
     {
-      linha = $0
-      if (!dentro) {
-        if (index(linha, "<form") \
-          && index(linha, "action=\"" act "\"")) {
-          dentro = 1
-        } else {
-          next
-        }
-      }
-      resto = linha
+      resto = $0
       while (1) {
+        if (!dentro) {
+          fi = index(resto, "<form")
+          if (fi == 0) { break }
+          resto = substr(resto, fi)
+          j = index(resto, ">")
+          if (j == 0) { break }
+          a = action_renderizado(substr(resto, 1, j))
+          if (a != "" && termina_no_caminho(a)) {
+            dentro = 1; n = 0; tem_metodo = 0; acao = a
+            resto = substr(resto, j + 1)
+          } else {
+            resto = substr(resto, 6)
+          }
+          continue
+        }
         ii = index(resto, "<input")
         ci = index(resto, "</form>")
-        if (ci > 0 && (ii == 0 || ci < ii)) { exit }
+        if (ci > 0 && (ii == 0 || ci < ii)) {
+          if (!(sem_metodo && tem_metodo)) {
+            if (modo == "acao") {
+              print acao
+            } else {
+              for (k = 1; k <= n; k++) { print tags[k] }
+            }
+            exit
+          }
+          dentro = 0; n = 0; tem_metodo = 0; acao = ""
+          resto = substr(resto, ci + 7)
+          continue
+        }
         if (ii == 0) { break }
         resto = substr(resto, ii)
         j = index(resto, ">")
         if (j == 0) { break }
         tag = substr(resto, 1, j)
-        if (index(tag, "type=\"hidden\"")) { print tag }
+        if (index(tag, "type=\"hidden\"")) {
+          n++; tags[n] = tag
+          if (index(tag, "name=\"_method\"")) {
+            tem_metodo = 1
+          }
+        }
         resto = substr(resto, j + 1)
       }
-      if (index(linha, "</form>")) { exit }
-    }' | while IFS= read -r tag; do
-    nome=$(printf '%s' "$tag" \
-      | sed -n 's/.*name="\([^"]*\)".*/\1/p' \
-      | head -n 1)
-    valor=$(printf '%s' "$tag" \
-      | sed -n 's/.*value="\([^"]*\)".*/\1/p' \
-      | head -n 1)
-    valor=$(printf '%s' "$valor" \
-      | sed 's/&amp;/\&/g')
-    if [ -n "$nome" ]; then
-      printf '%s=%s\n' "$nome" "$valor"
-    fi
-  done
+    }'
+}
+
+acao_formulario() {
+  # acao_formulario <html> <caminho> [sem_metodo]:
+  # o action RENDERIZADO do formulário selecionado
+  # (absoluto ou relativo, como a página o
+  # entregou); vazio se a página não tem esse
+  # formulário.
+  seleciona_formulario "$1" "$2" acao "${3:-}"
+}
+
+campos_formulario() {
+  # campos_formulario <html> <caminho>
+  # [sem_metodo]: os campos ocultos do formulário
+  # selecionado (o motor é o seleciona_formulario),
+  # um nome=valor por linha, na ordem do documento
+  # — a submissão como a página a entregou (#75).
+  # O escopo é o formulário, nunca a página
+  # inteira: a página de consentimento tem três
+  # formulários (negar, aprovar e logout), e a
+  # colheita de página inteira misturaria os
+  # campos de todos.
+  seleciona_formulario "$1" "$2" campos "${3:-}" \
+    | while IFS= read -r tag; do
+      nome=$(printf '%s' "$tag" \
+        | sed -n 's/.*name="\([^"]*\)".*/\1/p' \
+        | head -n 1)
+      valor=$(printf '%s' "$tag" \
+        | sed -n 's/.*value="\([^"]*\)".*/\1/p' \
+        | head -n 1)
+      valor=$(printf '%s' "$valor" \
+        | sed 's/&amp;/\&/g')
+      if [ -n "$nome" ]; then
+        printf '%s=%s\n' "$nome" "$valor"
+      fi
+    done
 }
 
 submete_formulario() {
-  # submete_formulario <jar> <url> <action> <html>
-  # <cabec|-> [campo=valor ...]: POST no url com
-  # os campos ocultos do formulário de <action>
-  # extraídos de <html>, mais os campos extras
-  # (as credenciais do login), na sessão do jar
-  # (o jar entra E sai: -b e -c — a sessão que a
-  # resposta trouxer é a da dança). Imprime o
-  # código HTTP; com <cabec>, os cabeçalhos da
-  # resposta pousam nesse arquivo (o Location da
-  # aprovação). Formulário sem o `_token` do
-  # Laravel é morte nomeada aqui: a dança não posta
-  # formulário sem ele (sem ele é 419 certo).
-  local jar=$1 url=$2 acao=$3 html=$4 cabec=$5
+  # submete_formulario <jar> <html> <caminho>
+  # <sem_metodo|-> <cabec|-> [campo=valor ...]:
+  # POST no action RENDERIZADO do formulário
+  # selecionado em <html>, com os campos ocultos
+  # dele, mais os campos extras (as credenciais
+  # do login), na sessão do jar (o jar entra E
+  # sai: -b e -c — a sessão que a resposta trouxer
+  # é a da dança). O action relativo resolve
+  # contra a base da instância; action de outro
+  # host é morte nomeada — a dança posta onde a
+  # página da instância manda, nunca pra fora da
+  # bancada. Imprime o código HTTP; com <cabec>,
+  # os cabeçalhos da resposta pousam nesse arquivo
+  # (o Location da aprovação). Formulário sem o
+  # `_token` do Laravel é morte nomeada aqui: a
+  # dança não posta formulário sem ele (sem ele é
+  # 419 certo).
+  local jar=$1 html=$2 caminho=$3 modo=$4 cabec=$5
   shift 5
-  local campos args=() linha extra cod
-  campos=$(campos_formulario "$html" "$acao")
+  local campos acao url args=() linha extra cod
+  if [ "$modo" = "sem_metodo" ]; then
+    campos=$(campos_formulario "$html" "$caminho" sem_metodo)
+    acao=$(acao_formulario "$html" "$caminho" sem_metodo)
+  else
+    campos=$(campos_formulario "$html" "$caminho")
+    acao=$(acao_formulario "$html" "$caminho")
+  fi
+  if [ -z "$acao" ]; then
+    erro ERR_PROVISIONAMENTO_OAUTH "a página não trouxe formulário com action terminando em $caminho"
+  fi
+  case $acao in
+    https://tested.local/*)
+      url=$acao
+      ;;
+    /*)
+      url="https://tested.local$acao"
+      ;;
+    *)
+      erro ERR_PROVISIONAMENTO_OAUTH "o action renderizado ($acao) não é da instância — a dança não posta fora da bancada"
+      ;;
+  esac
   if ! printf '%s\n' "$campos" \
     | grep -q '^_token='; then
-    erro ERR_PROVISIONAMENTO_OAUTH "o formulário de $acao não trouxe _token (a dança não posta formulário sem ele)"
+    erro ERR_PROVISIONAMENTO_OAUTH "o formulário de $caminho não trouxe _token (a dança não posta formulário sem ele)"
   fi
   while IFS= read -r linha; do
     [ -n "$linha" ] || continue
@@ -644,15 +755,19 @@ danca_oauth() {
     https://tested.local/login 2>/dev/null) \
     || erro ERR_PROVISIONAMENTO_OAUTH "a página de login falhou (transporte)"
   cod=$(submete_formulario "$jar" \
-    https://tested.local/login \
-    '/login' "$pagina_login" - \
+    "$pagina_login" '/login' - - \
     "email=$EMAIL" "password=$senha")
   if [ "$cod" != "302" ]; then
     erro ERR_PROVISIONAMENTO_OAUTH "o login devolveu HTTP $cod (esperado 302)"
   fi
   # 4. o authorize de novo, já com dona: a página de
-  # consentimento do Passport (200, com os
-  # formulários dela). O cookie da resposta é
+  # consentimento (200 — a view própria do produto,
+  # com os formulários dela: negar primeiro,
+  # aprovar segundo, logout depois; a medição está
+  # no #95). A página é afirmada pelo formulário de
+  # APROVAR existir nela (o selecionado pelo
+  # discriminador medido), nunca por um grep do
+  # action presumido. O cookie da resposta é
   # GUARDADO (-b e -c): a sessão foi REGENERADA no
   # login e o id novo é o desta sessão — descartar
   # qualquer cookie da dança é continuar com uma
@@ -662,21 +777,25 @@ danca_oauth() {
     "https://tested.local/oauth/authorize?client_id=$cid&redirect_uri=$REDIR_OOB_ENC&response_type=code&scope=read+write+follow" \
     2>/dev/null) \
     || erro ERR_PROVISIONAMENTO_OAUTH "o authorize com sessão falhou (transporte)"
-  printf '%s' "$pagina" | grep -q 'action="/oauth/authorize"' \
-    || erro ERR_PROVISIONAMENTO_OAUTH "o authorize não devolveu a página de consentimento"
-  # 5. a aprovação: POST no authorize → 302 com o
-  # código no Location (a URN oob o carrega). O
-  # POST submete o formulário de consentimento
-  # como a página o entregou: os campos ocultos DO
-  # formulário de APROVAR (o `_token` da sessão, o
-  # `auth_token` do Passport deste pedido, e os
-  # parâmetros como vieram) — a página tem um
-  # segundo formulário, o de negar (com
-  # _method=DELETE), que NÃO aprova: submeter o
-  # errado é access_denied, não código.
+  if [ -z "$(acao_formulario "$pagina" \
+    '/oauth/authorize' sem_metodo)" ]; then
+    erro ERR_PROVISIONAMENTO_OAUTH "o authorize não devolveu a página de consentimento"
+  fi
+  # 5. a aprovação: POST no action renderizado do
+  # formulário de aprovar → 302 com o código no
+  # Location (a URN oob o carrega). O POST submete
+  # o formulário de consentimento como a página o
+  # entregou: os campos ocultos DO formulário de
+  # APROVAR (o `_token` da sessão, o `auth_token`
+  # do Passport deste pedido, e os parâmetros como
+  # vieram). A página tem ANTES dele o formulário
+  # de negar (com _method=DELETE), que NÃO aprova:
+  # a seleção é pelo discriminador medido — o de
+  # aprovar é o que não carrega `_method`
+  # (sem_metodo); submeter o errado é
+  # access_denied, não código.
   cod=$(submete_formulario "$jar" \
-    https://tested.local/oauth/authorize \
-    '/oauth/authorize' "$pagina" "$cabec")
+    "$pagina" '/oauth/authorize' sem_metodo "$cabec")
   if [ "$cod" != "302" ]; then
     erro ERR_PROVISIONAMENTO_OAUTH "a aprovação devolveu HTTP $cod (esperado 302)"
   fi
