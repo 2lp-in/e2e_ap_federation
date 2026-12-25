@@ -467,11 +467,17 @@ fi
 # código esperado afirmado: passo fora da ordem é
 # ERR_PROVISIONAMENTO_OAUTH, nunca tolerância. Os
 # POSTs de formulário web (sign_in e a aprovação)
-# submetem o authenticity_token colhido da página
-# que os precede, na mesma sessão — o Mastodon é
-# Rails com protect_from_forgery (a lição do #73:
-# sem o token, o POST morre em 422 antes de a senha
-# ser verificada).
+# submetem o formulário como a página o entregou,
+# na mesma sessão — o Mastodon é Rails com
+# protect_from_forgery (a lição do #73: sem o
+# token, o POST morre em 422 antes de a senha ser
+# verificada) e com a sessão no cookie e o reset
+# de CSRF do Devise no login (a lição do #75: o
+# token da página só valida com a sessão que a
+# resposta dela devolveu — cada busca de página
+# de formulário guarda o cookie da resposta, e
+# cada POST submete os campos ocultos daquele
+# formulário, todos, com escopo de formulário).
 # ----------------------------------------------------------------
 
 token_valido() {
@@ -487,6 +493,99 @@ token_valido() {
 
 REDIR_OOB='urn:ietf:wg:oauth:2.0:oob'
 REDIR_OOB_ENC='urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob'
+
+campos_formulario() {
+  # campos_formulario <html> <action>: os campos
+  # ocultos do PRIMEIRO formulário com esse action
+  # na página, um nome=valor por linha, na ordem
+  # do documento — a submissão como a página a
+  # entregou (#75). O escopo é o formulário, nunca
+  # a página inteira: a página de consentimento
+  # tem dois formulários pro mesmo action com
+  # tokens por formulário distintos, e a colheita
+  # de página inteira acerta o token por acidente
+  # de ordem (e, com .* guloso, o do último
+  # formulário da linha) — nunca por construção.
+  printf '%s' "$1" | awk -v act="$2" '
+    BEGIN { dentro = 0 }
+    {
+      linha = $0
+      if (!dentro) {
+        if (index(linha, "<form") \
+          && index(linha, "action=\"" act "\"")) {
+          dentro = 1
+        } else {
+          next
+        }
+      }
+      resto = linha
+      while (1) {
+        ii = index(resto, "<input")
+        ci = index(resto, "</form>")
+        if (ci > 0 && (ii == 0 || ci < ii)) { exit }
+        if (ii == 0) { break }
+        resto = substr(resto, ii)
+        j = index(resto, ">")
+        if (j == 0) { break }
+        tag = substr(resto, 1, j)
+        if (index(tag, "type=\"hidden\"")) { print tag }
+        resto = substr(resto, j + 1)
+      }
+      if (index(linha, "</form>")) { exit }
+    }' | while IFS= read -r tag; do
+    nome=$(printf '%s' "$tag" \
+      | sed -n 's/.*name="\([^"]*\)".*/\1/p' \
+      | head -n 1)
+    valor=$(printf '%s' "$tag" \
+      | sed -n 's/.*value="\([^"]*\)".*/\1/p' \
+      | head -n 1)
+    valor=$(printf '%s' "$valor" \
+      | sed 's/&amp;/\&/g')
+    if [ -n "$nome" ]; then
+      printf '%s=%s\n' "$nome" "$valor"
+    fi
+  done
+}
+
+submete_formulario() {
+  # submete_formulario <jar> <url> <action> <html>
+  # <cabec|-> [campo=valor ...]: POST no url com
+  # os campos ocultos do formulário de <action>
+  # extraídos de <html>, mais os campos extras
+  # (as credenciais do sign_in), na sessão do jar
+  # (o jar entra E sai: -b e -c — a sessão que a
+  # resposta trouxer é a da dança). Imprime o
+  # código HTTP; com <cabec>, os cabeçalhos da
+  # resposta pousam nesse arquivo (o Location da
+  # aprovação). Formulário sem authenticity_token
+  # é morte nomeada aqui: a dança não posta
+  # formulário sem ele (#73).
+  local jar=$1 url=$2 acao=$3 html=$4 cabec=$5
+  shift 5
+  local campos args=() linha extra cod
+  campos=$(campos_formulario "$html" "$acao")
+  if ! printf '%s\n' "$campos" \
+    | grep -q '^authenticity_token='; then
+    erro ERR_PROVISIONAMENTO_OAUTH "o formulário de $acao não trouxe authenticity_token (a dança não posta formulário sem ele)"
+  fi
+  while IFS= read -r linha; do
+    [ -n "$linha" ] || continue
+    args+=(--data-urlencode "$linha")
+  done <<EOF
+$campos
+EOF
+  for extra in "$@"; do
+    args+=(--data-urlencode "$extra")
+  done
+  local opcoes=(-b "$jar" -c "$jar" -X POST)
+  if [ "$cabec" != "-" ]; then
+    opcoes+=(-D "$cabec")
+  fi
+  opcoes+=("${args[@]}" -o /dev/null \
+    -w '%{http_code}' "$url")
+  cod=$(sonda "${opcoes[@]}" 2>/dev/null) || cod="000"
+  printf '%s' "$cod"
+}
 
 danca_oauth() {
   # dança_oauth <senha>: roda a dança inteira e
@@ -521,59 +620,52 @@ danca_oauth() {
   # superfície medida no #73: sem o token, 422 antes
   # de a senha ser verificada; foi a morte da
   # tentativa 1 da rodada viva). A página de login
-  # vem primeiro, na MESMA sessão, e o token é
-  # colhido do formulário dela; token que não se
-  # colhe é morte nomeada aqui, nunca POST sem ele.
-  local pagina_login tok_login
+  # vem primeiro, na MESMA sessão (o cookie da
+  # resposta guardado: -b e -c), e o POST submete o
+  # formulário dela como a página o entregou — os
+  # campos ocultos daquele formulário, com escopo
+  # de formulário (#75) — mais as credenciais, que
+  # são os campos visíveis dela.
+  local pagina_login
   pagina_login=$(sonda -b "$jar" -c "$jar" \
     https://tested.local/auth/sign_in 2>/dev/null) \
     || erro ERR_PROVISIONAMENTO_OAUTH "a página de login falhou (transporte)"
-  tok_login=$(printf '%s' "$pagina_login" \
-    | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
-    | head -n 1)
-  if [ -z "$tok_login" ]; then
-    erro ERR_PROVISIONAMENTO_OAUTH "a página de login não trouxe authenticity_token (a dança não posta formulário sem ele)"
-  fi
-  cod=$(sonda -b "$jar" -c "$jar" -X POST \
-    --data-urlencode "authenticity_token=$tok_login" \
-    --data-urlencode "user[email]=$EMAIL" \
-    --data-urlencode "user[password]=$senha" \
-    -o /dev/null -w '%{http_code}' \
-    https://tested.local/auth/sign_in 2>/dev/null) || cod="000"
+  cod=$(submete_formulario "$jar" \
+    https://tested.local/auth/sign_in \
+    '/auth/sign_in' "$pagina_login" - \
+    "user[email]=$EMAIL" "user[password]=$senha")
   if [ "$cod" != "302" ]; then
     erro ERR_PROVISIONAMENTO_OAUTH "o sign_in devolveu HTTP $cod (esperado 302)"
   fi
   # 4. o authorize de novo, já com dona: a página de
-  # consentimento (200, com o formulário dela)
+  # consentimento (200, com o formulário dela). O
+  # cookie da resposta é GUARDADO (-b e -c): a
+  # sessão é cookie_store e o token CSRF bruto foi
+  # resetado no sign_in (o Devise) — o token novo
+  # mora na sessão que ESTA resposta devolve, e
+  # descartá-la é postar o token certo com a
+  # sessão errada (a morte da tentativa 2, #75).
   local pagina
-  pagina=$(sonda -b "$jar" \
+  pagina=$(sonda -b "$jar" -c "$jar" \
     "https://tested.local/oauth/authorize?client_id=$cid&redirect_uri=$REDIR_OOB_ENC&response_type=code&scope=read+write+follow" \
     2>/dev/null) \
     || erro ERR_PROVISIONAMENTO_OAUTH "o authorize com sessão falhou (transporte)"
   printf '%s' "$pagina" | grep -q 'action="/oauth/authorize"' \
     || erro ERR_PROVISIONAMENTO_OAUTH "o authorize não devolveu a página de consentimento"
   # 5. a aprovação: POST no authorize → 302 com o
-  # código no Location. O formulário de
-  # consentimento também é Rails: o POST carrega o
-  # authenticity_token colhido da página do passo 4
-  # (a mesma classe do sign_in, um passo depois —
-  # a varredura do #73), com os campos que o
-  # formulário traz.
-  local tok_aprova
-  tok_aprova=$(printf '%s' "$pagina" \
-    | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
-    | head -n 1)
-  if [ -z "$tok_aprova" ]; then
-    erro ERR_PROVISIONAMENTO_OAUTH "a página de consentimento não trouxe authenticity_token (a dança não posta formulário sem ele)"
-  fi
-  cod=$(sonda -b "$jar" -D "$cabec" -X POST \
-    --data-urlencode "authenticity_token=$tok_aprova" \
-    --data-urlencode "client_id=$cid" \
-    --data-urlencode "redirect_uri=$REDIR_OOB" \
-    --data-urlencode 'response_type=code' \
-    --data-urlencode 'scope=read write follow' \
-    -o /dev/null -w '%{http_code}' \
-    https://tested.local/oauth/authorize 2>/dev/null) || cod="000"
+  # código no Location. O POST submete o
+  # formulário de consentimento como a página o
+  # entregou: os sete campos ocultos DO
+  # formulário de aprovar (o token dele — a
+  # página tem um segundo formulário, o de negar,
+  # com o token dele, que não aprova: tokens por
+  # formulário — e client_id, redirect_uri,
+  # code_challenge, code_challenge_method, state,
+  # response_type e scope como vieram), sem
+  # reconstruir subconjunto nenhum.
+  cod=$(submete_formulario "$jar" \
+    https://tested.local/oauth/authorize \
+    '/oauth/authorize' "$pagina" "$cabec")
   if [ "$cod" != "302" ]; then
     erro ERR_PROVISIONAMENTO_OAUTH "a aprovação devolveu HTTP $cod (esperado 302)"
   fi
