@@ -465,7 +465,13 @@ fi
 # (o mapa do #7). A dança é pela sonda, com o jar de
 # cookies no estado da rodada, e cada passo tem o
 # código esperado afirmado: passo fora da ordem é
-# ERR_PROVISIONAMENTO_OAUTH, nunca tolerância.
+# ERR_PROVISIONAMENTO_OAUTH, nunca tolerância. Os
+# POSTs de formulário web (sign_in e a aprovação)
+# submetem o authenticity_token colhido da página
+# que os precede, na mesma sessão — o Mastodon é
+# Rails com protect_from_forgery (a lição do #73:
+# sem o token, o POST morre em 422 antes de a senha
+# ser verificada).
 # ----------------------------------------------------------------
 
 token_valido() {
@@ -509,14 +515,33 @@ danca_oauth() {
   if [ "$cod" != "302" ]; then
     erro ERR_PROVISIONAMENTO_OAUTH "a abertura do authorize devolveu HTTP $cod (esperado 302)"
   fi
-  # 3. o sign_in com a senha da bia (302 de volta)
+  # 3. o sign_in: os POSTs de formulário do Mastodon
+  # exigem o authenticity_token da sessão (Rails,
+  # protect_from_forgery with: :exception — a
+  # superfície medida no #73: sem o token, 422 antes
+  # de a senha ser verificada; foi a morte da
+  # tentativa 1 da rodada viva). A página de login
+  # vem primeiro, na MESMA sessão, e o token é
+  # colhido do formulário dela; token que não se
+  # colhe é morte nomeada aqui, nunca POST sem ele.
+  local pagina_login tok_login
+  pagina_login=$(sonda -b "$jar" -c "$jar" \
+    https://tested.local/auth/sign_in 2>/dev/null) \
+    || erro ERR_PROVISIONAMENTO_OAUTH "a página de login falhou (transporte)"
+  tok_login=$(printf '%s' "$pagina_login" \
+    | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
+    | head -n 1)
+  if [ -z "$tok_login" ]; then
+    erro ERR_PROVISIONAMENTO_OAUTH "a página de login não trouxe authenticity_token (a dança não posta formulário sem ele)"
+  fi
   cod=$(sonda -b "$jar" -c "$jar" -X POST \
+    --data-urlencode "authenticity_token=$tok_login" \
     --data-urlencode "user[email]=$EMAIL" \
     --data-urlencode "user[password]=$senha" \
     -o /dev/null -w '%{http_code}' \
     https://tested.local/auth/sign_in 2>/dev/null) || cod="000"
   if [ "$cod" != "302" ]; then
-    erro ERR_PROVISIONAMENTO_OAUTH "o sign_in devolveu HTTP $cod (esperado 302; a senha desta corrida foi recusada)"
+    erro ERR_PROVISIONAMENTO_OAUTH "o sign_in devolveu HTTP $cod (esperado 302)"
   fi
   # 4. o authorize de novo, já com dona: a página de
   # consentimento (200, com o formulário dela)
@@ -528,11 +553,25 @@ danca_oauth() {
   printf '%s' "$pagina" | grep -q 'action="/oauth/authorize"' \
     || erro ERR_PROVISIONAMENTO_OAUTH "o authorize não devolveu a página de consentimento"
   # 5. a aprovação: POST no authorize → 302 com o
-  # código no Location
+  # código no Location. O formulário de
+  # consentimento também é Rails: o POST carrega o
+  # authenticity_token colhido da página do passo 4
+  # (a mesma classe do sign_in, um passo depois —
+  # a varredura do #73), com os campos que o
+  # formulário traz.
+  local tok_aprova
+  tok_aprova=$(printf '%s' "$pagina" \
+    | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
+    | head -n 1)
+  if [ -z "$tok_aprova" ]; then
+    erro ERR_PROVISIONAMENTO_OAUTH "a página de consentimento não trouxe authenticity_token (a dança não posta formulário sem ele)"
+  fi
   cod=$(sonda -b "$jar" -D "$cabec" -X POST \
+    --data-urlencode "authenticity_token=$tok_aprova" \
     --data-urlencode "client_id=$cid" \
     --data-urlencode "redirect_uri=$REDIR_OOB" \
     --data-urlencode 'response_type=code' \
+    --data-urlencode 'scope=read write follow' \
     -o /dev/null -w '%{http_code}' \
     https://tested.local/oauth/authorize 2>/dev/null) || cod="000"
   if [ "$cod" != "302" ]; then

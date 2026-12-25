@@ -285,7 +285,23 @@ SUT sob teste é o Mastodon como ele é entregue.
      seu código exato** — divergência morre nomeada
      no passo que divergiu, nunca empurrada pro
      seguinte (a régua do #29). Escopos `read
-     write`. O token mora no `.env` da rodada e o
+     write`. **Os dois POSTs de formulário web da
+     dança (o sign_in e a aprovação) carregam o
+     `authenticity_token` da página que os precede**
+     — medido na fonte da 5.0.4 e na tentativa 1 da
+     rodada viva (#73): o Mastodon é Rails com
+     `protect_from_forgery with: :exception` na
+     aplicação inteira, e POST de formulário sem o
+     token da sessão morre em **HTTP 422 antes de
+     qualquer verificação de senha** (a dança
+     presumida, herdada do molde do GoToSocial —
+     que é Go e não tem CSRF de formulário — morreu
+     exatamente aí: a senha do tootctl nunca chegou
+     a ser verificada). Então o sign_in é precedido
+     da busca da página de login na mesma sessão, e
+     a aprovação submete o token colhido da página
+     de consentimento; token que não se colhe é
+     morte nomeada no passo, nunca POST sem ele. O token mora no `.env` da rodada e o
      wrapper do driver o resolve na invocação:
      pacote sem segredo por construção.
   8. *Afirmações de estado* — nada presumido (a
@@ -509,9 +525,21 @@ E2E_SUT=mastodon E2E_RUN_ID=<id-da-rodada> \
 
 A rodada viva GoToSocial × Mastodon é pendência
 separada, como em todos os SUTs: veículo
-tulipa-infra próprio, pós-merge do PR do #68
-(filho A, já mergeado) e deste, do #69, pedida
-pela conversa da bancada. E a
+tulipa-infra próprio, pedida pela conversa da
+bancada. A **tentativa 1** rodou (tulipa-infra#461,
+main `0907236`): o test server provisionou inteiro,
+o Mastodon subiu em 13s, a bia foi criada pelo
+tootctl — e a dança OAuth morreu no sign_in com
+HTTP 422, placar 0/0/0. A investigação do **#73**
+mediu a causa no pacote e na fonte da 5.0.4: o
+422 era a rejeição de CSRF do Rails
+(`protect_from_forgery with: :exception`), não a
+senha — a dança presumida POSTava sem o
+`authenticity_token` da sessão, e a senha nunca
+foi verificada. A correção (dança e stub
+alinhados à superfície medida) é o #73; a
+**tentativa 2** é a pendência que resta, pós-merge
+dele. E a
 **stack final roda as duas versões** (a decisão
 do #70): a 5.0.4 primeiro, a 4.7.10 depois, com o
 mesmo harness — cada rodada com o seu pacote de
