@@ -51,6 +51,16 @@
 #     dos outros harnesses, e a função garante_modo
 #     idêntica à do harness do archelon (a régua do
 #     ticket #24 é uma só).
+#   - a FORMA NÃO INTERATIVA dos one-offs (#93): o
+#     passport:client é chamado com --provider=users
+#     explícito (a pergunta que a fonte do Passport
+#     faz sem ele foi a morte da tentativa 3 da
+#     rodada viva), todo one-off carrega o cinto
+#     --no-interaction e roda sem pseudo-TTY — e o
+#     stub modela o comando real: sem a flag e sem o
+#     cinto, ele imprime a pergunta do provider e
+#     morre em segundos com o stdin em EOF, nunca
+#     pendura a suíte.
 #   - a SUPERFÍCIE DE SAÚDE MEDIDA (#91): o stub
 #     responde 404 ao /up (a rota que a tag não tem),
 #     200 ao /api/service/health-check (a dedicada do
@@ -174,6 +184,33 @@ if [ "$N_UP" -gt 0 ] && [ "$N_CP" -gt 0 ] \
   ok "ordem: up do Caddy → CA → boot → migrate:status → one-offs → user:create"
 else
   falha "ordem estrutural: up=$N_UP cp=$N_CP mig=$N_MIG ator=$N_ATOR keys=$N_KEYS client=$N_CLI user=$N_USER"
+fi
+
+# a forma não interativa dos one-offs (#93): os
+# argumentos registrados pelo stub — o client com o
+# provider explícito, e o cinto em todos os one-offs
+if grep -q '^run comando=php artisan passport:client --personal --name bancada-e2e --provider=users --no-interaction$' \
+  "$TMP/rede/docker.log" \
+  && grep -q '^run comando=php artisan migrate:status --no-interaction$' \
+    "$TMP/rede/docker.log" \
+  && grep -q '^run comando=php artisan instance:actor --no-interaction$' \
+    "$TMP/rede/docker.log" \
+  && grep -q '^run comando=php artisan passport:keys --no-interaction$' \
+    "$TMP/rede/docker.log" \
+  && grep -q '^run comando=php artisan user:create .* --no-interaction$' \
+    "$TMP/rede/docker.log"; then
+  ok "one-offs na forma não interativa: passport:client com --provider=users e --no-interaction em todos"
+else
+  falha "forma dos one-offs: $(grep '^run comando=php artisan' "$TMP/rede/docker.log")"
+fi
+
+# e sem pseudo-TTY: nenhum one-off do app rodou com
+# o TTY presente
+if grep -q '^run tty=ausente$' "$TMP/rede/docker.log" \
+  && ! grep -q '^run tty=presente$' "$TMP/rede/docker.log"; then
+  ok "one-offs sem pseudo-TTY (compose run -T)"
+else
+  falha "tty dos one-offs: $(grep '^run tty=' "$TMP/rede/docker.log")"
 fi
 
 # a dança OAuth na ordem, no log de chamadas da API
@@ -755,6 +792,52 @@ if [ "$CAMINHO_HC" = "/api/v1/instance" ] \
   ok "sonda de boot e HEALTHCHECK_PATH na mesma rota medida (/api/v1/instance)"
 else
   falha "superfície de boot divergente: sonda_boot=$CAMINHO_BOOT healthcheck=$CAMINHO_HC (esperado /api/v1/instance nos dois)"
+fi
+
+# ================================================================
+# A guarda anti-prompt, direta no stub (#93)
+# ================================================================
+
+# o mundo isolado dos testes diretos: rede própria, e
+# o harness já copiado (o stub despacha o serviço app
+# pelo diretório do compose)
+mkdir -p "$TMP/rede-prompt"
+INICIO=$(date +%s)
+SAIDA_PROMPT=$(E2E_GTS_STUB_REDE="$TMP/rede-prompt" \
+  E2E_PIXELFED_STUB_DIR="$TMP/harness" \
+  timeout 15 bash "$STUB_DOCKER" compose \
+  --project-directory "$TMP/harness" \
+  -f "$TMP/harness/compose.yaml" \
+  run --rm app php artisan passport:client \
+  --personal --name bancada-e2e </dev/null 2>&1) \
+  && RC=0 || RC=$?
+FIM=$(date +%s)
+if [ "$RC" -ne 0 ] && [ "$RC" -ne 124 ] \
+  && [ $((FIM - INICIO)) -lt 10 ] \
+  && printf '%s' "$SAIDA_PROMPT" \
+    | grep -q 'Which user provider should this client use to retrieve users?'; then
+  ok "passport:client sem --provider pergunta e morre em segundos com o stdin em EOF (não pendura)"
+else
+  falha "prompt do passport:client (rc=$RC, $((FIM - INICIO))s): $SAIDA_PROMPT"
+fi
+
+# com o cinto sozinho (--no-interaction, sem a flag):
+# o Symfony devolve o padrão da pergunta e o comando
+# PASSA — é o comportamento medido que recusa o cinto
+# como correção: quem pina a forma é a asserção dos
+# argumentos da corrida feliz, acima
+SAIDA_CINTO=$(E2E_GTS_STUB_REDE="$TMP/rede-prompt" \
+  E2E_PIXELFED_STUB_DIR="$TMP/harness" \
+  timeout 15 bash "$STUB_DOCKER" compose \
+  --project-directory "$TMP/harness" \
+  -f "$TMP/harness/compose.yaml" \
+  run --rm app php artisan passport:client \
+  --personal --name bancada-e2e --no-interaction \
+  </dev/null 2>&1) && RC=0 || RC=$?
+if [ "$RC" -eq 0 ]; then
+  ok "sem --provider mas com --no-interaction, o comando passa pelo padrão (o cinto sozinho bastaria — e é por isso que a flag é pinada)"
+else
+  falha "cinto sozinho (rc=$RC): $SAIDA_CINTO"
 fi
 
 if [ "$FALHAS" -gt 0 ]; then
