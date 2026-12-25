@@ -216,6 +216,22 @@ ALLOWLIST=$(sed -n 's/.*ALLOWED_PRIVATE_ADDRESSES: *//p' \
 if [ -z "$SUBNET_DONO" ] || [ "$ALLOWLIST" != "$SUBNET_DONO" ]; then
   erro ERR_PROVISIONAMENTO_REDE "ALLOWED_PRIVATE_ADDRESSES ('$ALLOWLIST') difere da subnet da rede do dono ('$SUBNET_DONO'): a knob da rede selada é o CIDR da bancada, nem mais nem menos"
 fi
+# a knob da postura de federação (ticket #77), na
+# mesma régua: na 5.0 o padrão de AUTHORIZED_FETCH
+# é `actors` — o documento do ator só sai pra
+# busca ASSINADA, e a sonda da bancada não é
+# servidor federado nem tem chave. Sem a knob em
+# `none` no compose, a verificação do ator lá
+# embaixo é impossível por construção e a espera
+# morre em 120s de silêncio (a tentativa 3 da
+# rodada viva): a coerência é preflight, aqui —
+# os valores declarados no compose, todos, têm
+# que ser exatamente `none`
+POSTURAS=$(sed -n 's/.*AUTHORIZED_FETCH: *//p' \
+  "$DIR/compose.yaml" | tr -d '"' | sort -u)
+if [ "$POSTURAS" != "none" ]; then
+  erro ERR_PROVISIONAMENTO_REDE "AUTHORIZED_FETCH ('$POSTURAS') fora de 'none' no compose: na 5.0 o padrão (actors) só serve o ator a busca assinada e a sonda da bancada não tem chave — a postura da bancada é 'none', declarada no compose"
+fi
 compose config -q >/dev/null 2>&1 \
   || erro ERR_PROVISIONAMENTO "compose inválido em $DIR/compose.yaml"
 
@@ -726,10 +742,43 @@ fi
 # não Follow que nunca materializa)
 # ----------------------------------------------------------------
 
+# As sondas deste bloco IMPRIMEM o observado —
+# código HTTP e trecho do corpo, a cada sondagem,
+# e a evidência no sucesso (ticket #77): a forma
+# antiga capturava o corpo numa variável, não
+# imprimia nada nem no sucesso nem na falha, e a
+# espera que expirava relatava «última saída da
+# sonda: (vazia)» — a resposta real (o 401 da
+# postura actors) foi descartada em silêncio por
+# 120s na tentativa 3. Espera que expira nomeia a
+# última resposta real da sonda, nunca vazio.
+trecho() {
+  # trecho <corpo>: o corpo numa linha só,
+  # cortado — o bastante pra causa ser legível
+  # no log sem despejar o documento inteiro.
+  printf '%s' "$1" | tr '\n' ' ' | head -c 200
+}
+
 webfinger_ok() {
-  local corpo
-  corpo=$(sonda "$WF_URL" 2>/dev/null) || return 1
-  printf '%s' "$corpo" | grep -q 'acct:bia@tested.local'
+  local resp corpo cod
+  resp=$(sonda -w '|HTTP:%{http_code}' \
+    "$WF_URL" 2>/dev/null) || {
+    printf 'webfinger: a sonda falhou no transporte\n'
+    return 1
+  }
+  cod=${resp##*|HTTP:}
+  corpo=${resp%|HTTP:*}
+  if [ "$cod" = "200" ] \
+    && printf '%s' "$corpo" \
+    | grep -q 'acct:bia@tested.local'; then
+    printf 'webfinger servido (HTTP 200): %s\n' \
+      "$(printf '%s' "$corpo" \
+        | jq -r '.subject // ""' 2>/dev/null)"
+    return 0
+  fi
+  printf 'webfinger ainda não: HTTP %s, corpo: %s\n' \
+    "$cod" "$(trecho "$corpo")"
+  return 1
 }
 esperar MASTODON_WEBFINGER webfinger_ok \
   "$ESPERA_TIMEOUT_PROPAGACAO" >/dev/null \
@@ -743,10 +792,26 @@ if [ -z "$ATOR_URL" ]; then
 fi
 
 ator_ok() {
-  local corpo
-  corpo=$(sonda -H 'Accept: application/activity+json' \
-    "$ATOR_URL" 2>/dev/null) || return 1
-  printf '%s' "$corpo" | grep -q 'publicKey'
+  local resp corpo cod
+  resp=$(sonda -H 'Accept: application/activity+json' \
+    -w '|HTTP:%{http_code}' "$ATOR_URL" \
+    2>/dev/null) || {
+    printf 'ator: a sonda falhou no transporte\n'
+    return 1
+  }
+  cod=${resp##*|HTTP:}
+  corpo=${resp%|HTTP:*}
+  if [ "$cod" = "200" ] \
+    && printf '%s' "$corpo" | grep -q 'publicKey'; then
+    printf 'ator servido com publicKey (HTTP 200): %s\n' \
+      "$(printf '%s' "$corpo" \
+        | jq -r '.publicKey.id // .id // ""' \
+          2>/dev/null)"
+    return 0
+  fi
+  printf 'ator ainda não: HTTP %s, corpo: %s\n' \
+    "$cod" "$(trecho "$corpo")"
+  return 1
 }
 esperar MASTODON_ATOR ator_ok \
   "$ESPERA_TIMEOUT_PROPAGACAO" >/dev/null \
@@ -760,8 +825,24 @@ if [ -z "$OUTBOX_URL" ]; then
 fi
 
 outbox_ok() {
-  [ "$(sonda_http "$OUTBOX_URL" \
-    'application/activity+json')" = "200" ]
+  local resp corpo cod
+  resp=$(sonda -H 'Accept: application/activity+json' \
+    -w '|HTTP:%{http_code}' "$OUTBOX_URL" \
+    2>/dev/null) || {
+    printf 'outbox: a sonda falhou no transporte\n'
+    return 1
+  }
+  cod=${resp##*|HTTP:}
+  corpo=${resp%|HTTP:*}
+  if [ "$cod" = "200" ]; then
+    printf 'outbox servida (HTTP 200): %s\n' \
+      "$(printf '%s' "$corpo" \
+        | jq -r '.id // ""' 2>/dev/null)"
+    return 0
+  fi
+  printf 'outbox ainda não: HTTP %s, corpo: %s\n' \
+    "$cod" "$(trecho "$corpo")"
+  return 1
 }
 esperar MASTODON_OUTBOX outbox_ok \
   "$ESPERA_TIMEOUT_PROPAGACAO" >/dev/null \

@@ -83,6 +83,26 @@ registrada nele.
   HTTP Signatures em cavage, com RFC 9421 de saída
   como fallback (o agente validador só tem cavage —
   lacuna já registrada dele, não desta frente).
+- **O documento do ator, na 5.0, só sai pra busca
+  assinada** — a superfície que a tentativa 3 da
+  rodada viva mediu e o #77 registra: o PR
+  mastodon/mastodon#40283 (na 5.0.0) criou o valor
+  `actors` pra `AUTHORIZED_FETCH` (busca de conta
+  exige assinatura válida; posts e coleções seguem
+  anônimos) e ele é o **padrão** da linha 5.0: sem
+  a knob em contrário, o GET sem assinatura no
+  ator é respondido **401**. O WebFinger é isento,
+  a API REST com token é outra superfície, e a
+  federação servidor-a-servidor não muda (os dois
+  lados assinam as buscas um do outro). Quem não
+  tem chave pra assinar é a **sonda da bancada** —
+  por isso o harness declara a knob em `none`
+  (ver «Configuração da instância»), e por isso o
+  mapa do #7, que desenhava o ator servido
+  publicamente (o comportamento pré-5.0), ficou
+  desmentido pela rodada: o stub o reproduzia, e a
+  divergência era invisível offline — a família
+  do #55 e do #64.
 
 ## Pinos (versão + digest, conferidos no registro)
 
@@ -179,7 +199,9 @@ SUT sob teste é o Mastodon como ele é entregue.
   handle e hospedagem no mesmo domínio, molde dos
   outros SUTs); `ALLOWED_PRIVATE_ADDRESSES=
   172.30.10.0/24` — **a knob da rede selada** (ver
-  abaixo); o bundle da CA da bancada montado +
+  abaixo); `AUTHORIZED_FETCH=none` no web e no
+  sidekiq — **a knob da postura de federação**
+  (ver abaixo); o bundle da CA da bancada montado +
   `SSL_CERT_FILE` no web e no sidekiq (o streaming
   não federa); segredos vindos do `.env` da rodada
   (gerados pelo provisionamento, nunca
@@ -203,6 +225,36 @@ SUT sob teste é o Mastodon como ele é entregue.
   na LAN da bancada anda — e **nenhuma outra**
   proteção é desligada: a allowlist abre só a
   faixa declarada.
+- **A postura de federação: TEM knob, e a bancada
+  a declara** — o #77. Na 5.0 o padrão de
+  `AUTHORIZED_FETCH` é `actors`: o documento do
+  ator só é servido a busca **assinada** (401 sem
+  assinatura), desenho do PR #40283 pra saber
+  quem conhece cada conta. A sonda da bancada não
+  é um servidor federado e não tem chave: com o
+  padrão, a verificação do ator do provisionamento
+  é impossível por construção — foi a morte da
+  tentativa 3 (a espera `MASTODON_ATOR` expirou
+  com a sonda descartando o 401 em silêncio). O
+  harness declara `AUTHORIZED_FETCH=none` no web
+  e no sidekiq: é a knob oficial da postura, a
+  mesma classe da allowlist ao lado — a bancada
+  configura o SUT pelas knobs dele pra operar na
+  rede selada, e o que a rodada mede (a
+  coreografia entre os dois servidores) segue
+  assinado dos dois lados, porque GtS e Mastodon
+  assinam as buscas um do outro com ou sem a
+  knob. A coerência é **preflight**, no mesmo
+  molde da subnet × allowlist: compose sem a
+  knob em `none` morre nomeado antes de qualquer
+  contêiner, não em 120s de espera vazia. E as
+  sondas do bloco de verificações **imprimem o
+  observado** (código HTTP + trecho do corpo, e a
+  evidência no sucesso): espera que expira nomeia
+  a última resposta real da sonda — `(vazia)`
+  nunca mais (o defeito irmão que o #77 nomeia:
+  `ator_ok` capturava o corpo e não imprimia
+  nada, no sucesso e na falha).
 - **Provisionamento** (`provisionar.sh`), na
   ordem, tudo com esperas nomeadas e mortes
   nomeadas:
@@ -212,7 +264,10 @@ SUT sob teste é o Mastodon como ele é entregue.
      lição do #41); o trio do pino (versão +
      digests coerentes com o compose resolvido);
      a rede canônica presente e a coerência
-     subnet × allowlist; o compose válido.
+     subnet × allowlist; a knob
+     `AUTHORIZED_FETCH=none` declarada no compose
+     (a coerência da postura, acima); o compose
+     válido.
   2. *Segredos da rodada*, por one-offs **antes
      do boot** — o Mastodon em produção **recusa
      subir** sem eles: `SECRET_KEY_BASE` e
@@ -476,7 +531,18 @@ Precisões do software real:
   contra o teto da decisão, a idempotência
   (segredos reaproveitados, conta existente sem
   recriar, token refeito só quando recusado) e a
-  classe de permissões dos artefatos montados.
+  classe de permissões dos artefatos montados. E
+  a superfície do #77: a knob
+  `AUTHORIZED_FETCH=none` como dado do compose e
+  como preflight, o stub servindo o ator sob a
+  postura medida (401 sem assinatura no padrão
+  `actors`, o documento com `none` — a postura
+  sai do compose do harness, por construção) e a
+  corrida inteira contra a postura em **drift**
+  (o servidor se comporta `actors` com o compose
+  em `none`) morrendo na espera do ator **com o
+  401 nomeado na mensagem** — a morte vazia da
+  tentativa 3 provadamente morta.
 - `tests/runner.sh` (configurações 10–12,
   ticket #69) — a seleção do SUT no executor: a
   coreografia inteira sobre os stubs com o
@@ -594,12 +660,31 @@ errada pro token certo (o registro completo
 está no #75). A correção (o cookie guardado, os
 formulários submetidos como a página os
 entregou, o stub com a superfície das três
-camadas) é o #75, **entregue neste ciclo**:
-suítes do provisionamento, do contrato, do
-driver e do runner verdes sem regressão,
+camadas) é o #75. A **tentativa 3** rodou
+pós-merge dele (main `8058bfd`): as duas
+correções da dança seguraram — a OAuth concluiu
+inteira, o token foi gravado, o WebFinger
+confirmou — e o provisionamento morreu na
+espera seguinte, `MASTODON_ATOR`, com a sonda
+vazia pelos 120s inteiros, placar 0/0/0. A
+investigação do **#77** mediu a causa no pacote
+e na fonte: na 5.0 o documento do ator só é
+servido a busca **assinada** (o padrão `actors`
+de `AUTHORIZED_FETCH`, PR #40283) — a sonda da
+bancada, sem chave, recebia 401 a cada
+sondagem, e a sonda capturava a resposta sem
+nunca imprimi-la: a espera expirou sem causa
+legível (o registro completo está no #77). A
+correção (a knob `none` declarada no harness
+com preflight de coerência, as sondas do bloco
+de verificações imprimindo o observado, o stub
+reproduzindo a superfície medida com a postura
+saindo do compose) é o #77, **entregue neste
+ciclo**: suítes do provisionamento, do contrato,
+do driver e do runner verdes sem regressão,
 mutação manual 4/4 mortos no ponto da correção
 e o `cccp check --strict` sem falha nova; a
-**tentativa 3** é a pendência que resta,
+**tentativa 4** é a pendência que resta,
 pós-merge dele. E a
 **stack final roda as duas versões** (a decisão
 do #70): a 5.0.4 primeiro, a 4.7.10 depois, com o
@@ -630,6 +715,15 @@ remendo).
   presunção que a rodada do archelon mediu errada
   (#55) e que a doc da biblioteca de referência
   desmente; a busca com resolve é a superfície.
+- **Assinar a sonda ou trocar a verificação do
+  ator pela entidade REST** (#77): a sonda não é
+  um servidor federado — dar-lhe uma chave a
+  transformaria em par da federação, e a
+  entidade de `verify_credentials`/`lookup` não
+  é o documento AP (não carrega `publicKey`):
+  provaria outra coisa com o nome desta. A
+  postura se declara pela knob do produto, e a
+  verificação segue sobre o documento servido.
 - **Mídia sem espera, "porque o P3 é pequeno"**:
   a prontidão assíncrona é a superfície medida;
   o driver espera o fato (206→200), não o

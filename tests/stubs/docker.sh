@@ -163,6 +163,18 @@
 #         mesma linha `New password: ...`: é a
 #         recuperação do token quando a senha da
 #         criação se perdeu entre corridas.
+#   E no despacho da sonda do Mastodon (ticket #77),
+#   a POSTURA de federação do mundo: o stub a extrai
+#   do compose do harness (o AUTHORIZED_FETCH
+#   declarado nele) e a entrega ao stub da API como
+#   E2E_MASTODON_STUB_AUTORIZADO — a superfície sai
+#   do mesmo arquivo que a pilha real roda, por
+#   construção; sem a knob no compose, o padrão é
+#   `actors`, o medido da 5.0.4. Um
+#   E2E_MASTODON_STUB_AUTORIZADO já presente no
+#   ambiente VENCE a extração: é o knob só-da-suíte
+#   que simula o drift de postura (o servidor se
+#   comporta diferente do que o compose declara).
 #
 # Qualquer outra chamada é erro nomeado no stderr: o stub
 # não finge o que o provisionamento não usa.
@@ -478,7 +490,23 @@ case "${1:-}" in
     if [ -n "${E2E_MASTODON_STUB_CURL:-}" ] \
       && [ -n "${E2E_MASTODON_STUB_DIR:-}" ]; then
       case $ARQ_COMPOSE in
-        "$E2E_MASTODON_STUB_DIR"/*) CURL_STUB=$E2E_MASTODON_STUB_CURL ;;
+        "$E2E_MASTODON_STUB_DIR"/*)
+          CURL_STUB=$E2E_MASTODON_STUB_CURL
+          # a postura de federação do mundo sai do
+          # compose DESTE harness (ticket #77): o
+          # AUTHORIZED_FETCH declarado nele é a
+          # superfície que o stub da API serve; sem
+          # a knob, o padrão medido da 5.0.4
+          # (`actors`). Um valor já presente no
+          # ambiente vence — é o knob só-da-suíte
+          # do drift de postura.
+          if [ -z "${E2E_MASTODON_STUB_AUTORIZADO:-}" ]; then
+            postura_af=$(sed -n \
+              's/.*AUTHORIZED_FETCH: *//p' \
+              "$ARQ_COMPOSE" | head -n 1 | tr -d '"')
+            export E2E_MASTODON_STUB_AUTORIZADO=${postura_af:-actors}
+          fi
+          ;;
       esac
     fi
     if [ -z "$CURL_STUB" ]; then
