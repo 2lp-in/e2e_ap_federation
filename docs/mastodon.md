@@ -17,10 +17,11 @@ completo da superfície (documentação oficial, fonte
 da release, compose oficial, fonte da CLI) está no
 ticket #7 (comentário 25156); aqui mora a parte
 permanente. A integração com o executor
-(`runner/rodada.sh`, SUT selecionável) é o ticket
-#69, filho B do #7 — **não** é este ticket. A
-decisão de limites (teto e janela) é o ticket #70,
-fechado com a decisão da Lumen registrada nele.
+(`runner/rodada.sh`, `E2E_SUT=mastodon`) é o ticket
+#69, filho B do #7, e mora na seção «Executor»
+abaixo. A decisão de limites (teto e janela) é o
+ticket #70, fechado com a decisão da Lumen
+registrada nele.
 
 ## O software, como ele é
 
@@ -418,21 +419,99 @@ Precisões do software real:
   (segredos reaproveitados, conta existente sem
   recriar, token refeito só quando recusado) e a
   classe de permissões dos artefatos montados.
+- `tests/runner.sh` (configurações 10–12,
+  ticket #69) — a seleção do SUT no executor: a
+  coreografia inteira sobre os stubs com o
+  placar 11/0/0, o provisionamento real conjunto
+  (a fiação da CA, os logs antes da derrubada, o
+  pacote sem o token nem os segredos da
+  instância) e os tetos/janela do #70 afirmados
+  no orçamento do runner, com os pinos dos dois
+  lados das fronteiras de RAM.
 
 ## Executor (`runner/rodada.sh`, ticket #69)
 
-Fora deste ticket: o SUT `mastodon` selecionável
-no executor (`E2E_SUT=mastodon`) é o filho B do
-#7. Sem ele, não há rodada viva — a coreografia
-roda offline nas suítes acima, e a seleção no
-runner é a peça seguinte, no molde do #50.
+A rodada GoToSocial × Mastodon é a mesma
+coreografia das outras, com o SUT selecionado
+pelo ambiente — a forma integrada é:
+
+```sh
+E2E_SUT=mastodon E2E_RUN_ID=<id-da-rodada> \
+  runner/rodada.sh
+```
+
+- `E2E_SUT=mastodon` escolhe o SUT; sem a
+  variável, o padrão é `trama` e o comportamento
+  é **idêntico** ao da rodada inaugural — a
+  seleção não muda nada dos caminhos do Trama e
+  do archelon (as configurações antigas da suíte
+  do runner provam). Valor desconhecido morre
+  nomeado (`ERR_BANCADA_CONFIG`) nas
+  pré-checagens, antes de subir qualquer
+  contêiner.
+- O que a seleção troca, e só isso: o diretório
+  do harness do SUT (`E2E_MASTODON_DIRETORIO`),
+  o provisionamento chamado (o deste harness,
+  com a âncora `E2E_MASTODON_DRIVER` e a CA do
+  GoToSocial como extra do bundle), o wrapper
+  `drv-b` do pacote (prefixo `E2E_MASTODON_*`,
+  token resolvido do `.env` do harness na
+  invocação — a tranca do #37), as chaves da
+  varredura de segredo do pacote (o token e os
+  segredos da instância que o provisionamento
+  gera no `.env` — `SECRET_KEY_BASE`,
+  `OTP_SECRET`, a chave privada VAPID, a senha
+  do banco e as três de cifragem; a senha da bia
+  nunca pousa em arquivo, então não há o que
+  varrer dela), o nome do log do SUT no pacote
+  (`mastodon.log`), a ordem da derrubada (o SUT
+  antes do GoToSocial, a régua do #41) e o
+  nome/versão do SUT em `rodada.json` e na linha
+  da tabela (padrão: `Mastodon` e a linha pinada
+  lida do `.env`/`env.example` do harness — a
+  5.0.4 agora, a 4.7.10 na rodada dela;
+  `E2E_SUT_NOME`/`E2E_SUT_VERSAO` continuam
+  vencendo quando passados).
+- **Os tetos do #70 entram no orçamento do
+  runner pra esta configuração**: o teto do
+  conjunto que a pré-checagem afirma
+  (`ERR_BANCADA_SEM_JANELA` abaixo de teto +
+  1 GiB de reserva) é **3072 MiB** com o
+  Mastodon selecionado — não os 1024 MiB dos
+  SUTs leves, que são a linha do GoToSocial na
+  SPEC. A soma dos cinco serviços (2944 MiB /
+  2,00 CPU) cabe nesse teto e não cabe no
+  antigo, e a suíte do runner o afirma como
+  dado: a soma lida do compose versionado, o
+  teto que o runner aplica a esta configuração
+  e a janela de boot do provisionamento (600s,
+  em minutos — não os 180s da lib) são
+  verificações nomeadas, não folga silenciosa.
+  `E2E_TETO_CONJUNTO_MB` continua vencendo
+  quando passado.
+- A fiação conjunta é a mesma: a CA do SUT é
+  anexada ao bundle do GoToSocial com restart e
+  a espera nomeada do boot
+  (`GTS_REINICIO_CONJUNTO`, ticket #45) — quem
+  reinicia paga a espera, com qualquer SUT.
+- O veredito honesto esperado da configuração
+  offline (drivers reais sobre os stubs): a
+  coreografia inteira passa, porque o Mastodon
+  declara as 13 operações — como o archelon e
+  diferente da rodada do Trama, onde os passos
+  2–9 caem nomeados pela lacuna do
+  lumen/trama#101. Quem decide é a suíte
+  (`tests/runner.sh`, configurações do
+  Mastodon), e a rodada viva é quem confirma
+  contra os softwares de verdade.
 
 ## Pendência nomeada: a rodada viva (pós-merge, via AGY)
 
 A rodada viva GoToSocial × Mastodon é pendência
 separada, como em todos os SUTs: veículo
-tulipa-infra próprio, pós-merge deste PR **e** do
-PR do #69, pedida pela conversa da bancada. E a
+tulipa-infra próprio, pós-merge do PR do #68
+(filho A, já mergeado) e deste, do #69, pedida
+pela conversa da bancada. E a
 **stack final roda as duas versões** (a decisão
 do #70): a 5.0.4 primeiro, a 4.7.10 depois, com o
 mesmo harness — cada rodada com o seu pacote de

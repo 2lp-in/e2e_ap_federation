@@ -8,6 +8,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Mastodon selecionável no runner (#69, filho B
+  do #7): `E2E_SUT=mastodon` no
+  `runner/rodada.sh`, no molde do archelon (#50)
+  — a coreografia padrão roda GoToSocial ×
+  Mastodon compondo `servidores/mastodon/` +
+  `drivers/mastodon/` + o corpus canônico, e o
+  pacote nomeia o SUT pelos padrões do runner
+  (Mastodon e a linha pinada do harness). Os
+  tetos da decisão do #70 entram no orçamento
+  que o runner afirma pra esta configuração: o
+  teto do conjunto é padrão por SUT — 3072 MiB
+  pro Mastodon (a soma dos cinco serviços, 2944
+  MiB / 2,00 CPU, cabe nele e não no envelope de
+  1024 MiB dos SUTs leves, que seguem no deles)
+  — e a suíte do runner o afirma como dado, com
+  as sondas dos dois lados das duas fronteiras
+  (teto + 1 GiB de reserva) e a janela de boot
+  de 600s do provisionamento. A suíte ganha as
+  configurações do Mastodon (drivers reais sobre
+  os stubs com a coreografia inteira verde —
+  11/0/0, como o archelon — e o provisionamento
+  real conjunto, com a varredura do pacote
+  cobrindo o token e os segredos da instância):
+  156 verificações, sem regressão nas
+  existentes, e a tabela de
+  interoperabilidade NÃO muda — a linha do
+  Mastodon nasce da rodada viva, pendência
+  separada pós-merge (veículo tulipa-infra
+  próprio).
 - Mastodon como SUT da bancada (#68, filho A do
   #7; a decisão de limites é o #70): harness em
   `servidores/mastodon/` e driver em
