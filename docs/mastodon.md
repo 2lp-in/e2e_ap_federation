@@ -419,6 +419,15 @@ Precisões do software real:
   (segredos reaproveitados, conta existente sem
   recriar, token refeito só quando recusado) e a
   classe de permissões dos artefatos montados.
+- `tests/runner.sh` (configurações 10–12,
+  ticket #69) — a seleção do SUT no executor: a
+  coreografia inteira sobre os stubs com o
+  placar 11/0/0, o provisionamento real conjunto
+  (a fiação da CA, os logs antes da derrubada, o
+  pacote sem o token nem os segredos da
+  instância) e os tetos/janela do #70 afirmados
+  no orçamento do runner, com os pinos dos dois
+  lados das fronteiras de RAM.
 
 ## Executor (`runner/rodada.sh`, ticket #69)
 
