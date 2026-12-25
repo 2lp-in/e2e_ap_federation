@@ -9,9 +9,12 @@ harness (`servidores/pixelfed/`) e o driver
 superfície **medida** no mapa do #8 (comentário 25637 daquele
 ticket: a leitura da fonte da tag v0.15.2, arquivo a arquivo).
 
-A integração com o runner é o filho B (#83), e a **rodada viva
-espera a decisão do #84** (a barreira da rede selada, seção
-própria abaixo) — harness e driver nascem sem bypass nenhum.
+A integração com o runner é o filho B (#83) e mora na
+seção «Executor» abaixo; a **rodada viva espera a decisão
+do #84** (a barreira da rede selada, seção própria
+abaixo) — harness e driver nascem sem bypass nenhum, e a
+integração com o runner não muda isso: ela roda sobre os
+stubs, como nos filhos B anteriores.
 
 ## O software, como ele é
 
@@ -273,6 +276,15 @@ federa — e isso é registro, não bloqueio deste filho.
   classe pesada, a dança na ordem com a sessão regenerada
   mantida, a conta trancada morrendo nomeada, a senha que
   não pousa em arquivo, a idempotência.
+- `tests/runner.sh` (configurações 13–15, ticket #83) —
+  a seleção do SUT no executor: a coreografia inteira
+  sobre os stubs com o placar que a declaração promete
+  (5/0/6 — a seção «Executor»), o provisionamento real
+  conjunto (a fiação da CA, os logs antes da derrubada,
+  o pacote sem o token nem os segredos da instância) e
+  os tetos da classe pesada afirmados no orçamento do
+  runner, com os pinos dos dois lados da fronteira
+  de RAM.
 - O stub `tests/stubs/pixelfed-curl.sh` reproduz a
   semântica **medida**: a recusa 403 do post de topo sem
   mídia, o spoiler que só cola com `sensitive`, a busca v2
@@ -296,15 +308,98 @@ regressão; mutação manual nos pontos críticos com
 declaração, a sessão velha sobrevivendo ao login e a
 afirmação do `locked` desligada).
 
-## Pendência nomeada: a rodada viva (filho B + decisão do #84)
+## Executor (`runner/rodada.sh`, ticket #83)
 
-Com o merge deste filho, a integração com o runner é o
-**#83**. A rodada viva (GoToSocial × Pixelfed, coreografia
-de 11 passos da SPEC-001) espera **também** a decisão do
-**#84** sobre a barreira — sem ela, os passos de federação
-não têm como passar, e fingir o contrário não é opção. O
-placar e a linha da tabela de interoperabilidade nascem do
-pacote da rodada, nunca desta documentação.
+A rodada GoToSocial × Pixelfed é a mesma coreografia
+das outras, com o SUT selecionado pelo ambiente — a
+forma integrada é:
+
+```sh
+E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
+  runner/rodada.sh
+```
+
+- `E2E_SUT=pixelfed` escolhe o SUT; sem a variável, o
+  padrão é `trama` e o comportamento é **idêntico** ao
+  da rodada inaugural — a seleção não muda nada dos
+  caminhos do Trama, do archelon e do Mastodon (as
+  configurações antigas da suíte do runner provam).
+  Valor desconhecido morre nomeado
+  (`ERR_BANCADA_CONFIG`) nas pré-checagens, antes de
+  subir qualquer contêiner.
+- O que a seleção troca, e só isso: o diretório do
+  harness do SUT (`E2E_PIXELFED_DIRETORIO`), o
+  provisionamento chamado (o deste harness, com a
+  âncora `E2E_PIXELFED_DRIVER` e a CA do GoToSocial
+  como extra do bundle), o wrapper `drv-b` do pacote
+  (prefixo `E2E_PIXELFED_*`, token resolvido do `.env`
+  do harness na invocação — a tranca do #37), as
+  chaves da varredura de segredo do pacote (o token e
+  os segredos da instância que o provisionamento gera
+  no `.env` — o `APP_KEY` e as senhas do MySQL, do
+  banco e do root; a senha da bia nunca pousa em
+  arquivo, então não há o que varrer dela), o nome do
+  log do SUT no pacote (`pixelfed.log`), a ordem da
+  derrubada (o SUT antes do GoToSocial, a régua do
+  #41) e o nome/versão do SUT em `rodada.json` e na
+  linha da tabela (padrão: `Pixelfed` e a linha
+  pinada lida do `.env`/`env.example` do harness —
+  0.15.2; `E2E_SUT_NOME`/`E2E_SUT_VERSAO` continuam
+  vencendo quando passados).
+- **Os tetos da classe pesada entram no orçamento
+  do runner pra esta configuração**: o teto do
+  conjunto que a pré-checagem afirma
+  (`ERR_BANCADA_SEM_JANELA` abaixo de teto + 1 GiB
+  de reserva) é **3072 MiB** com o Pixelfed
+  selecionado — não os 1024 MiB dos SUTs leves. A
+  soma dos cinco serviços do produto (3072 MiB /
+  1,90 CPU, a tabela da seção «Tetos e janela») é
+  exatamente esse teto e não cabe no envelope
+  antigo, e a suíte do runner o afirma como dado: a
+  soma lida do compose versionado, o teto que o
+  runner aplica a esta configuração e a janela de
+  boot do provisionamento (600s, em minutos — não
+  os 180s da lib) são verificações nomeadas, não
+  folga silenciosa. `E2E_TETO_CONJUNTO_MB` continua
+  vencendo quando passado.
+- A fiação conjunta é a mesma: a CA do SUT é
+  anexada ao bundle do GoToSocial com restart e a
+  espera nomeada do boot (`GTS_REINICIO_CONJUNTO`,
+  ticket #45) — quem reinicia paga a espera, com
+  qualquer SUT.
+- O veredito honesto esperado da configuração
+  offline (drivers reais sobre os stubs) **não é o
+  placar cheio**: o driver do Pixelfed declara 12
+  das 13 operações, com o `postar` fora pela
+  divergência nº 1 — então os passos 0–3 passam, o
+  passo 4 é **não suportado** nomeado (operação
+  `postar` não declarada pelo lado do SUT), os
+  passos 5–9 herdam o veredito nomeado como
+  dependentes dele e o passo 10 (a derrubada)
+  passa: **5 passam / 0 falham / 6 não suportados**,
+  rodada SEM FALHAS — «não suportado» é veredito
+  com nota da SPEC-001, não reprovação. É o que a
+  declaração promete, nomeado na configuração da
+  suíte (`tests/runner.sh`, configurações do
+  Pixelfed): nenhum placar inflado, nenhum passo
+  forçado por fora do portão do contrato.
+- A integração roda sobre os stubs e **não toca na
+  barreira da rede selada**: nenhum bypass entra
+  aqui. A rodada viva segue esperando a decisão do
+  **#84** — sem ela, os passos de federação contra
+  o software de verdade não têm como passar, e o
+  veredito offline é a promessa do instrumento, não
+  a prova viva.
+
+## Pendência nomeada: a rodada viva (decisão do #84)
+
+Com os filhos A (#82) e B (#83) mergeados, a rodada
+viva (GoToSocial × Pixelfed, coreografia de 11 passos
+da SPEC-001) espera **só** a decisão do **#84** sobre
+a barreira — sem ela, os passos de federação não têm
+como passar, e fingir o contrário não é opção. O
+placar e a linha da tabela de interoperabilidade
+nascem do pacote da rodada, nunca desta documentação.
 
 ## Decisões recusadas
 

@@ -78,11 +78,13 @@
 #                       trama (o padrão — sem a
 #                       variável, o comportamento é o
 #                       da rodada inaugural),
-#                       archelon (ticket #50) ou
-#                       mastodon (ticket #69); outro
+#                       archelon (ticket #50),
+#                       mastodon (ticket #69) ou
+#                       pixelfed (ticket #83); outro
 #                       valor é ERR_BANCADA_CONFIG
 #   E2E_GTS_DIRETORIO / E2E_TRAMA_DIRETORIO /
-#   E2E_ARCHELON_DIRETORIO / E2E_MASTODON_DIRETORIO
+#   E2E_ARCHELON_DIRETORIO / E2E_MASTODON_DIRETORIO /
+#   E2E_PIXELFED_DIRETORIO
 #                       os harnesses (padrão: os do repo)
 #   E2E_DRV_A / E2E_DRV_B
 #                       os drivers prontos (padrão: o
@@ -100,11 +102,15 @@
 #                       o teto do conjunto (padrão
 #                       por SUT: 1024 pros leves — a
 #                       linha do GoToSocial na tabela
-#                       da SPEC — e 3072 pro Mastodon,
-#                       o teto da rodada da decisão do
-#                       ticket #70, sob o qual a soma
-#                       dos cinco serviços dele, 2944
-#                       MiB, cabe) e a RAM livre medida
+#                       da SPEC — e 3072 pros pesados:
+#                       o Mastodon, pelo teto da
+#                       rodada da decisão do ticket
+#                       #70, sob o qual a soma dos
+#                       cinco serviços dele, 2944 MiB,
+#                       cabe; e o Pixelfed, cuja soma
+#                       dos cinco serviços é o próprio
+#                       teto, 3072 MiB — ticket #83) e
+#                       a RAM livre medida
 #                       (o padrão lê o /proc/meminfo;
 #                       o override é dos testes)
 #   E2E_TIMEOUT_PROPAGACAO / _CONTAGEM / _NEGATIVO /
@@ -132,12 +138,12 @@ GTS_DIR=${E2E_GTS_DIRETORIO:-$RAIZ/servidores/gotosocial}
 TRAMA_DIR=${E2E_TRAMA_DIRETORIO:-$RAIZ/servidores/trama}
 CORPUS_DIR=${E2E_CORPUS_DIR:-$RAIZ/corpus}
 
-# o SUT selecionado (tickets #50 e #69): tudo que é
-# do SUT — diretório, nome padrão, driver, segredos,
-# log, teto do conjunto — deriva daqui; o resto do
-# executor é o mesmo pros três. Sem E2E_SUT, o SUT
-# é o Trama e o caminho é o da rodada inaugural,
-# sem desvio.
+# o SUT selecionado (tickets #50, #69 e #83): tudo
+# que é do SUT — diretório, nome padrão, driver,
+# segredos, log, teto do conjunto — deriva daqui; o
+# resto do executor é o mesmo pros quatro. Sem
+# E2E_SUT, o SUT é o Trama e o caminho é o da
+# rodada inaugural, sem desvio.
 SUT=${E2E_SUT:-trama}
 case $SUT in
   trama)
@@ -160,8 +166,19 @@ case $SUT in
     # a pré-checagem afirma pra esta configuração
     TETO_PADRAO_MB=3072
     ;;
+  pixelfed)
+    SUT_DIR=${E2E_PIXELFED_DIRETORIO:-$RAIZ/servidores/pixelfed}
+    SUT_NOME_PADRAO=Pixelfed
+    # a classe pesada, como o Mastodon: a pilha do
+    # Pixelfed não cabe no envelope dos SUTs leves
+    # (a soma dos cinco serviços do produto é o
+    # próprio teto, 3072 MiB — docs/pixelfed.md);
+    # o teto é o que a pré-checagem afirma pra
+    # esta configuração
+    TETO_PADRAO_MB=3072
+    ;;
   *)
-    printf 'ERR_BANCADA_CONFIG: E2E_SUT desconhecido: %s (esperado trama, archelon ou mastodon)\n' \
+    printf 'ERR_BANCADA_CONFIG: E2E_SUT desconhecido: %s (esperado trama, archelon, mastodon ou pixelfed)\n' \
       "$SUT" >&2
     exit 2
     ;;
@@ -279,6 +296,15 @@ provisiona() {
         || erro ERR_BANCADA_PROVISIONAMENTO \
           "o provisionamento do Mastodon falhou (log no pacote)"
       ;;
+    pixelfed)
+      E2E_PIXELFED_DIRETORIO=$SUT_DIR \
+        E2E_PIXELFED_DRIVER=$RAIZ/drivers/pixelfed/driver.sh \
+        E2E_BANCADA_CA_EXTRA=$GTS_DIR/.bancada/ca-raiz.crt \
+        bash "$SUT_DIR/provisionar.sh" \
+        >>"$PACOTE/logs/provisionamento.log" 2>&1 \
+        || erro ERR_BANCADA_PROVISIONAMENTO \
+          "o provisionamento do Pixelfed falhou (log no pacote)"
+      ;;
   esac
   # e o test server valida o SUT: a CA do SUT entra
   # no arquivo de confiança do daemon do GoToSocial,
@@ -358,6 +384,16 @@ export E2E_MASTODON_CURL=$SUT_DIR/.bancada/curl-bancada.sh
 exec $RAIZ/drivers/mastodon/driver.sh "\$@"
 EOF
       ;;
+    pixelfed)
+      cat >"$PACOTE/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_PIXELFED_URL=https://tested.local
+export E2E_PIXELFED_TOKEN=\$(sed -n 's/^E2E_PIXELFED_TOKEN=//p' "$SUT_DIR/.env" | tail -n 1)
+export E2E_PIXELFED_ESTADO=$PACOTE/estado-b
+export E2E_PIXELFED_CURL=$SUT_DIR/.bancada/curl-bancada.sh
+exec $RAIZ/drivers/pixelfed/driver.sh "\$@"
+EOF
+      ;;
   esac
   chmod +x "$PACOTE/bin/drv-a" "$PACOTE/bin/drv-b"
   DRV_A=$PACOTE/bin/drv-a
@@ -396,12 +432,18 @@ varre_pacote() {
   # cifragem, a chave privada VAPID e a senha do
   # banco interno — a senha da bia nunca pousa em
   # arquivo, então não há o que varrer dela:
-  # docs/mastodon.md)
+  # docs/mastodon.md); o Pixelfed, o token e os
+  # segredos da instância que o provisionamento
+  # gera no host pro .env (o APP_KEY do Laravel e
+  # as senhas do MySQL, do banco e do root — a
+  # senha da bia também nunca pousa em arquivo:
+  # docs/pixelfed.md)
   local chaves_sut
   case $SUT in
     trama) chaves_sut="E2E_TRAMA_TOKEN E2E_TRAMA_SENHA_BIA" ;;
     archelon) chaves_sut="E2E_ARCHELON_TOKEN" ;;
     mastodon) chaves_sut="E2E_MASTODON_TOKEN E2E_MASTODON_SECRET_KEY_BASE E2E_MASTODON_OTP_SECRET E2E_MASTODON_VAPID_PRIVATE_KEY E2E_MASTODON_DB_SENHA E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" ;;
+    pixelfed) chaves_sut="E2E_PIXELFED_TOKEN E2E_PIXELFED_APP_KEY E2E_PIXELFED_DB_SENHA E2E_PIXELFED_DB_SENHA_ROOT" ;;
   esac
   for chave in $chaves_sut; do
     valor=$(le_env "$SUT_DIR/.env" "$chave")
@@ -898,7 +940,9 @@ versao_sut() {
   # primeira rodada); o Mastodon, a linha pinada
   # do .env do harness, na mesma forma (o pino é
   # parâmetro: a linha da rodada é a que o .env
-  # declara — 5.0.4 ou 4.7.10, ticket #70)
+  # declara — 5.0.4 ou 4.7.10, ticket #70); o
+  # Pixelfed, a linha pinada do .env do harness,
+  # na mesma forma (0.15.2, ticket #83)
   case $SUT in
     trama) versao_trama ;;
     archelon)
@@ -913,6 +957,13 @@ versao_sut() {
       v=$(le_env "$SUT_DIR/.env" E2E_MASTODON_VERSAO)
       [ -n "$v" ] || v=$(le_env "$SUT_DIR/env.example" E2E_MASTODON_VERSAO)
       [ -n "$v" ] || v=${E2E_MASTODON_VERSAO:-?}
+      printf '%s' "$v"
+      ;;
+    pixelfed)
+      local v
+      v=$(le_env "$SUT_DIR/.env" E2E_PIXELFED_VERSAO)
+      [ -n "$v" ] || v=$(le_env "$SUT_DIR/env.example" E2E_PIXELFED_VERSAO)
+      [ -n "$v" ] || v=${E2E_PIXELFED_VERSAO:-?}
       printf '%s' "$v"
       ;;
   esac
