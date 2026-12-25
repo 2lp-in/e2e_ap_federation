@@ -82,7 +82,13 @@
 #     de aprovar pelo discriminador medido (o que
 #     NÃO carrega _method). A fonte do
 #     provisionamento é guardada contra o casamento
-#     literal de action presumido.
+#     literal de action presumido. Mutação manual
+#     nos pontos críticos: 5/5 mortos (o casamento
+#     exato de volta, a submissão sem o
+#     discriminador, o stub de volta aos actions
+#     relativos, o stub com o aprovar primeiro, o
+#     grep literal de volta ao passo do
+#     consentimento); controle verde.
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
@@ -730,7 +736,7 @@ pos_aprovar=$(printf '%s' "$pagina" \
 if [ "$n_forms" -eq 2 ] \
   && printf '%s' "$pagina" | grep -q 'name="auth_token"' \
   && printf '%s' "$pagina" \
-    | grep -q 'action="https://tested.local/logout"' \
+  | grep -q 'action="https://tested.local/logout"' \
   && [ -n "$pos_metodo" ] && [ -n "$pos_aprovar" ] \
   && [ "$pos_metodo" -lt "$pos_aprovar" ]; then
   ok "a página de consentimento é a medida da tag: actions absolutos, negar (com _method) antes do aprovar, logout presente"
