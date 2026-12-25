@@ -270,7 +270,11 @@ de pé. Nos outros harnesses a classe não aparece nesta
 forma: archelon e trama não rodam artisan, e GtS e
 Mastodon rodam CLIs próprias (`gotosocial`/`tootctl`)
 por `compose run`, sem prompt Symfony por padrão neste
-caminho.
+caminho. A correção fechou com a bateria inteira
+verde (as 19 suítes, o runner incluído), a suíte de
+provisionamento em 36 verificações e mutação manual
+6/6 mortos sobre a flag explícita, as três peças do
+cinto e o modelo do stub.
 
 ## Tetos e janela
 
@@ -515,7 +519,11 @@ de terceiro, seguro só pela rede sem saída).
   mantida, a conta trancada morrendo nomeada, a senha que
   não pousa em arquivo, a idempotência, a superfície de
   saúde medida pinada (o `/up` 404 do stub e a coerência
-  sonda de boot × `HEALTHCHECK_PATH` do compose).
+  sonda de boot × `HEALTHCHECK_PATH` do compose), a
+  forma não interativa dos one-offs pinada (o
+  `--provider=users` e o cinto do `oneoff()`, com o
+  stub modelando a pergunta do Passport que morre em
+  segundos no EOF).
 - `tests/runner.sh` (configurações 13–15, ticket #83) —
   a seleção do SUT no executor: a coreografia inteira
   sobre os stubs com o placar que a declaração promete
