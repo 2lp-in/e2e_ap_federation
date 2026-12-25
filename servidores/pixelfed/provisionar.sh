@@ -649,7 +649,8 @@ campos_formulario() {
 
 submete_formulario() {
   # submete_formulario <jar> <html> <caminho>
-  # <sem_metodo|-> <cabec|-> [campo=valor ...]:
+  # <sem_metodo|-> <cabec|-> <corpo|->
+  # [campo=valor ...]:
   # POST no action RENDERIZADO do formulário
   # selecionado em <html>, com os campos ocultos
   # dele, mais os campos extras (as credenciais
@@ -660,13 +661,16 @@ submete_formulario() {
   # host é morte nomeada — a dança posta onde a
   # página da instância manda, nunca pra fora da
   # bancada. Imprime o código HTTP; com <cabec>,
-  # os cabeçalhos da resposta pousam nesse arquivo
-  # (o Location da aprovação). Formulário sem o
-  # `_token` do Laravel é morte nomeada aqui: a
-  # dança não posta formulário sem ele (sem ele é
-  # 419 certo).
+  # os cabeçalhos da resposta pousam nesse arquivo;
+  # com <corpo>, o corpo da resposta pousa nesse
+  # arquivo (é dele que a aprovação OOB entrega o
+  # código — a seção do #97, abaixo). Formulário
+  # sem o `_token` do Laravel é morte nomeada
+  # aqui: a dança não posta formulário sem ele
+  # (sem ele é 419 certo).
   local jar=$1 html=$2 caminho=$3 modo=$4 cabec=$5
-  shift 5
+  local corpo=$6
+  shift 6
   local campos acao url args=() linha extra cod
   if [ "$modo" = "sem_metodo" ]; then
     campos=$(campos_formulario "$html" "$caminho" sem_metodo)
@@ -706,8 +710,13 @@ EOF
   if [ "$cabec" != "-" ]; then
     opcoes+=(-D "$cabec")
   fi
-  opcoes+=("${args[@]}" -o /dev/null
-    -w '%{http_code}' "$url")
+  opcoes+=("${args[@]}")
+  if [ "$corpo" != "-" ]; then
+    opcoes+=(-o "$corpo")
+  else
+    opcoes+=(-o /dev/null)
+  fi
+  opcoes+=(-w '%{http_code}' "$url")
   cod=$(sonda "${opcoes[@]}" 2>/dev/null) || cod="000"
   printf '%s' "$cod"
 }
@@ -716,8 +725,8 @@ danca_oauth() {
   # dança_oauth <senha>: roda a dança inteira e
   # imprime o access token obtido.
   local senha=$1 jar=$ESTADO/cookies.txt
-  local cabec=$ESTADO/cabecalhos.txt
-  rm -f "$jar" "$cabec"
+  local corpo=$ESTADO/resposta-aprovacao.json
+  rm -f "$jar" "$corpo"
   # 1. o app da bancada (POST /api/v1/apps, sem auth)
   local resp_app cid cseg
   resp_app=$(sonda -sS -X POST \
@@ -755,7 +764,7 @@ danca_oauth() {
     https://tested.local/login 2>/dev/null) \
     || erro ERR_PROVISIONAMENTO_OAUTH "a página de login falhou (transporte)"
   cod=$(submete_formulario "$jar" \
-    "$pagina_login" '/login' - - \
+    "$pagina_login" '/login' - - - \
     "email=$EMAIL" "password=$senha")
   if [ "$cod" != "302" ]; then
     erro ERR_PROVISIONAMENTO_OAUTH "o login devolveu HTTP $cod (esperado 302)"
@@ -782,9 +791,23 @@ danca_oauth() {
     erro ERR_PROVISIONAMENTO_OAUTH "o authorize não devolveu a página de consentimento"
   fi
   # 5. a aprovação: POST no action renderizado do
-  # formulário de aprovar → 302 com o código no
-  # Location (a URN oob o carrega). O POST submete
-  # o formulário de consentimento como a página o
+  # formulário de aprovar → 200 com o código em
+  # JSON no CORPO. O approve NÃO é o do Passport:
+  # é o controlador próprio do produto
+  # (OobAuthorizationController), e pro
+  # redirect_uri OOB — a URN que esta dança
+  # registra no app e pede no authorize — ele
+  # responde JSON ({code, state}), sem redirect; o
+  # 302 com o código no Location é a forma do
+  # Passport padrão, que esse controlador
+  # sobrescreve (medido na tag, #97 — presumir o
+  # 302 foi a morte da tentativa 5: o código
+  # chegou no corpo do 200 e a dança o descartou).
+  # A forma tolerada é a medida, não as duas: o
+  # ramo OOB é o único alcançável deste
+  # controlador pra dança que fixa a URN, e outra
+  # forma é deriva nomeada. O POST submete o
+  # formulário de consentimento como a página o
   # entregou: os campos ocultos DO formulário de
   # APROVAR (o `_token` da sessão, o `auth_token`
   # do Passport deste pedido, e os parâmetros como
@@ -795,15 +818,14 @@ danca_oauth() {
   # (sem_metodo); submeter o errado é
   # access_denied, não código.
   cod=$(submete_formulario "$jar" \
-    "$pagina" '/oauth/authorize' sem_metodo "$cabec")
-  if [ "$cod" != "302" ]; then
-    erro ERR_PROVISIONAMENTO_OAUTH "a aprovação devolveu HTTP $cod (esperado 302)"
+    "$pagina" '/oauth/authorize' sem_metodo - "$corpo")
+  if [ "$cod" != "200" ]; then
+    erro ERR_PROVISIONAMENTO_OAUTH "a aprovação devolveu HTTP $cod (esperado 200 — a forma OOB medida da tag: o código em JSON no corpo)"
   fi
   local codigo
-  codigo=$(sed -n 's/^[Ll]ocation: .*code=//p' "$cabec" \
-    | head -n 1 | tr -d '\r\n ')
+  codigo=$(jq -r '.code // ""' "$corpo" 2>/dev/null)
   if [ -z "$codigo" ]; then
-    erro ERR_PROVISIONAMENTO_OAUTH "a aprovação não devolveu código no Location"
+    erro ERR_PROVISIONAMENTO_OAUTH "a aprovação não devolveu código no corpo JSON"
   fi
   # 6. a troca do código pelo token
   local resp_tok
