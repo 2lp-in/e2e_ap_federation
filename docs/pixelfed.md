@@ -10,11 +10,14 @@ superfície **medida** no mapa do #8 (comentário 25637 daquele
 ticket: a leitura da fonte da tag v0.15.2, arquivo a arquivo).
 
 A integração com o runner é o filho B (#83) e mora na
-seção «Executor» abaixo; a **rodada viva espera a decisão
-do #84** (a barreira da rede selada, seção própria
-abaixo) — harness e driver nascem sem bypass nenhum, e a
-integração com o runner não muda isso: ela roda sobre os
-stubs, como nos filhos B anteriores.
+seção «Executor» abaixo. A **barreira da rede selada**
+(seção própria abaixo) se resolveu sem bypass nenhum:
+a decisão do **#84** foi renumerar a rede selada pra
+faixa global, e a implementação é o **#86** — a rodada
+viva vem depois do merge dele. Harness e driver nascem
+sem bypass nenhum, e a integração com o runner não
+muda isso: ela roda sobre os stubs, como nos filhos B
+anteriores.
 
 ## O software, como ele é
 
@@ -80,7 +83,8 @@ em silêncio para caber.
 `provisionar.sh`, no molde dos outros harnesses:
 
 - Rede selada da bancada como **externa** (dona: o harness do
-  GoToSocial), subnet canônica `172.30.10.0/24`; rede interna
+  GoToSocial), subnet canônica `45.148.10.0/24` (a faixa
+  global do #84/#86); rede interna
   própria (`pixelfed-interna`, `internal: true`) só para
   db/redis e os três processos PHP. Nenhuma porta publicada.
 - A **CA da bancada entra nos três processos PHP** (app,
@@ -252,10 +256,26 @@ O precedente de setembro foi remendo no SUT (desligar o
 nenhum**: harness e driver nascem com a barreira declarada.
 As superfícies que o provisionamento afirma são servidas
 pelo SUT a quem pede de dentro da rede selada — a barreira
-só morde a federação SUT→par. A **rodada viva espera a
-decisão do #84**: (a) bypass explícito registrado, (b) spike
-sem remendo, ou (c) outra saída. Sem a decisão, a rodada não
-federa — e isso é registro, não bloqueio deste filho.
+só morde a federação SUT→par.
+
+**A resolução (decisão do #84, implementação do #86):**
+a saída foi a terceira, desenhada pela Lumen — *mudar a
+faixa*. A medição registrada no #84 provou na fonte da
+0.15.2 que o único julgamento sobre o par é o
+`isPublicIp()` sobre os IPs resolvidos, e que o fetch
+fixa a conexão nesses mesmos IPs (`CURLOPT_RESOLVE`):
+não há caminho em que a validação veja uma coisa e o
+fetch conecte noutra. A rede selada da bancada foi
+renumerada pra faixa **global** `45.148.10.0/24`
+(alocação RIPE, sem anúncio nosso, sem rota pra fora —
+a rede segue `internal: true` e o passo 0 prova o
+vazamento impossível a cada rodada): o Pixelfed
+enxerga IP global e federa **com o SUT intocado** —
+sem bypass, sem remendo, sem knob. As faixas de
+documentação (TEST-NET) foram medidas e rejeitadas
+pelo mesmo filtro; a faixa privada antiga também. O
+risco residual aceito está registrado no #84 (espaço
+de terceiro, seguro só pela rede sem saída).
 
 ## Provas offline (sem contêiner)
 
@@ -385,21 +405,21 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   forçado por fora do portão do contrato.
 - A integração roda sobre os stubs e **não toca na
   barreira da rede selada**: nenhum bypass entra
-  aqui. A rodada viva segue esperando a decisão do
-  **#84** — sem ela, os passos de federação contra
-  o software de verdade não têm como passar, e o
-  veredito offline é a promessa do instrumento, não
-  a prova viva.
+  aqui. A barreira se resolveu pela renumeração
+  (decisão do **#84**, implementação do **#86** —
+  seção própria acima); a rodada viva vem depois do
+  merge do #86, e o veredito offline é a promessa do
+  instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (decisão do #84)
+## Pendência nomeada: a rodada viva (pós-#86)
 
-Com os filhos A (#82) e B (#83) mergeados, a rodada
-viva (GoToSocial × Pixelfed, coreografia de 11 passos
-da SPEC-001) espera **só** a decisão do **#84** sobre
-a barreira — sem ela, os passos de federação não têm
-como passar, e fingir o contrário não é opção. O
-placar e a linha da tabela de interoperabilidade
-nascem do pacote da rodada, nunca desta documentação.
+Com os filhos A (#82) e B (#83) mergeados e a
+renumeração do **#86** a caminho, a rodada viva
+(GoToSocial × Pixelfed, coreografia de 11 passos da
+SPEC-001) é a pendência que resta: veículo
+tulipa-infra próprio, pós-merge do #86. O placar e a
+linha da tabela de interoperabilidade nascem do
+pacote da rodada, nunca desta documentação.
 
 ## Decisões recusadas
 
@@ -419,6 +439,9 @@ nascem do pacote da rodada, nunca desta documentação.
 - **Build da imagem em runtime**: a imagem oficial é
   publicada e pinada por digest; compilar o SUT na rodada
   quebraria a hermeticidade da bancada.
-- **Remendo da barreira embutido no harness**: a decisão é
-  do #84, da Lumen — este ciclo entrega o instrumento sem
-  bypass, com a barreira declarada e nomeada.
+- **Remendo da barreira embutido no harness**: recusado
+  de vez. A decisão do #84 foi a renumeração da rede
+  (#86), medida na fonte e no filtro — o bypass
+  explícito e o spike, as outras duas saídas daquele
+  ticket, morreram na medição: não há o que remendar
+  quando a faixa muda.

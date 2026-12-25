@@ -61,7 +61,7 @@ CLI, adapter, fetcher) está no ticket #6 (comentários
   compose deste harness **não cria rede**: ele se liga
   à rede externa `bancada` (criada pelo harness do
   GoToSocial, `internal: true`, sub-rede
-  172.30.10.0/24), e o Caddy dele serve `tested.local`
+  45.148.10.0/24), e o Caddy dele serve `tested.local`
   com `tls internal` na mesma rede, com alias
   `tested.local`. A CA interna é extraída e injetada
   na loja de confiança do contêiner do Trama
@@ -288,6 +288,17 @@ bancada. **A bancada não contorna**: sem a knob, a
 rodada viva registra a federação barrada na fonte,
 com o dono nomeado (trama#103), em vez de a bancada
 reescrever a guarda do SUT por fora.
+
+**Atualização do #86 (a renumeração do #84):** desde
+aquele ciclo a rede selada usa a faixa **global**
+`45.148.10.0/24`. A guarda do Trama julga o IP
+resolvido — e IP global passa nela: no ambiente da
+bancada, o bloqueio desta seção se dissolve **sem
+tocar no Trama** (a medição está no #84). A guarda de
+produção segue exatamente como está, o trama#103
+segue aberto como pedido do consumidor, e uma nova
+rodada viva do Trama é chamada separada da Lumen —
+não é consequência automática deste ciclo.
 
 ## Executor da coreografia (`runner/rodada.sh`)
 
