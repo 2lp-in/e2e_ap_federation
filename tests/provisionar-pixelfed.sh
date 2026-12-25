@@ -89,6 +89,22 @@
 #     relativos, o stub com o aprovar primeiro, o
 #     grep literal de volta ao passo do
 #     consentimento); controle verde.
+#   - a RESPOSTA DA APROVAÇÃO OOB MEDIDA (#97): o
+#     approve é o controlador próprio do produto
+#     (OobAuthorizationController), e pro
+#     redirect_uri OOB que a dança fixa ele responde
+#     **200 com o código em JSON no corpo** — não o
+#     302 com o código no Location do Passport
+#     padrão, que foi a presunção que matou a
+#     tentativa 5 da rodada viva. O stub responde a
+#     forma medida, o pino direto a afirma, e a
+#     corrida feliz só passa com a dança lendo o
+#     código do corpo. A guarda: com o stub servindo
+#     a DERIVA presumida (o knob
+#     E2E_PIXELFED_STUB_APROVA_REDIRECT=1: 302 com o
+#     código no Location), o provisionamento morre
+#     ERR_PROVISIONAMENTO_OAUTH nomeado — a forma
+#     tolerada é a medida, não as duas.
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
@@ -783,25 +799,27 @@ if [ "$saida" = "400" ] \
 else
   falha "auth_token errado: http=$saida erro=$erro_d"
 fi
-# aprovar como a página entregou: 302 com o código
-# no Location (a URN oob o carrega)
+# aprovar como a página entregou: a forma MEDIDA
+# da tag (#97) — o controlador próprio do produto
+# responde a aprovação OOB com 200 e o código em
+# JSON no corpo ({code, state}), sem redirect; o
+# 302 com o código no Location é a forma do
+# Passport padrão, que esse controlador sobrescreve
 saida=$(E2E_PIXELFED_STUB_REDE="$TMP/rede-danca" \
   bash "$STUB_CURL" -sS -X POST -b "$TMP/cookies.txt" \
   --data-urlencode "_token=$tok_login" \
   --data-urlencode 'state=' \
   --data-urlencode 'client_id=app-x' \
   --data-urlencode "auth_token=$auth_certo" \
-  -D "$TMP/cab-ok.txt" -o /dev/null -w '%{http_code}' \
+  -o "$TMP/aprova.json" -w '%{http_code}' \
   https://tested.local/oauth/authorize)
-loc_ok=$(sed -n 's/^Location: //p' "$TMP/cab-ok.txt" | tr -d '\r')
-if [ "$saida" = "302" ] \
-  && case $loc_ok in
-    'urn:ietf:wg:oauth:2.0:oob?code='*) true ;;
-    *) false ;;
-  esac then
-  ok "aprovar como entregue é 302 com o código no Location"
+cod_ok=$(jq -r '.code // ""' "$TMP/aprova.json" 2>/dev/null)
+if [ "$saida" = "200" ] && [ "$cod_ok" = "codigo-1" ] \
+  && jq -e 'has("state")' "$TMP/aprova.json" >/dev/null \
+  && [ -f "$TMP/rede-danca/codigos/codigo-1" ]; then
+  ok "aprovar como entregue é 200 com o código em JSON no corpo (a forma OOB medida, #97)"
 else
-  falha "aprovar: http=$saida location=$loc_ok"
+  falha "aprovar: http=$saida corpo=$(cat "$TMP/aprova.json" 2>/dev/null)"
 fi
 
 # ================================================================
@@ -822,6 +840,50 @@ if ! grep -qF 'action="/oauth/authorize"' "$PROV" \
   ok "a dança não casa action por literal: extrai o action renderizado da página (guarda #95)"
 else
   falha "a dança voltou a presumir action na fonte do provisionamento"
+fi
+
+# ================================================================
+# A guarda da aprovação OOB: a deriva presumida
+# morre nomeada (#97)
+# ================================================================
+
+# mundo fresco (a dança precisa rodar inteira) com
+# o stub servindo a DERIVA: o aprovar responde o
+# 302 com o código no Location do Passport padrão.
+# A forma tolerada pela dança é a MEDIDA (200 com o
+# código em JSON no corpo) — diante da deriva, o
+# provisionamento morre ERR_PROVISIONAMENTO_OAUTH
+mkdir -p "$TMP/rede-deriva"
+touch "$TMP/rede-deriva/rede-bancada"
+mkdir -p "$TMP/harness-deriva"
+cp -r "$RAIZ/servidores/pixelfed/." "$TMP/harness-deriva/"
+{
+  printf 'E2E_PIXELFED_VERSAO=0.15.2\n'
+  printf 'E2E_PIXELFED_DIGEST=%s\n' "$DIGEST_PIX"
+  printf 'E2E_PIXELFED_DIGEST_MYSQL=%s\n' "$DIGEST_MYSQL"
+  printf 'E2E_PIXELFED_DIGEST_REDIS=%s\n' "$DIGEST_REDIS"
+  printf 'E2E_PIXELFED_TOKEN=\n'
+} >"$TMP/harness-deriva/.env"
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_PIXELFED_DIRETORIO="$TMP/harness-deriva" \
+  E2E_PIXELFED_STUB_DIR="$TMP/harness-deriva" \
+  E2E_PIXELFED_STUB_CURL="$STUB_CURL" \
+  E2E_PIXELFED_STUB_REDE="$TMP/rede-deriva" \
+  E2E_PIXELFED_STUB_APROVA_REDIRECT=1 \
+  E2E_PIXELFED_DRIVER="$RAIZ/drivers/pixelfed/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede-deriva" \
+  E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+  E2E_RUN_ID=prov-pixelfed-deriva \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
+  bash "$PROV" 2>"$TMP/prov-deriva.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_OAUTH' \
+    "$TMP/prov-deriva.err"; then
+  ok "aprovação na deriva presumida (302 com o código no Location) morre ERR_PROVISIONAMENTO_OAUTH — a forma tolerada é a medida (#97)"
+else
+  falha "deriva da aprovação (rc=$RC): $OUT / $(cat "$TMP/prov-deriva.err")"
 fi
 
 # ================================================================

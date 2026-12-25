@@ -179,6 +179,21 @@
 #   pro /login (o redirect com erros do Laravel) —
 #   a dança descobre na página seguinte, que não é
 #   a de consentimento.
+#   (6) A RESPOSTA DA APROVAÇÃO NÃO É A DO PASSPORT
+#   (#97): o POST /oauth/authorize é do controlador
+#   PRÓPRIO do produto (OobAuthorizationController),
+#   e pro redirect_uri OOB — a URN que a dança
+#   registra e pede — ele responde **200 com o
+#   código em JSON no corpo** ({code, state}), SEM
+#   redirect; o 302 com o código no Location é a
+#   forma do Passport padrão, que esse controlador
+#   sobrescreve (medido na tag v0.15.2; foi a
+#   presunção do 302 que matou a tentativa 5 da
+#   rodada viva). O stub responde a forma medida.
+#   O knob E2E_PIXELFED_STUB_APROVA_REDIRECT=1 faz
+#   o aprovar responder a DERIVA presumida (302 com
+#   o código no Location) — é contra ele que a
+#   guarda da dança morre nomeada.
 # - A BIA NASCE ABERTA: o registro de conta nasce
 #   com `locked=false` gravado (o user:create do
 #   stub do docker o grava, como o real com
@@ -895,8 +910,24 @@ case $CAMINHO in
     printf 'dono=%s\nclient_id=%s\n' "$dono" \
       "$(campo_sessao "$sessao" client_id)" \
       >"$REDE/codigos/$codigo"
-    LOCATION="$(campo_sessao "$sessao" redirect_uri)?code=$codigo"
-    responde 302 ''
+    if [ "${E2E_PIXELFED_STUB_APROVA_REDIRECT:-}" = "1" ]; then
+      # a DERIVA presumida (a guarda do #97): a forma
+      # do Passport padrão, 302 com o código no
+      # Location — NÃO é a superfície da tag; existe
+      # pra suíte provar que a dança morre nomeada
+      # diante dela
+      LOCATION="$(campo_sessao "$sessao" redirect_uri)?code=$codigo"
+      responde 302 ''
+      exit 0
+    fi
+    # a forma MEDIDA da tag (#97): o controlador
+    # próprio do produto (OobAuthorizationController)
+    # responde a aprovação OOB com 200 e o código em
+    # JSON no corpo — sem redirect nenhum
+    responde 200 "$(jq -n \
+      --arg c "$codigo" \
+      --arg s "$(campo_sessao "$sessao" state)" \
+      '{code: $c, state: $s}')"
     exit 0
     ;;
   /login)
