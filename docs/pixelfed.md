@@ -794,7 +794,7 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (tentativa 6, pós-#97)
+## Pendência nomeada: a rodada viva (tentativa 7, pós-#99)
 
 A tentativa 1 da rodada viva (veículo tulipa-infra#475)
 abortou no provisionamento: a migration do Pulse contra
@@ -823,10 +823,18 @@ redirect OOB — o achado da seção «A aprovação OOB
 responde 200 com o código em JSON», corrigido no
 **#97**. Nenhum passo rodou em nenhuma das cinco; o
 placar esperado da declaração segue 5/0/6 como régua. A
-tentativa 6 é a pendência que resta: veículo
-tulipa-infra próprio, pós-merge do #97. O placar e a
-linha da tabela de interoperabilidade nascem do pacote
-da rodada, nunca desta documentação.
+**tentativa 6 rodou**: o provisionamento fechou pela
+primeira vez e a coreografia executou — placar 3/8/0,
+passos 0, 1 e 10 passando — e o passo 2 falhou na
+resolução de handle: o lookup devolve 400
+`Record not found` pra conta desconhecida, não o 404
+presumido, e o driver abortava antes do fallback de
+resolução — o achado do bullet do `seguir` acima,
+corrigido no **#99**. Os passos 3–9 caíram por
+dependência do 2. A tentativa 7 é a pendência que
+resta: veículo tulipa-infra#475, pós-merge do #99. O
+placar e a linha da tabela de interoperabilidade
+nascem do pacote da rodada, nunca desta documentação.
 
 ## Decisões recusadas
 
