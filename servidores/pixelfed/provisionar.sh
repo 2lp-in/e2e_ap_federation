@@ -12,11 +12,15 @@
 # oficiais (instance:actor, passport:keys,
 # passport:client), cria a conta da bia pelo
 # user:create, obtém o token dela pela dança app +
-# authorization code (Laravel/Passport) e verifica
+# authorization code (Laravel/Passport), verifica
 # as superfícies públicas (WebFinger, ator, outbox)
-# e o estado da conta — tudo com esperas nomeadas,
-# sem passo manual. O desenho é docs/pixelfed.md; o
-# mapa da superfície real está no ticket #8.
+# e o estado da conta e — no contexto conjunto, com
+# a CA do par presente — AFIRMA a federação de
+# saída pelo diagnóstico oficial do produto
+# (app:federation, a guarda do ticket #101) — tudo
+# com esperas nomeadas, sem passo manual. O desenho
+# é docs/pixelfed.md; o mapa da superfície real
+# está no ticket #8.
 #
 # Pré-condição da rodada conjunta: o harness do
 # GoToSocial já subiu — é ele o dono da rede selada
@@ -68,7 +72,11 @@
 #   E2E_BANCADA_CA_EXTRA  arquivo de CA a anexar ao
 #                          bundle (a raiz do GoToSocial,
 #                          na rodada conjunta — quem
-#                          passa é o runner).
+#                          passa é o runner). É a
+#                          presença dela que liga a
+#                          afirmação da federação de
+#                          saída (#101): sem par, não
+#                          há federação pra afirmar.
 #   E2E_PIXELFED_DRIVER   caminho do driver do
 #                          Pixelfed no checkout: a
 #                          âncora da árvore quando
@@ -317,7 +325,8 @@ garante_modo "$TMP_EF" 777
 # o bundle da fiação conjunta: a raiz deste harness
 # e, quando o runner a passa, a raiz extra (a do
 # GoToSocial) — é ele que os processos PHP validam
-# via SSL_CERT_FILE e que a sonda usa como --cacert
+# (via SSL_CERT_FILE e pelo ini da bancada, os dois
+# canais do #101) e que a sonda usa como --cacert
 {
   cat "$DIR/.bancada/ca-raiz.crt"
   if [ -n "$CA_EXTRA" ] && [ -f "$CA_EXTRA" ]; then
@@ -983,6 +992,67 @@ CORPO_VERIFY=$(sonda -H "Authorization: Bearer $TOKEN" \
 TRANCADA=$(printf '%s' "$CORPO_VERIFY" | jq -r '.locked')
 if [ "$TRANCADA" != "false" ]; then
   erro ERR_PROVISIONAMENTO_TRANCADA "a bia não nasceu aberta (verify_credentials diz locked=$TRANCADA): seguir ela exigiria aprovação que a coreografia não dá"
+fi
+
+# ----------------------------------------------------------------
+# A federação de saída, AFIRMADA (a guarda do
+# ticket #101) — só no contexto conjunto: é quando
+# o runner passa a CA do par (E2E_BANCADA_CA_EXTRA)
+# que existe par pra federar; SUT sozinho não
+# federa com ninguém, e a afirmação não roda. A
+# tentativa 7 da rodada viva morreu no passo 2 em
+# silêncio: a busca com resolve=true devolveu a
+# lista vazia e NENHUM WebFinger chegou ao GtS — o
+# fetch do PHP morreu no handshake TLS (a âncora
+# dele dependia só do SSL_CERT_FILE, o canal do
+# ambiente que o consumidor PHP/Guzzle nunca tinha
+# exercido nesta bancada; o ini da bancada, no
+# compose, é o outro canal) e o produto, por
+# desenho, engole a exceção sem registrar nada.
+# Afirmar é exercitar a busca de saída DE DENTRO
+# do processo PHP pela superfície oficial de
+# diagnóstico do produto e julgar o resultado
+# nomeado — nunca presumir do boot.
+# ----------------------------------------------------------------
+
+afirma_federacao() {
+  # afirma_federacao: roda o diagnóstico oficial
+  # (app:federation, grupo remote, --json) e
+  # afirma pelo JSON o check do WebFinger da alice
+  # com status ok. A forma da chamada é a dos
+  # one-offs (o cinto do #93: -T, o stdin em
+  # /dev/null, --no-interaction), mas a morte é
+  # DESTA afirmação, não a genérica do oneoff: o
+  # que falhou aqui não é um one-off qualquer — é
+  # a federação de saída que não se provou. O
+  # comando sai 1 quando qualquer check é fail
+  # (a forma medida da tag); quem julga é o check
+  # nomeado no JSON, não o código de saída. Fora
+  # da forma afirmada (comando morto, JSON
+  # ilegível, check ausente ou não-ok), a saída do
+  # diagnóstico é impressa ANTES da morte: é ela
+  # que o pacote da rodada carrega — o erro
+  # medido, não o silêncio da tentativa 7.
+  local saida status
+  # sem set -e, a saída fica capturada mesmo com o
+  # comando saindo 1 (a forma com check em fail):
+  # é o JSON dele que a afirmação julga
+  saida=$(compose run --rm -T app php artisan \
+    app:federation --remote=@alice@probe.local \
+    --only=remote --json --no-interaction \
+    </dev/null)
+  status=$(printf '%s' "$saida" | jq -r \
+    '[.results[]? | select(.label == "WebFinger acct:alice@probe.local") | .status] | first // ""' \
+    2>/dev/null) || status=""
+  if [ "$status" != "ok" ]; then
+    printf '%s\n' "$saida" >&2
+    erro ERR_PROVISIONAMENTO_FEDERACAO "o diagnóstico de federação do produto não afirmou o WebFinger de alice@probe.local (status lido: '${status:-ausente}'; a saída do app:federation está impressa acima): a federação de saída do PHP não se provou contra o par"
+  fi
+  printf 'federação de saída afirmada pelo app:federation (WebFinger acct:alice@probe.local: ok)\n'
+}
+
+if [ -n "$CA_EXTRA" ]; then
+  afirma_federacao
 fi
 
 printf 'PROVISIONAMENTO PIXELFED: VERDE (bia@tested.local, Pixelfed %s)\n' \
