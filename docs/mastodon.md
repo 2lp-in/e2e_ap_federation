@@ -594,8 +594,13 @@ errada pro token certo (o registro completo
 está no #75). A correção (o cookie guardado, os
 formulários submetidos como a página os
 entregou, o stub com a superfície das três
-camadas) é o #75; a **tentativa 3** é a
-pendência que resta, pós-merge dele. E a
+camadas) é o #75, **entregue neste ciclo**:
+suítes do provisionamento, do contrato, do
+driver e do runner verdes sem regressão,
+mutação manual 4/4 mortos no ponto da correção
+e o `cccp check --strict` sem falha nova; a
+**tentativa 3** é a pendência que resta,
+pós-merge dele. E a
 **stack final roda as duas versões** (a decisão
 do #70): a 5.0.4 primeiro, a 4.7.10 depois, com o
 mesmo harness — cada rodada com o seu pacote de
