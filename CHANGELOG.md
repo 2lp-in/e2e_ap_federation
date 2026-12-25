@@ -235,6 +235,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Pixelfed (#89, da
+  tentativa 1 do tulipa-infra#475 — abortada no
+  provisionamento, placar 0/0/0): a migration
+  `create_pulse_tables` do Laravel Pulse que a
+  0.15.2 publica define o `key_hash` das três
+  tabelas `pulse_*` como generated column com
+  `unhex(md5(`key`))`, e o banco pinado no
+  harness era o `mysql:9` do compose oficial —
+  cuja tag flutuante resolve pra 9.7.4, e o
+  MySQL **9.6.0 removeu `MD5()`/`SHA1()` do
+  binário do servidor** (movidos pro componente
+  `component_classic_hashing`, que não remedeia
+  generated column: função carregável não é
+  permitida na expressão, e o servidor responde
+  o erro **3763**). O AUTORUN morria na
+  migration e o `/up` nunca subia. **O compose
+  oficial da 0.15.2 quebra com o próprio banco
+  que ele pina** — achado sobre o Pixelfed,
+  registrado como idiossincrasia do SUT em
+  `docs/pixelfed.md` ("O banco"): o suporte
+  documentado pelo produto é "MySQL 8+ ou
+  MariaDB 11+", o CI obrigatório roda só com
+  SQLite e o CI de matriz de bancos é
+  experimental e sem bloqueio. A correção é só
+  o pino: **`mysql:8.4`** (a linha LTS, digest
+  conferido no registro) no compose, no
+  `env.example` e na guarda literal do
+  `provisionar.sh` — `MD5()` nativo e permitido
+  em generated column, a migration roda como o
+  produto a entrega. Alternativa recusada com a
+  razão medida: MariaDB 11/12 (troca o
+  fornecedor do banco do compose oficial, e o
+  strict mode padrão dele é superfície do SUT).
+  Provas: as 19 suítes verdes sem regressão
+  (runner com 204 verificações) e mutação
+  manual 4/4 mortos sobre o pino e a guarda
+  dele (tag de volta ao 9, digest velho no
+  compose, guarda velha no provisionamento,
+  digest velho no env.example).
 - Correção pós-rodada viva do Mastodon (#77, da
   tentativa 3 do tulipa-infra#461 — abortada no
   provisionamento, placar 0/0/0): com as
