@@ -8,6 +8,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Pixelfed selecionável no runner (#83, filho B
+  do #8): `E2E_SUT=pixelfed` no
+  `runner/rodada.sh`, no molde dos filhos B do
+  archelon (#50) e do Mastodon (#69) — a
+  coreografia padrão roda GoToSocial × Pixelfed
+  compondo `servidores/pixelfed/` +
+  `drivers/pixelfed/` + o corpus canônico, e o
+  pacote nomeia o SUT pelos padrões do runner
+  (Pixelfed, a linha pinada 0.15.2). O placar
+  que a declaração do driver promete é o
+  veredito honesto da configuração, nomeado na
+  suíte: o `postar` fora da declaração (a
+  divergência nº 1 do mapa do #8) faz os passos
+  0–3 passarem, o passo 4 ser "não suportado"
+  nomeado e os passos 5–9 herdarem o veredito
+  como dependentes — **5 passam / 0 falham / 6
+  não suportados**, rodada sem falhas. Os tetos
+  da classe pesada (3072 MiB) entram no
+  orçamento do runner na forma por SUT do #69,
+  e a varredura do pacote cobre o token e os
+  segredos da instância (o `APP_KEY` e as senhas
+  do MySQL). Nenhum bypass da barreira da rede
+  selada: a integração roda sobre os stubs e a
+  rodada viva segue esperando a decisão do
+  #84. Provas: suíte do runner com 204
+  verificações verdes (as configurações 13–15
+  novas, sem regressão nas 1–12), as demais 18
+  suítes verdes e mutação manual 4/4 nos pontos
+  críticos.
 - Pixelfed como SUT: harness e driver (#82,
   filho A do #8), no molde dos filhos A do
   archelon e do Mastodon — `servidores/pixelfed/`
