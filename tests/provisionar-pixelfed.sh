@@ -693,7 +693,7 @@ if [ "$saida" = "302" ] \
   && case $loc_ok in
     'urn:ietf:wg:oauth:2.0:oob?code='*) true ;;
     *) false ;;
-  esac; then
+  esac then
   ok "aprovar como entregue é 302 com o código no Location"
 else
   falha "aprovar: http=$saida location=$loc_ok"

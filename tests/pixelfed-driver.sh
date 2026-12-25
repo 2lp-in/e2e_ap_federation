@@ -208,7 +208,7 @@ ref_r=$(drv_p responder P1 P4) \
   || falha "responder P1 com P4: [$ref_r]"
 id_r=${ref_r##*/}
 { [ "$(sed -n 's/^resposta_a=//p' "$TMP/rede/posts/$id_r.meta")" \
-    = "https://falso.local/posts/90" ] \
+  = "https://falso.local/posts/90" ] \
   && [ "$(sed -n 's/^cw=//p' "$TMP/rede/posts/$id_r.meta")" \
     = "$(cw_corpus P4)" ]; } \
   && ok "responder P1 com P4: reply em texto pleno, CW colado (sensitive=true)" \
