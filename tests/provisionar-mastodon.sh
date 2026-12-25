@@ -574,6 +574,47 @@ if [ "$saida" = "422" ]; then
 else
   falha "sign_in sem authenticity_token: http=$saida (esperado 422)"
 fi
+# a mesma classe um passo depois: a aprovação do
+# authorize sem o authenticity_token da página de
+# consentimento também morre em 422 — a dança
+# corrigida o colhe da página, como o do login
+mkdir -p "$TMP/rede-danca/apps"
+printf 'segredo-x\n' >"$TMP/rede-danca/apps/app-x"
+E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -c "$TMP/cookies2.txt" \
+  'https://tested.local/oauth/authorize?client_id=app-x&redirect_uri=urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob&response_type=code&scope=read+write+follow' \
+  >/dev/null 2>&1
+pagina_login=$(E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -b "$TMP/cookies2.txt" \
+  -c "$TMP/cookies2.txt" \
+  https://tested.local/auth/sign_in)
+tok_login=$(printf '%s' "$pagina_login" \
+  | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
+  | head -n 1)
+E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -X POST -b "$TMP/cookies2.txt" \
+  -c "$TMP/cookies2.txt" \
+  --data-urlencode "authenticity_token=$tok_login" \
+  --data-urlencode 'user[email]=bia@tested.local' \
+  --data-urlencode 'user[password]=senha-certa' \
+  -o /dev/null -w '%{http_code}' \
+  https://tested.local/auth/sign_in >/dev/null 2>&1
+E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -b "$TMP/cookies2.txt" \
+  'https://tested.local/oauth/authorize?client_id=app-x&redirect_uri=urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob&response_type=code&scope=read+write+follow' \
+  >/dev/null 2>&1
+saida=$(E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -X POST -b "$TMP/cookies2.txt" \
+  --data-urlencode 'client_id=app-x' \
+  --data-urlencode 'redirect_uri=urn:ietf:wg:oauth:2.0:oob' \
+  --data-urlencode 'response_type=code' \
+  -o /dev/null -w '%{http_code}' \
+  https://tested.local/oauth/authorize)
+if [ "$saida" = "422" ]; then
+  ok "aprovação do authorize SEM authenticity_token é 422 (a mesma classe, um passo depois)"
+else
+  falha "aprovação sem authenticity_token: http=$saida (esperado 422)"
+fi
 
 if [ "$FALHAS" -gt 0 ]; then
   printf 'provisionar-mastodon: %d falha(s)\n' "$FALHAS" >&2

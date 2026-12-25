@@ -101,12 +101,27 @@
 #   sign_in com o cookie dessa sessão responde 302
 #   (sem cookie, nasce uma sessão NOVA, sem os
 #   parâmetros — e o POST do authorize sobre ela é
-#   o erro nomeado); a página de consentimento não
-#   tem campo nenhum a colher (só o botão); o POST
-#   dela, de corpo vazio, responde 302 com o
-#   código no Location (/oauth/oob?code=...). Os
-#   campos do sign_in são os do formulário real do
+#   o erro nomeado); a página de consentimento traz
+#   os campos ocultos do formulário real (o
+#   authenticity_token e os parâmetros); o POST
+#   dela, com o token, responde 302 com o código
+#   no Location (/oauth/oob?code=...). Os campos
+#   do sign_in são os do formulário real do
 #   Mastodon (Devise): user[email] e user[password].
+#   E os DOIS POSTs de formulário exigem o
+#   authenticity_token amarrado à sessão — a
+#   superfície medida na fonte da 5.0.4 (#73:
+#   protect_from_forgery with: :exception na
+#   aplicação inteira): a página de login e a de
+#   consentimento o embutem como campo oculto, e
+#   POST sem ele (ou com o de outra sessão) morre
+#   em 422 ANTES de qualquer verificação — foi a
+#   morte da tentativa 1 da rodada viva, em que a
+#   dança presumida (herdada do GoToSocial, sem
+#   CSRF de formulário) POSTava a senha direto. O
+#   token do stub é derivado do id da sessão
+#   (token-csrf-<sessao>): amarrado como o real,
+#   sem segredo nenhum.
 # - A BIA NASCE ABERTA: o registro de conta nasce
 #   com `locked=false` gravado (o tootctl do stub
 #   do docker o grava no create, como o real, que
@@ -504,6 +519,14 @@ campo_sessao() {
   sed -n "s/^$2=//p" "$REDE/sessoes/$1" | head -n 1
 }
 
+token_csrf() {
+  # token_csrf <sessao>: o authenticity_token que as
+  # páginas de formulário desta sessão embutem —
+  # derivado do id da sessão, como o real é derivado
+  # do segredo dela (o valor em si não é segredo).
+  printf 'token-csrf-%s' "$1"
+}
+
 campo_form() {
   # campo_form <nome>: o valor do campo no corpo
   # urlencoded em DADOS (o stub recebe o argumento
@@ -658,8 +681,10 @@ case $CAMINHO in
         exit 0
       fi
       # a página de consentimento: reconhecível pelo
-      # formulário dela, campo nenhum a colher
-      responde 200 "$(printf '<html><body><form action="/oauth/authorize" method="POST"><p>Hi <b>%s</b>!</p><p>Application <b>bancada-e2e</b> would like to perform actions on your behalf.</p><button type="submit">Allow</button></form></body></html>' "${dono%@*}")"
+      # formulário dela, com os campos ocultos do
+      # formulário real — o authenticity_token da
+      # sessão e os parâmetros do fluxo
+      responde 200 "$(printf '<html><body><form action="/oauth/authorize" method="POST"><input type="hidden" name="authenticity_token" value="%s"><input type="hidden" name="client_id" value="%s"><input type="hidden" name="redirect_uri" value="%s"><input type="hidden" name="response_type" value="code"><input type="hidden" name="scope" value="%s"><p>Hi <b>%s</b>!</p><p>Application <b>bancada-e2e</b> would like to perform actions on your behalf.</p><button type="submit">Allow</button></form></body></html>' "$(token_csrf "$sessao")" "$(campo_sessao "$sessao" client_id)" "$(campo_sessao "$sessao" redirect_uri)" "$(campo_sessao "$sessao" scope)" "${dono%@*}")"
       exit 0
     fi
     # POST /oauth/authorize: a aprovação. Sem sessão
@@ -676,6 +701,16 @@ case $CAMINHO in
     if [ -z "$dono" ]; then
       LOCATION=/auth/sign_in
       responde 302 ''
+      exit 0
+    fi
+    # o CSRF da aprovação: sem o authenticity_token
+    # desta sessão, 422 — como o real, que verifica
+    # o token antes de aprovar (a sessão sem
+    # parâmetros já morreu acima no erro nomeado, a
+    # superfície própria da bancada pra esse caso)
+    if [ "$(campo_form authenticity_token)" \
+      != "$(token_csrf "$sessao")" ]; then
+      responde 422 '<html><body><h1>422</h1><p>ActionController::InvalidAuthenticityToken</p></body></html>'
       exit 0
     fi
     n=0
@@ -698,7 +733,22 @@ case $CAMINHO in
     ;;
   /auth/sign_in)
     if [ "$METODO" = "GET" ]; then
-      responde 200 '<html><body><form method="post" action="/auth/sign_in"><input name="user[email]"><input name="user[password]" type="password"></form></body></html>'
+      # a página de login: o formulário real embute o
+      # authenticity_token da sessão como campo
+      # oculto. Sem sessão no jar, nasce uma (e o
+      # cookie vai no -c), como o Rails faz.
+      sessao=$(sessao_do_jar)
+      if [ -z "$sessao" ]; then
+        sessao=$(nova_sessao)
+        {
+          printf 'client_id=\n'
+          printf 'redirect_uri=\n'
+          printf 'scope=\n'
+          printf 'dono=\n'
+        } >"$REDE/sessoes/$sessao"
+        grava_cookie "$sessao"
+      fi
+      responde 200 "$(printf '<html><body><form method="post" action="/auth/sign_in"><input type="hidden" name="authenticity_token" value="%s"><input name="user[email]"><input name="user[password]" type="password"></form></body></html>' "$(token_csrf "$sessao")")"
       exit 0
     fi
     # POST: o login. Sem cookie, nasce uma sessão NOVA,
@@ -713,6 +763,16 @@ case $CAMINHO in
         printf 'scope=\n'
         printf 'dono=\n'
       } >"$REDE/sessoes/$sessao"
+    fi
+    # o CSRF vem PRIMEIRO, como no real: sem o
+    # authenticity_token desta sessão, o POST morre
+    # em 422 antes de a senha ser olhada — a morte
+    # medida do #73 (a senha certa sem token morre
+    # igual à errada sem token)
+    if [ "$(campo_form authenticity_token)" \
+      != "$(token_csrf "$sessao")" ]; then
+      responde 422 '<html><body><h1>422</h1><p>ActionController::InvalidAuthenticityToken</p></body></html>'
+      exit 0
     fi
     email=$(campo_form 'user[email]')
     senha=$(campo_form 'user[password]')
