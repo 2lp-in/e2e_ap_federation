@@ -254,10 +254,16 @@ SUT sob teste é o Mastodon como ele é entregue.
      de mailer no log do Sidekiq é esperado, não
      defeito — lacuna 4 do mapa). Conta já
      existente (o WebFinger responde) dispensa o
-     create — mas aí a senha da rodada tem que
-     estar no `.env` (foi assim que a primeira
-     rodada a gravou); sem ela, a morte é nomeada,
-     porque a dança do token precisa da senha.
+     create. A senha **não é persistida em arquivo
+     nenhum**: ela vive na corrida que a criou e
+     serve à dança dela. Se uma corrida posterior
+     encontra a conta pronta e o token inválido, a
+     recuperação é nomeada e é do próprio tootctl:
+     `tootctl accounts modify bia
+     --reset-password`, que imprime a senha nova
+     uma vez no stdout, no mesmo formato — a dança
+     recomeça dela, e a senha nova também não
+     pousa em arquivo.
   7. *O token*: **não existe comando de token no
      tootctl** (a superfície inteira da CLI foi
      conferida no mapa) e o **password grant foi
