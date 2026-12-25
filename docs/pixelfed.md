@@ -709,7 +709,7 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (tentativa 4, pós-#93)
+## Pendência nomeada: a rodada viva (tentativa 5, pós-#95)
 
 A tentativa 1 da rodada viva (veículo tulipa-infra#475)
 abortou no provisionamento: a migration do Pulse contra
@@ -723,10 +723,16 @@ outra camada — boot confirmado em 118s, migrações
 completas, GtS provisionado — e morreu no one-off
 `passport:client`, travado no prompt do provider — o
 achado da seção «Os one-offs não perguntam», corrigido
-no **#93**. Nenhum passo rodou em nenhuma das três; o
+no **#93**. A tentativa 4 avançou outra camada — boot
+em 107s, one-offs não interativos, conta criada — e
+morreu na dança OAuth: o formulário de login era
+procurado pelo action literal relativo, mas a tag o
+renderiza absoluto — o achado da seção «A dança casa o
+formulário como a página o entrega», corrigido no
+**#95**. Nenhum passo rodou em nenhuma das quatro; o
 placar esperado da declaração segue 5/0/6 como régua. A
-tentativa 4 é a pendência que resta: veículo
-tulipa-infra próprio, pós-merge do #93. O placar e a
+tentativa 5 é a pendência que resta: veículo
+tulipa-infra próprio, pós-merge do #95. O placar e a
 linha da tabela de interoperabilidade nascem do pacote
 da rodada, nunca desta documentação.
 
