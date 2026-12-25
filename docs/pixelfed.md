@@ -276,6 +276,72 @@ provisionamento em 36 verificações e mutação manual
 6/6 mortos sobre a flag explícita, as três peças do
 cinto e o modelo do stub.
 
+## A dança casa o formulário como a página o entrega: action absoluto, e o negar vem primeiro (ticket #95)
+
+A tentativa 4 da rodada viva (veículo tulipa-infra#475)
+avançou mais uma camada — boot em 107s, migrações
+completas, one-offs não interativos, conta da bia
+criada, GtS verde — e morreu na **dança OAuth**: o
+provisionamento procurava o formulário de login pela
+correspondência literal do action relativo, mas a tag
+renderiza o action **absoluto**. Sem casar o formulário,
+a dança não colhe o `_token`, o login não produz o 302
+esperado e o token nunca sai. A medição (fontes
+primárias: os templates da tag v0.15.2 e o Passport
+v13.10.0 do `composer.lock` dela; registro no ticket
+#95) mediu a superfície inteira da dança:
+
+- **A página de login** (`resources/views/auth/
+  login.blade.php:168`): o formulário principal é
+  `route('login')` — renderiza `https://tested.local/
+  login`, absoluto. Os outros formulários do template
+  são de outras etapas (2FA, verificação) e não
+  renderizam no GET simples; um terceiro, de action
+  relativo (`/auth/raw/mastodon/start`), é condicional
+  ao remote-auth e não renderiza na bancada — a mesma
+  página mistura as duas formas, e presumir uma só é o
+  defeito.
+- **A página de consentimento NÃO é a view publicada
+  do Passport**: o produto declara
+  `Passport::authorizationView('auth.oauth.authorize')`
+  (AppServiceProvider) e usa a view própria,
+  `resources/views/auth/oauth/authorize.blade.php`.
+  Nela, **o formulário de negar vem PRIMEIRO** (linha
+  320) e o de **aprovar vem SEGUNDO** (linha 330) — os
+  dois com o mesmo action absoluto,
+  `https://tested.local/oauth/authorize` — e um
+  terceiro formulário depois, o de logout. Os campos
+  ocultos medidos: negar = `_token`, `_method=DELETE`,
+  `state`, `client_id`, `auth_token`; aprovar =
+  `_token`, `state`, `client_id`, `auth_token` (sem os
+  `redirect_uri`/`response_type`/`scope` que o stub
+  modelava a mais). **O discriminador entre aprovar e
+  negar é o `_method=DELETE`**: o de aprovar é o que
+  não o carrega. E o `auth_token` é exigido de verdade
+  pelo Passport (a sessão o compara no POST) — a
+  colheita como-entregue o carrega.
+
+A varredura da classe na dança achou quatro pontos da
+mesma presunção: a colheita casava o action por literal
+exato; o passo do consentimento afirmava a página por
+um `grep` do action literal; a submissão postava numa
+URL presumida em vez do action extraído da página; e a
+seleção "o primeiro formulário com esse action" — que
+na página real é o de **negar**: mesmo com o casamento
+corrigido, a dança submeteria a negação e receberia
+`access_denied`. A correção aplica o princípio do #75
+inteiro: a dança **identifica cada formulário pelo
+caminho final do action renderizado** (casa absoluto e
+relativo), **extrai o action como a página o entregou
+e posta nele** (relativo resolvido contra a base da
+instância; action de outro host é morte nomeada) e
+**seleciona o formulário de aprovar como o que não
+carrega `_method`**. O stub modela a superfície medida
+(actions absolutos, negar primeiro, campos medidos, o
+formulário de logout presente), e a suíte guarda a
+fonte do provisionamento contra o casamento literal de
+action presumido.
+
 ## Tetos e janela
 
 O Pixelfed é **classe pesada** (teto da rodada de 3072 MiB /
@@ -374,16 +440,20 @@ O caminho principal do mapa, já nascendo com as lições do
    para o login do Laravel, guardando os parâmetros OAuth na
    sessão.
 3. `GET /login`: a página é colhida e o **formulário é
-   submetido como entregue** — campos ocultos lidos da própria
-   página (o `_token` CSRF entre eles), nunca remontados.
+   submetido como entregue** — action e campos ocultos
+   lidos da própria página (o `_token` CSRF entre eles),
+   nunca remontados nem presumidos: o formulário é
+   identificado pelo caminho final do action renderizado
+   (na tag, absoluto — a seção do #95, acima).
 4. `POST /login` com e-mail/senha da bia. O Laravel
    **regenera o id da sessão** no login: o cookie da resposta
    é guardado (`-b` **e** `-c` em todas as chamadas da dança)
    — descartar a sessão nova é a morte medida do #75.
 5. `GET /oauth/authorize` de novo → a página de consentimento;
-   o formulário de aprovação é colhido **por formulário**
-   (a página tem também o formulário de negação, com
-   `_method=DELETE` — submeter o errado nega o cliente).
+   o formulário de aprovação é colhido **por formulário**:
+   na view real do produto o de negação vem **primeiro**
+   (com `_method=DELETE`) e o de aprovação é selecionado
+   por não carregá-lo — submeter o errado nega o cliente.
 6. `POST /oauth/authorize` como entregue → 302 cujo
    `Location` (a URN `oob`) carrega o `code`.
 7. `POST /oauth/token` (`grant_type=authorization_code`)
