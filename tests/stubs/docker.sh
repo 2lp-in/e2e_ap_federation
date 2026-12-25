@@ -123,6 +123,47 @@
 #         stderr) — é o parse que o provisionamento
 #         faz que está sob prova.
 #
+#   No harness do MASTODON (ticket #68), o mesmo molde
+#   de despacho (E2E_MASTODON_STUB_DIR /
+#   E2E_MASTODON_STUB_CURL pra sonda) e os one-offs do
+#   serviço web, que nenhum outro harness tem:
+#     docker compose run --rm web bundle exec rails
+#       secret
+#       → um segredo falso em hex (o provisionamento
+#         chama duas vezes: SECRET_KEY_BASE e
+#         OTP_SECRET), registrado como
+#         `seq run web rails secret`.
+#     docker compose run --rm web bundle exec rake
+#       mastodon:webpush:generate_vapid_key
+#       → as linhas VAPID_PRIVATE_KEY=/VAPID_PUBLIC_KEY=
+#         falsas, no formato que o provisionamento
+#         captura.
+#     docker compose run --rm web bundle exec rails
+#       db:encryption:init
+#       → as três linhas ACTIVE_RECORD_ENCRYPTION_*=
+#         falsas, no formato de variáveis de ambiente
+#         que a tarefa real imprime.
+#     docker compose run --rm web bundle exec rails
+#       db:prepare
+#       → sucesso seco com a marca mastodon-db na rede.
+#     docker compose run --rm web bundle exec tootctl
+#       accounts create <usuaria> --email <e>
+#       --confirmed --approve
+#       → cria a conta no mundo do stub da API
+#         (contas/ com locked=false — a bia nasce
+#         ABERTA, o anti-caso do GtS — e senhas/ com a
+#         senha gerada), e imprime a senha UMA vez no
+#         stdout, na linha `New password: ...` que o
+#         provisionamento captura. Criar de novo é
+#         erro, como o tootctl real sobre conta
+#         existente.
+#     docker compose run --rm web bundle exec tootctl
+#       accounts modify <usuaria> --reset-password
+#       → troca a senha no mundo e imprime a nova na
+#         mesma linha `New password: ...`: é a
+#         recuperação do token quando a senha da
+#         criação se perdeu entre corridas.
+#
 # Qualquer outra chamada é erro nomeado no stderr: o stub
 # não finge o que o provisionamento não usa.
 
@@ -279,8 +320,139 @@ case "${1:-}" in
           ;;
       esac
     fi
+    if [ "$servico" = "web" ]; then
+      # os one-offs do Mastodon (ticket #68): só valem
+      # no compose do harness dele — o despacho é pelo
+      # diretório do compose, como o da sonda
+      case $ARQ_COMPOSE in
+        "${E2E_MASTODON_STUB_DIR:-/nenhum-harness}"/*) ;;
+        *)
+          printf 'stub docker: run web fora do harness do mastodon: %s\n' \
+            "$ARQ_COMPOSE" >&2
+          exit 1
+          ;;
+      esac
+      # fora o `bundle exec`, o comando é o one-off
+      [ "${1:-}" = "bundle" ] && shift
+      [ "${1:-}" = "exec" ] && shift
+      # um contador pros valores falsos (determinístico
+      # por rede: a prova confere a FORMA, não o valor)
+      n_web=0
+      [ -f "$REDE/mastodon-contador" ] \
+        && n_web=$(cat "$REDE/mastodon-contador")
+      n_web=$((n_web + 1))
+      printf '%s\n' "$n_web" >"$REDE/mastodon-contador"
+      hash_web=$(printf 'mastodon-stub-%s' "$n_web" | sha256sum \
+        | cut -d' ' -f1)
+      case "${1:-} ${2:-}" in
+        "rails secret")
+          printf 'seq run web rails secret\n' >>"$REDE/docker.log"
+          printf '%s%s\n' "$hash_web" "$hash_web"
+          exit 0
+          ;;
+        "rake mastodon:webpush:generate_vapid_key")
+          printf 'seq run web rake vapid\n' >>"$REDE/docker.log"
+          b64_web=$(printf 'vapid-%s' "$n_web" | base64 \
+            | tr '/+' '_-' | tr -d '=\n')
+          printf 'VAPID_PRIVATE_KEY=%s\n' "$b64_web"
+          printf 'VAPID_PUBLIC_KEY=%s\n' "$b64_web"
+          exit 0
+          ;;
+        "rails db:encryption:init")
+          printf 'seq run web rails db:encryption:init\n' \
+            >>"$REDE/docker.log"
+          b64_web=$(printf 'encryption-%s' "$n_web" | base64 \
+            | tr -d '=\n')
+          printf 'ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY=%s\n' "$b64_web"
+          printf 'ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY=%s\n' "$b64_web"
+          printf 'ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT=%s\n' "$b64_web"
+          exit 0
+          ;;
+        "rails db:prepare")
+          printf 'seq run web rails db:prepare\n' >>"$REDE/docker.log"
+          : >"$REDE/mastodon-db"
+          printf 'Database prepared (stub)\n'
+          exit 0
+          ;;
+        "tootctl accounts")
+          if [ "${3:-}" = "modify" ]; then
+            # tootctl accounts modify <usuaria>
+            # --reset-password (ticket #68): a
+            # recuperação do token quando a senha da
+            # criação se perdeu — troca a senha no
+            # mundo e imprime a nova UMA vez, na
+            # mesma linha `New password: ...`
+            usuaria_mod=${4:-}
+            email_mod=""
+            for arq_mod in "$REDE"/contas/*; do
+              [ -f "$arq_mod" ] || continue
+              if grep -qx "username=$usuaria_mod" "$arq_mod"; then
+                email_mod=$(basename "$arq_mod")
+              fi
+            done
+            if [ -z "$email_mod" ]; then
+              printf 'stub docker: tootctl modify: conta %s não existe\n' \
+                "$usuaria_mod" >&2
+              exit 1
+            fi
+            mkdir -p "$REDE/senhas"
+            printf '%s\n' "$hash_web" >"$REDE/senhas/$email_mod"
+            printf 'seq run web tootctl accounts modify\n' \
+              >>"$REDE/docker.log"
+            printf 'New password: %s\n' "$hash_web"
+            exit 0
+          fi
+          if [ "${3:-}" != "create" ]; then
+            printf 'stub docker: tootctl sem create: %s\n' "$*" >&2
+            exit 1
+          fi
+          shift 3
+          usuaria_web=""
+          email_web=""
+          while [ $# -gt 0 ]; do
+            case $1 in
+              --email)
+                email_web=$2
+                shift 2
+                ;;
+              --*)
+                shift
+                ;;
+              *)
+                usuaria_web=$1
+                shift
+                ;;
+            esac
+          done
+          mkdir -p "$REDE/contas" "$REDE/senhas"
+          if [ -f "$REDE/contas/$email_web" ]; then
+            printf 'stub docker: tootctl: a conta %s já existe\n' \
+              "$email_web" >&2
+            exit 1
+          fi
+          # a bia nasce ABERTA (locked=false gravado):
+          # o create real monta a conta sem tocar em
+          # locked, e no Mastodon aprovação manual é
+          # opt-in — o anti-caso do GtS do #59
+          printf 'username=%s\ndomain=%s\nlocked=false\n' \
+            "$usuaria_web" "${email_web#*@}" \
+            >"$REDE/contas/$email_web"
+          printf '%s\n' "$hash_web" >"$REDE/senhas/$email_web"
+          printf 'seq run web tootctl accounts create\n' \
+            >>"$REDE/docker.log"
+          printf 'User %s created\n' "$email_web"
+          printf 'New password: %s\n' "$hash_web"
+          exit 0
+          ;;
+        *)
+          printf 'stub docker: one-off do mastodon não simulado: %s\n' \
+            "$*" >&2
+          exit 1
+          ;;
+      esac
+    fi
     if [ "$servico" != "sonda" ]; then
-      printf 'stub docker: run só nos serviços sonda, prepara e archelon (veio: %s)\n' \
+      printf 'stub docker: run só nos serviços sonda, prepara, archelon e web (veio: %s)\n' \
         "$servico" >&2
       exit 1
     fi
@@ -300,6 +472,13 @@ case "${1:-}" in
       && [ -n "${E2E_ARCHELON_STUB_DIR:-}" ]; then
       case $ARQ_COMPOSE in
         "$E2E_ARCHELON_STUB_DIR"/*) CURL_STUB=$E2E_ARCHELON_STUB_CURL ;;
+      esac
+    fi
+    # e o do mastodon (ticket #68), pelo mesmo molde
+    if [ -n "${E2E_MASTODON_STUB_CURL:-}" ] \
+      && [ -n "${E2E_MASTODON_STUB_DIR:-}" ]; then
+      case $ARQ_COMPOSE in
+        "$E2E_MASTODON_STUB_DIR"/*) CURL_STUB=$E2E_MASTODON_STUB_CURL ;;
       esac
     fi
     if [ -z "$CURL_STUB" ]; then

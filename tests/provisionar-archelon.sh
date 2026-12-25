@@ -414,8 +414,13 @@ fi
 DIGESTS=$(grep -hoE '@sha256:[^[:space:]]+' \
   "$RAIZ/servidores/archelon/compose.yaml" \
   "$RAIZ/servidores/archelon/Dockerfile" 2>/dev/null | sort -u)
+# a mesma régua da guarda do #39 na suíte do Trama,
+# incluindo a forma interpolada do pino
+# parametrizado (ticket #68): o padrão da
+# interpolação é o pino de repouso, 64 hex exatos
 MALFORMADOS=$(printf '%s\n' "$DIGESTS" \
-  | grep -vE '^@sha256:[0-9a-f]{64}$' || true)
+  | grep -vE '^@sha256:[0-9a-f]{64}$' \
+  | grep -vE '^@sha256:\$\{[A-Z0-9_]+:-[0-9a-f]{64}\}$' || true)
 if [ -n "$DIGESTS" ] && [ -z "$MALFORMADOS" ]; then
   ok "todo digest pinado do harness (base e Caddy) tem sha256: + 64 hex"
 else

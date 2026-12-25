@@ -332,8 +332,13 @@ fi
 # 64 hex). O digest do Caddy deste harness tinha 66
 # hex e a rodada redespachada morreu no TRAMA_SOBE com
 # "invalid checksum digest length" — typo em pino é
-# classe, e a guarda é mecânica: varre os dois composes
-# de servidores/ (são todos os do instrumento).
+# classe, e a guarda é mecânica: varre os composes de
+# servidores/ (são todos os do instrumento). A forma
+# INTERPOLADA do pino parametrizado do Mastodon
+# (ticket #68: @sha256:${VAR:-<digest>}) entra na
+# guarda pela mesma régua: o que se confere é o
+# PADRÃO da interpolação, que é o pino de repouso —
+# 64 hex exatos, como o literal.
 DIGESTS=$(grep -hoE '@sha256:[^[:space:]]+' \
   "$RAIZ"/servidores/*/compose.yaml | sort -u)
 NDIGESTS=$(printf '%s\n' "$DIGESTS" | grep -c .)
@@ -343,7 +348,8 @@ else
   falha "nenhum digest pinado encontrado nos composes"
 fi
 MALFORMADOS=$(printf '%s\n' "$DIGESTS" \
-  | grep -vE '^@sha256:[0-9a-f]{64}$' || true)
+  | grep -vE '^@sha256:[0-9a-f]{64}$' \
+  | grep -vE '^@sha256:\$\{[A-Z0-9_]+:-[0-9a-f]{64}\}$' || true)
 if [ -z "$MALFORMADOS" ]; then
   ok "todo digest pinado tem sha256: + 64 hex"
 else
