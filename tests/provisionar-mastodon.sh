@@ -543,6 +543,37 @@ if [ "$saida" = "422" ]; then
 else
   falha "sign_in senha errada: http=$saida"
 fi
+# a morte medida da tentativa 1 da rodada viva (#73):
+# o sign_in com a senha CERTA mas SEM o
+# authenticity_token da página de login morre em
+# 422 — o Rails (protect_from_forgery with:
+# :exception na fonte da 5.0.4) rejeita o POST antes
+# de verificar a senha. A página de login carrega o
+# token, e é ele que a dança colhe.
+E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -c "$TMP/cookies.txt" \
+  'https://tested.local/oauth/authorize?client_id=app-x&redirect_uri=urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob&response_type=code&scope=read+write+follow' \
+  >/dev/null 2>&1
+pagina_login=$(E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -b "$TMP/cookies.txt" \
+  https://tested.local/auth/sign_in)
+if printf '%s' "$pagina_login" \
+  | grep -q 'name="authenticity_token"'; then
+  ok "a página de login carrega o authenticity_token"
+else
+  falha "página de login sem authenticity_token: $pagina_login"
+fi
+saida=$(E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -X POST -b "$TMP/cookies.txt" \
+  --data-urlencode 'user[email]=bia@tested.local' \
+  --data-urlencode 'user[password]=senha-certa' \
+  -o /dev/null -w '%{http_code}' \
+  https://tested.local/auth/sign_in)
+if [ "$saida" = "422" ]; then
+  ok "sign_in com a senha certa e SEM authenticity_token é 422 (a morte do #73)"
+else
+  falha "sign_in sem authenticity_token: http=$saida (esperado 422)"
+fi
 
 if [ "$FALHAS" -gt 0 ]; then
   printf 'provisionar-mastodon: %d falha(s)\n' "$FALHAS" >&2
