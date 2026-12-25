@@ -57,8 +57,12 @@
 #   WebFinger com o link `self` pro ator em
 #   https://<domínio>/users/<usuária>, o documento
 #   do ator com publicKey, inbox e outbox, a outbox
-#   como OrderedCollection, /api/v1/instance e a
-#   saúde do Laravel em /up. Sem postura de busca
+#   como OrderedCollection, /api/v1/instance (a
+#   superfície de saúde da bancada) e a rota de
+#   saúde dedicada do produto,
+#   /api/service/health-check — e o /up que a tag
+#   NÃO tem (404: a medição do #91, no bloco da
+#   superfície de saúde abaixo). Sem postura de busca
 #   assinada: o AUTHORIZED_FETCH do produto é
 #   `false` por padrão e a bancada não o liga (o
 #   mapa do #8) — os documentos públicos são
@@ -175,6 +179,23 @@
 #   verify_credentials devolve o campo — é ele que
 #   a afirmação do provisionamento lê (a lição do
 #   #62).
+# - A SUPERFÍCIE DE SAÚDE É A MEDIDA DA TAG (#91):
+#   o `/up` NÃO EXISTE na 0.15.2 — o
+#   bootstrap/app.php declara `health: '/up'`, mas
+#   registra as rotas por um callback `using:`
+#   próprio, e no framework do composer.lock
+#   (laravel/framework v13.38.0) o withRouting só
+#   registra a rota de saúde quando `using` é null:
+#   declaração morta, 404 medido na rodada viva
+#   (tentativa 2, com o app de pé). O stub responde
+#   404 ao /up, como a tag. A saúde que a tag TEM:
+#   /api/service/health-check (a rota dedicada do
+#   produto — HealthCheckController@get — 200 'OK'
+#   sem tocar banco nem cache) e /api/v1/instance
+#   (200; é ela a superfície de boot da bancada, o
+#   molde do GtS e do Mastodon — a escolha e a
+#   recusa medidas estão no #91 e em
+#   docs/pixelfed.md).
 
 set -u
 
@@ -633,8 +654,20 @@ campo_form() {
 
 case $CAMINHO in
   /up)
-    # a saúde do Laravel (HEALTHCHECK_PATH do
-    # produto): 200 quando o app responde
+    # o /up NÃO EXISTE na 0.15.2 (a medição do #91
+    # no cabeçalho): a declaração health: do
+    # bootstrap é morta com o using: próprio — 404,
+    # como a tag respondeu na rodada viva
+    responde 404 'Not Found'
+    exit 0
+    ;;
+  /api/service/health-check)
+    # a rota de saúde DEDICADA do produto
+    # (routes/api.php → HealthCheckController@get):
+    # 200 'OK' em texto puro, sem tocar banco nem
+    # cache — o stub a serve como a tag a tem; a
+    # sonda de boot da bancada é o /api/v1/instance
+    # (a escolha medida do #91)
     responde 200 'OK'
     exit 0
     ;;
