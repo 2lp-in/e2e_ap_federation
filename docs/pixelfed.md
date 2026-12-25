@@ -926,7 +926,7 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (tentativa 7, pós-#99)
+## Pendência nomeada: a rodada viva (tentativa 8, pós-#101)
 
 A tentativa 1 da rodada viva (veículo tulipa-infra#475)
 abortou no provisionamento: a migration do Pulse contra
@@ -963,8 +963,23 @@ resolução de handle: o lookup devolve 400
 presumido, e o driver abortava antes do fallback de
 resolução — o achado do bullet do `seguir` acima,
 corrigido no **#99**. Os passos 3–9 caíram por
-dependência do 2. A tentativa 7 é a pendência que
-resta: veículo tulipa-infra#475, pós-merge do #99. O
+dependência do 2. A **tentativa 7 repetiu o placar
+3/8/0**, com a falha uma camada abaixo: a correção do
+#99 funcionou (o 400 tratado, o fallback chamado) —
+mas a busca com `resolve=true` respondeu 200 com a
+**lista vazia**, sem nenhum WebFinger chegar ao GtS,
+e o passo 2 morreu sem alvo. A medição do **#101**
+(seção própria acima) provou a causa: o fetch de
+federação do PHP morreu no **handshake TLS** — a
+âncora de confiança do processo dependia só do
+`SSL_CERT_FILE`, o canal do ambiente que o
+consumidor PHP/Guzzle nunca tinha exercido nesta
+bancada — e o produto engole a exceção em silêncio.
+Corrigido no **#101**: a CA chega ao PHP também pelo
+ini da bancada, e o provisionamento afirma a
+federação de saída pelo diagnóstico oficial do
+produto. A tentativa 8 é a pendência que resta:
+veículo tulipa-infra#475, pós-merge do #101. O
 placar e a linha da tabela de interoperabilidade
 nascem do pacote da rodada, nunca desta documentação.
 
