@@ -13,11 +13,14 @@ A integração com o runner é o filho B (#83) e mora na
 seção «Executor» abaixo. A **barreira da rede selada**
 (seção própria abaixo) se resolveu sem bypass nenhum:
 a decisão do **#84** foi renumerar a rede selada pra
-faixa global, e a implementação é o **#86** — a rodada
-viva vem depois do merge dele. Harness e driver nascem
-sem bypass nenhum, e a integração com o runner não
-muda isso: ela roda sobre os stubs, como nos filhos B
-anteriores.
+faixa global, implementada no **#86**. Harness e driver
+nasceram sem bypass nenhum, e a integração com o runner
+não muda isso: ela roda sobre os stubs, como nos filhos
+B anteriores. A tentativa 1 da rodada viva morreu no
+provisionamento pelo pino do banco (o MySQL 9 do
+compose oficial × a migration do Pulse), corrigido no
+**#89** — seção «O banco» abaixo; a tentativa 2 é a
+pendência nomeada no fim deste roteiro.
 
 ## O software, como ele é
 
