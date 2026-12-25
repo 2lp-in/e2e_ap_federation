@@ -70,6 +70,19 @@
 #     (/api/v1/instance): a coerência é afirmada, e a
 #     corrida feliz só passa com a sonda certa (com a
 #     sonda na rota morta, o boot nunca confirma).
+#   - a DANÇA COMO A PÁGINA A ENTREGA (#95): os
+#     actions que o stub serve são os ABSOLUTOS que
+#     a tag renderiza (foi o casamento literal do
+#     action relativo que matou a tentativa 4 da
+#     rodada viva), a página de consentimento é a
+#     view própria do produto com o formulário de
+#     NEGAR primeiro e o de APROVAR segundo — e a
+#     corrida feliz só passa se a dança extrair o
+#     action renderizado e selecionar o formulário
+#     de aprovar pelo discriminador medido (o que
+#     NÃO carrega _method). A fonte do
+#     provisionamento é guardada contra o casamento
+#     literal de action presumido.
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
@@ -615,6 +628,15 @@ if printf '%s' "$pagina_login" | grep -q 'name="_token"'; then
 else
   falha "página de login sem _token: $pagina_login"
 fi
+# o action da página de login é o ABSOLUTO que o
+# route('login') da tag renderiza (medido, #95) —
+# nunca o relativo presumido que matou a tentativa 4
+if printf '%s' "$pagina_login" \
+  | grep -q 'action="https://tested.local/login"'; then
+  ok "a página de login traz o action absoluto da tag (https://tested.local/login)"
+else
+  falha "action da página de login não é o absoluto medido: $pagina_login"
+fi
 
 # o login com a senha CERTA mas SEM o `_token` morre
 # em 419 (a página de expiração do Laravel) — antes
@@ -690,18 +712,30 @@ else
   falha "cookie velho: http=$saida erro=$erro_d"
 fi
 # com o cookie NOVO, a página de consentimento abre
-# — com os DOIS formulários do Passport
+# — a view própria do produto, como a tag a entrega
+# (medida, #95): os DOIS formulários com o action
+# ABSOLUTO, o de NEGAR primeiro e o de APROVAR
+# segundo, e o formulário de logout depois
 pagina=$(E2E_PIXELFED_STUB_REDE="$TMP/rede-danca" \
   bash "$STUB_CURL" -sS -b "$TMP/cookies.txt" \
   -c "$TMP/cookies.txt" \
   "$AUTH_URL")
 n_forms=$(printf '%s' "$pagina" \
-  | grep -o 'action="/oauth/authorize"' | wc -l)
+  | grep -o 'action="https://tested.local/oauth/authorize"' \
+  | wc -l)
+pos_metodo=$(printf '%s' "$pagina" \
+  | grep -bo 'name="_method"' | head -n 1 | cut -d: -f1)
+pos_aprovar=$(printf '%s' "$pagina" \
+  | grep -bo '>Authorize<' | head -n 1 | cut -d: -f1)
 if [ "$n_forms" -eq 2 ] \
-  && printf '%s' "$pagina" | grep -q 'name="auth_token"'; then
-  ok "a página de consentimento tem os dois formulários do Passport (aprovar e negar)"
+  && printf '%s' "$pagina" | grep -q 'name="auth_token"' \
+  && printf '%s' "$pagina" \
+    | grep -q 'action="https://tested.local/logout"' \
+  && [ -n "$pos_metodo" ] && [ -n "$pos_aprovar" ] \
+  && [ "$pos_metodo" -lt "$pos_aprovar" ]; then
+  ok "a página de consentimento é a medida da tag: actions absolutos, negar (com _method) antes do aprovar, logout presente"
 else
-  falha "consentimento: formulários=$n_forms pagina=$pagina"
+  falha "consentimento: formulários=$n_forms metodo=$pos_metodo aprovar=$pos_aprovar pagina=$pagina"
 fi
 # o formulário de NEGAR não aprova: 302 com
 # error=access_denied no Location, sem código
@@ -710,10 +744,9 @@ saida=$(E2E_PIXELFED_STUB_REDE="$TMP/rede-danca" \
   -c "$TMP/cookies.txt" \
   --data-urlencode "_token=$tok_login" \
   --data-urlencode '_method=DELETE' \
-  --data-urlencode 'auth_token=auth-sessao-1' \
+  --data-urlencode 'state=' \
   --data-urlencode 'client_id=app-x' \
-  --data-urlencode 'redirect_uri=urn:ietf:wg:oauth:2.0:oob' \
-  --data-urlencode 'response_type=code' \
+  --data-urlencode 'auth_token=auth-sessao-1' \
   -D "$TMP/cab-negar.txt" -o /dev/null -w '%{http_code}' \
   https://tested.local/oauth/authorize)
 loc_negar=$(sed -n 's/^Location: //p' "$TMP/cab-negar.txt" \
@@ -732,10 +765,9 @@ auth_certo=$(printf '%s' "$pagina" \
 saida=$(E2E_PIXELFED_STUB_REDE="$TMP/rede-danca" \
   bash "$STUB_CURL" -sS -X POST -b "$TMP/cookies.txt" \
   --data-urlencode "_token=$tok_login" \
-  --data-urlencode 'auth_token=auth-errado' \
+  --data-urlencode 'state=' \
   --data-urlencode 'client_id=app-x' \
-  --data-urlencode 'redirect_uri=urn:ietf:wg:oauth:2.0:oob' \
-  --data-urlencode 'response_type=code' \
+  --data-urlencode 'auth_token=auth-errado' \
   -o "$TMP/danca.json" -w '%{http_code}' \
   https://tested.local/oauth/authorize)
 erro_d=$(jq -r '.error' "$TMP/danca.json")
@@ -750,10 +782,9 @@ fi
 saida=$(E2E_PIXELFED_STUB_REDE="$TMP/rede-danca" \
   bash "$STUB_CURL" -sS -X POST -b "$TMP/cookies.txt" \
   --data-urlencode "_token=$tok_login" \
-  --data-urlencode "auth_token=$auth_certo" \
+  --data-urlencode 'state=' \
   --data-urlencode 'client_id=app-x' \
-  --data-urlencode 'redirect_uri=urn:ietf:wg:oauth:2.0:oob' \
-  --data-urlencode 'response_type=code' \
+  --data-urlencode "auth_token=$auth_certo" \
   -D "$TMP/cab-ok.txt" -o /dev/null -w '%{http_code}' \
   https://tested.local/oauth/authorize)
 loc_ok=$(sed -n 's/^Location: //p' "$TMP/cab-ok.txt" | tr -d '\r')
@@ -765,6 +796,26 @@ if [ "$saida" = "302" ] \
   ok "aprovar como entregue é 302 com o código no Location"
 else
   falha "aprovar: http=$saida location=$loc_ok"
+fi
+
+# ================================================================
+# A guarda da dança: nada de action presumido (#95)
+# ================================================================
+
+# a fonte do provisionamento não casa action por
+# literal presumido — nem o grep da página de
+# consentimento, nem o casamento exato da colheita —
+# e a extração do action renderizado é a forma da
+# dança (acao_formulario definida; a corrida feliz
+# sobre o stub de actions absolutos e negar-primeiro
+# é a prova comportamental dela)
+if ! grep -qF 'action="/oauth/authorize"' "$PROV" \
+  && ! grep -qF 'action="/login"' "$PROV" \
+  && ! grep -qF '"action=\"" act' "$PROV" \
+  && grep -q '^acao_formulario()' "$PROV"; then
+  ok "a dança não casa action por literal: extrai o action renderizado da página (guarda #95)"
+else
+  falha "a dança voltou a presumir action na fonte do provisionamento"
 fi
 
 # ================================================================

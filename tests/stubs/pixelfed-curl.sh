@@ -148,23 +148,31 @@
 #   Laravel dela: a disciplina é guardar o cookie
 #   de TODAS as respostas (-b e -c), porque é ele
 #   que carrega o id regenerado.
-#   (4) A página de consentimento é a do Passport:
-#   DOIS formulários pro mesmo /oauth/authorize —
-#   aprovar (POST) e negar (POST com
-#   _method=DELETE) — com os campos ocultos
-#   (_token, auth_token, state, client_id,
-#   redirect_uri, response_type, scope). O
-#   `auth_token` é o token anti-CSRF próprio do
-#   Passport, POR PEDIDO de autorização, guardado
-#   na sessão quando o authorize abre: aprovar sem
-#   ele (ou com outro) não aprova — no stub, é o
-#   erro nomeado ERR_OAUTH_AUTH_TOKEN em JSON, pra
-#   prova ler sem raspar HTML (a convenção do
-#   ERR_OAUTH_SESSAO do stub do Mastodon); no
-#   produto real é a exceção do Passport. Submeter
-#   o formulário de NEGAR responde 302 pro
-#   redirect_uri com error=access_denied, como o
-#   Passport faz.
+#   (4) A página de consentimento é a view PRÓPRIA
+#   do produto (auth/oauth/authorize, pelo
+#   Passport::authorizationView dela — medida na
+#   tag, #95): DOIS formulários pro mesmo action
+#   ABSOLUTO (https://tested.local/oauth/authorize,
+#   o route() renderizado) — NEGAR primeiro (POST
+#   com _method=DELETE) e APROVAR segundo — e um
+#   terceiro formulário depois, o de logout. Os
+#   campos ocultos são os da view medida (_token,
+#   state, client_id, auth_token; o de negar com
+#   o _method antes). O `auth_token` é o token
+#   anti-CSRF próprio do Passport, POR PEDIDO de
+#   autorização, guardado na sessão quando o
+#   authorize abre: aprovar sem ele (ou com outro)
+#   não aprova — no stub, é o erro nomeado
+#   ERR_OAUTH_AUTH_TOKEN em JSON, pra prova ler sem
+#   raspar HTML (a convenção do ERR_OAUTH_SESSAO do
+#   stub do Mastodon); no produto real é a exceção
+#   do Passport. Submeter o formulário de NEGAR
+#   responde 302 pro redirect_uri com
+#   error=access_denied, como o Passport faz. Os
+#   actions das páginas são ABSOLUTOS, como a tag
+#   renderiza (o da página de login idem) — foi a
+#   presunção do action relativo que matou a
+#   tentativa 4 da rodada viva (#95).
 #   (5) Os campos do login são os do Laravel:
 #   email e password (não os user[...] do Devise).
 #   Senha errada com o _token certo é 302 de volta
@@ -817,21 +825,25 @@ case $CAMINHO in
         responde 302 ''
         exit 0
       fi
-      # a página de consentimento do Passport: DOIS
-      # formulários pro mesmo action — aprovar
-      # (POST) e negar (POST com _method=DELETE) —
-      # com os campos ocultos do formulário real
-      # (_token da sessão, auth_token do pedido, e
-      # os parâmetros como vieram)
+      # a página de consentimento como a view real
+      # a entrega (medida na tag, #95): o formulário
+      # de NEGAR primeiro e o de APROVAR segundo, os
+      # dois com o action ABSOLUTO, e o formulário
+      # de logout depois — com os campos ocultos da
+      # view medida (_token, state, client_id,
+      # auth_token; o de negar com _method=DELETE)
       tok_p=$(token_csrf_sessao "$sessao")
-      ocultos=$(printf '<input type="hidden" name="_token" value="%s"><input type="hidden" name="auth_token" value="%s"><input type="hidden" name="state" value="%s"><input type="hidden" name="client_id" value="%s"><input type="hidden" name="redirect_uri" value="%s"><input type="hidden" name="response_type" value="code"><input type="hidden" name="scope" value="%s">' \
+      ocultos_negar=$(printf '<input type="hidden" name="_token" value="%s"><input type="hidden" name="_method" value="DELETE"><input type="hidden" name="state" value="%s"><input type="hidden" name="client_id" value="%s"><input type="hidden" name="auth_token" value="%s">' \
         "$tok_p" \
-        "$(campo_sessao "$sessao" auth_token)" \
         "$(campo_sessao "$sessao" state)" \
         "$(campo_sessao "$sessao" client_id)" \
-        "$(campo_sessao "$sessao" redirect_uri)" \
-        "$(campo_sessao "$sessao" scope)")
-      responde 200 "$(printf '<html><body><form method="POST" action="/oauth/authorize">%s<p>Hi <b>%s</b>!</p><p><b>bancada-e2e</b> is requesting permission to access your account.</p><button type="submit">Authorize</button></form><form method="POST" action="/oauth/authorize"><input type="hidden" name="_method" value="DELETE">%s<button type="submit">Deny</button></form></body></html>' "$ocultos" "${dono%@*}" "$ocultos")"
+        "$(campo_sessao "$sessao" auth_token)")
+      ocultos_aprovar=$(printf '<input type="hidden" name="_token" value="%s"><input type="hidden" name="state" value="%s"><input type="hidden" name="client_id" value="%s"><input type="hidden" name="auth_token" value="%s">' \
+        "$tok_p" \
+        "$(campo_sessao "$sessao" state)" \
+        "$(campo_sessao "$sessao" client_id)" \
+        "$(campo_sessao "$sessao" auth_token)")
+      responde 200 "$(printf '<html><body><form method="post" action="https://tested.local/oauth/authorize">%s<p>Hi <b>%s</b>!</p><p><b>bancada-e2e</b> is requesting permission to access your account.</p><button type="submit">Cancel</button></form><form method="post" action="https://tested.local/oauth/authorize">%s<button type="submit">Authorize</button></form><form id="logout_auth" action="https://tested.local/logout" method="POST"><input type="hidden" name="_token" value="%s"></form></body></html>' "$ocultos_negar" "${dono%@*}" "$ocultos_aprovar" "$tok_p")"
       exit 0
     fi
     # POST /oauth/authorize: a aprovação (ou a
@@ -900,7 +912,10 @@ case $CAMINHO in
       fi
       tok_p=$(token_csrf_sessao "$sessao")
       grava_cookie "$sessao"
-      responde 200 "$(printf '<html><body><form method="POST" action="/login"><input type="hidden" name="_token" value="%s"><input name="email" type="email"><input name="password" type="password"><button type="submit">Log in</button></form></body></html>' "$tok_p")"
+      # o action é o ABSOLUTO que o route('login')
+      # da tag renderiza (medido, #95) — nunca o
+      # relativo presumido
+      responde 200 "$(printf '<html><body><form method="POST" action="https://tested.local/login"><input type="hidden" name="_token" value="%s"><input name="email" type="email"><input name="password" type="password"><button type="submit">Log in</button></form></body></html>' "$tok_p")"
       exit 0
     fi
     # POST: o login. Sem sessão viva (o cookie velho
