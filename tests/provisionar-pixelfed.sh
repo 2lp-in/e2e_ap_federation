@@ -139,6 +139,13 @@
 #     CA extra (fora do contexto conjunto), a
 #     afirmação NÃO roda e o provisionamento segue
 #     verde: SUT sozinho não federa com ninguém.
+#     Mutação manual nos pontos críticos: 6/6
+#     mortos (a montagem do ini fora de um
+#     processo; o caminho do curl.cainfo errado; a
+#     afirmação sem a guarda da CA extra; o rótulo
+#     do check trocado no jq; o stub servindo ok
+#     com a deriva ligada; a chamada sem o
+#     --only=remote); controle verde.
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
