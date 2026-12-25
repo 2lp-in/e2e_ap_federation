@@ -636,7 +636,7 @@ confere "sem allowlist: nenhum up aconteceu (morte no preflight)" \
 # presença de uma linha qualquer
 mkdir -p "$TMP/allowlist-divergente"
 cp -r "$RAIZ/servidores/gotosocial/." "$TMP/allowlist-divergente/"
-sed -i 's|GTS_HTTP_CLIENT_ALLOW_IPS: "172.30.10.0/24"|GTS_HTTP_CLIENT_ALLOW_IPS: "172.30.99.0/24"|' \
+sed -i 's|GTS_HTTP_CLIENT_ALLOW_IPS: "45.148.10.0/24"|GTS_HTTP_CLIENT_ALLOW_IPS: "45.148.99.0/24"|' \
   "$TMP/allowlist-divergente/compose.yaml"
 printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
   >"$TMP/allowlist-divergente/.env"
@@ -660,7 +660,7 @@ confere "allowlist divergente: nenhum up aconteceu (morte no preflight)" \
 # morte nomeada, mesmo preflight
 mkdir -p "$TMP/proxies-divergente"
 cp -r "$RAIZ/servidores/gotosocial/." "$TMP/proxies-divergente/"
-sed -i 's|GTS_TRUSTED_PROXIES: 172.30.10.0/24|GTS_TRUSTED_PROXIES: 172.30.99.0/24|' \
+sed -i 's|GTS_TRUSTED_PROXIES: 45.148.10.0/24|GTS_TRUSTED_PROXIES: 45.148.99.0/24|' \
   "$TMP/proxies-divergente/compose.yaml"
 printf 'E2E_GTS_SENHA_ALICE=senha-de-teste-da-bancada\n' \
   >"$TMP/proxies-divergente/.env"
@@ -677,6 +677,25 @@ else
 fi
 confere "trusted-proxies divergente: nenhum up aconteceu (morte no preflight)" \
   bash -c "[ \$(grep -c '^seq up' '$TMP/rede/docker.log') -eq $UPS_ANTES ]"
+# e a faixa canônica em si (tickets #84/#86): a
+# coerência dos três lugares não basta — dono e knobs
+# podem derivar JUNTOS pra outra faixa privada numa
+# troca futura e a barreira do Pixelfed (o validateUrl
+# julga o IP resolvido, sem knob) reabriria em
+# silêncio. O valor é afirmado contra o compose REAL
+# do dono: os três lugares dizem 45.148.10.0/24, a
+# faixa global da decisão do #84 — renumerar de novo
+# é trocar a faixa E esta guarda, nomeado, nunca
+# derivar calado
+confere "a subnet do dono é a faixa global canônica do #84 (45.148.10.0/24)" \
+  grep -qF 'subnet: 45.148.10.0/24' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
+confere "GTS_HTTP_CLIENT_ALLOW_IPS diz a faixa canônica do #84" \
+  grep -qF 'GTS_HTTP_CLIENT_ALLOW_IPS: "45.148.10.0/24"' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
+confere "GTS_TRUSTED_PROXIES diz a faixa canônica do #84" \
+  grep -qF 'GTS_TRUSTED_PROXIES: 45.148.10.0/24' \
+  "$RAIZ/servidores/gotosocial/compose.yaml"
 # e o quarto lugar da coerência (ticket #37): o NOME do
 # projeto divergente — a rede nasceria com outro nome e
 # o harness do SUT, que a consome como externa por
