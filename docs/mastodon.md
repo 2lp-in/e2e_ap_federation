@@ -301,7 +301,49 @@ SUT sob teste é o Mastodon como ele é entregue.
      da busca da página de login na mesma sessão, e
      a aprovação submete o token colhido da página
      de consentimento; token que não se colhe é
-     morte nomeada no passo, nunca POST sem ele. O token mora no `.env` da rodada e o
+     morte nomeada no passo, nunca POST sem ele.
+     **E a sessão mora no cookie** — a camada que a
+     tentativa 2 mediu e o **#75** corrige: a
+     sessão do Mastodon é `cookie_store`
+     (`config/initializers/session_store.rb`), a
+     sessão inteira viaja no `_mastodon_session`,
+     e o Devise **reseta o token CSRF bruto na
+     autenticação** (`clean_up_csrf_token_on_
+     authentication`, padrão `true`: o hook chama
+     `reset_csrf_token` a cada login). O token
+     novo nasce na próxima página de formulário
+     renderizada — a de consentimento — e mora na
+     sessão que a resposta dessa página devolve
+     por `Set-Cookie`. Por isso **a busca da
+     página de consentimento guarda o cookie da
+     resposta (`-b` E `-c`, como a da página de
+     login já fazia)**: descartá-lo é postar o
+     token certo com a sessão errada — a sessão
+     pós-login, com o CSRF resetado e nunca
+     atualizado — e o Rails responde o mesmo
+     **HTTP 422** do #73, uma camada abaixo (foi a
+     morte da tentativa 2: o sign_in passou, a
+     aprovação morreu). E **cada POST submete o
+     formulário como a página o entregou**: os
+     campos ocultos daquele formulário, todos, na
+     ordem — nunca um subconjunto reconstruído. A
+     página de consentimento real
+     (`app/views/oauth/authorizations/new.html.
+     haml`) tem DOIS formulários pro mesmo
+     `/oauth/authorize` — aprovar (POST) e negar
+     (DELETE) — cada um com o seu
+     `authenticity_token`, porque o
+     `load_defaults 8.1` liga os tokens por
+     formulário (`per_form_csrf_tokens`: o token
+     vale pra ação+método daquele formulário, o da
+     negação não aprova), e cada formulário
+     carrega sete campos ocultos
+     (`authenticity_token`, `client_id`,
+     `redirect_uri`, `code_challenge`,
+     `code_challenge_method`, `state`,
+     `response_type`, `scope`) — a extração é com
+     escopo de formulário, e o formulário que não
+     se extrai é morte nomeada no passo. O token mora no `.env` da rodada e o
      wrapper do driver o resolve na invocação:
      pacote sem segredo por construção.
   8. *Afirmações de estado* — nada presumido (a
@@ -537,9 +579,23 @@ mediu a causa no pacote e na fonte da 5.0.4: o
 senha — a dança presumida POSTava sem o
 `authenticity_token` da sessão, e a senha nunca
 foi verificada. A correção (dança e stub
-alinhados à superfície medida) é o #73; a
-**tentativa 2** é a pendência que resta, pós-merge
-dele. E a
+alinhados à superfície medida) é o #73. A
+**tentativa 2** rodou pós-merge dele (main
+`38bad3b`): a correção do #73 funcionou — o
+sign_in passou — e a dança morreu um passo
+depois, na aprovação, com o mesmo HTTP 422,
+placar 0/0/0. A investigação do **#75** mediu a
+causa no pacote e na fonte: a sessão descartada
+— a busca da página de consentimento não
+guardava o cookie da resposta, e com a sessão
+`cookie_store` e o reset de CSRF do Devise no
+login, o POST de aprovação apresentava a sessão
+errada pro token certo (o registro completo
+está no #75). A correção (o cookie guardado, os
+formulários submetidos como a página os
+entregou, o stub com a superfície das três
+camadas) é o #75; a **tentativa 3** é a
+pendência que resta, pós-merge dele. E a
 **stack final roda as duas versões** (a decisão
 do #70): a 5.0.4 primeiro, a 4.7.10 depois, com o
 mesmo harness — cada rodada com o seu pacote de
