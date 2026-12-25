@@ -340,7 +340,11 @@ carrega `_method`**. O stub modela a superfície medida
 (actions absolutos, negar primeiro, campos medidos, o
 formulário de logout presente), e a suíte guarda a
 fonte do provisionamento contra o casamento literal de
-action presumido.
+action presumido. A correção fechou com a bateria
+inteira verde (as 19 suítes, o runner incluído), a
+suíte de provisionamento em 38 verificações e mutação
+manual 5/5 mortos sobre o casamento, a seleção, a
+resolução do action e o modelo do stub.
 
 ## Tetos e janela
 
