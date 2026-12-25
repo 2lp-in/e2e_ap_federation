@@ -213,6 +213,23 @@ else
   falha "tty dos one-offs: $(grep '^run tty=' "$TMP/rede/docker.log")"
 fi
 
+# o cinto inteiro, na fonte do oneoff: o stdin em
+# /dev/null é o elemento que o comportamento do stub
+# não observa (no mundo do stub, quem lê o stdin é a
+# pergunta modelada) — ele fica pinado na forma da
+# função, como a régua do garante_modo
+extrai_oneoff() {
+  sed -n '/^oneoff()/,/^}/p' "$1"
+}
+if extrai_oneoff "$PROV" \
+  | grep -q 'compose run --rm -T app php artisan' \
+  && extrai_oneoff "$PROV" | grep -q -- '--no-interaction' \
+  && extrai_oneoff "$PROV" | grep -q '</dev/null'; then
+  ok "oneoff com o cinto inteiro na fonte (-T, --no-interaction, stdin em /dev/null)"
+else
+  falha "oneoff sem o cinto inteiro: $(extrai_oneoff "$PROV")"
+fi
+
 # a dança OAuth na ordem, no log de chamadas da API
 clinha() {
   grep -n "$1" "$TMP/rede/chamadas.log" 2>/dev/null \
