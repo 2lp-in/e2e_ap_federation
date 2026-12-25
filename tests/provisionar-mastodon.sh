@@ -161,10 +161,10 @@ clinha() {
   grep -n "$1" "$TMP/rede/chamadas.log" 2>/dev/null \
     | head -n 1 | cut -d: -f1 | grep . || printf '0'
 }
-C_APPS=$(clinha 'POST url=https://tested.local/api/v1/apps')
-C_AUTH=$(clinha 'GET url=https://tested.local/oauth/authorize')
-C_SIGN=$(clinha 'POST url=https://tested.local/auth/sign_in')
-C_TOK=$(clinha 'POST url=https://tested.local/oauth/token')
+C_APPS=$(clinha 'url https://tested.local/api/v1/apps')
+C_AUTH=$(clinha 'url https://tested.local/oauth/authorize')
+C_SIGN=$(clinha 'url https://tested.local/auth/sign_in')
+C_TOK=$(clinha 'url https://tested.local/oauth/token')
 if [ "$C_APPS" -gt 0 ] && [ "$C_AUTH" -gt 0 ] \
   && [ "$C_SIGN" -gt 0 ] && [ "$C_TOK" -gt 0 ] \
   && [ "$C_APPS" -lt "$C_AUTH" ] \
@@ -244,12 +244,12 @@ fi
 
 N_SECRET_ANTES=$(grep -c '^seq run web rails secret$' \
   "$TMP/rede/docker.log")
-N_DANCA_ANTES=$(grep -c 'POST url=https://tested.local/oauth/token' \
+N_DANCA_ANTES=$(grep -c 'url https://tested.local/oauth/token' \
   "$TMP/rede/chamadas.log")
 OUT=$(roda_prov 2>"$TMP/prov2.err") && RC=0 || RC=$?
 N_SECRET_DEPOIS=$(grep -c '^seq run web rails secret$' \
   "$TMP/rede/docker.log")
-N_DANCA_DEPOIS=$(grep -c 'POST url=https://tested.local/oauth/token' \
+N_DANCA_DEPOIS=$(grep -c 'url https://tested.local/oauth/token' \
   "$TMP/rede/chamadas.log")
 if [ "$RC" -eq 0 ] \
   && [ "$N_SECRET_ANTES" = "$N_SECRET_DEPOIS" ] \

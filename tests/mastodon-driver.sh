@@ -79,6 +79,7 @@ drv_m() {
     E2E_MASTODON_STUB_REDE="$TMP/rede" \
     E2E_MASTODON_ESTADO="$TMP/estado" \
     E2E_USUARIA="bia@tested.local" \
+    E2E_PAR="alice@probe.local" \
     E2E_RUN_ID="teste" E2E_CORPUS_DIR="$CORPUS" \
     E2E_TIMEOUT_PROPAGACAO=10 E2E_INTERVALO_PROPAGACAO=0.2 \
     E2E_TIMEOUT_HTTP=10 \
@@ -86,28 +87,30 @@ drv_m() {
 }
 
 # 1. capacidades: as 13 operações do contrato, na ordem
-cap=$(drv_m capacidades) \
-  && [ "$cap" = "seguir deixar-de-seguir seguidoras seguindo postar responder deletar curtir descurtir repostar bloquear desbloquear recebeu? sumiu? contagem" ] \
+cap=$(drv_m capacidades | tr '\n' ' ' | sed 's/ $//') \
+  && [ "$cap" = "seguir postar responder curtir repostar bloquear deletar recebeu? seguidoras seguindo curtidas reposts sumiu?" ] \
   && ok "capacidades declara as 13 operações" \
   || falha "capacidades: [$cap]"
 
-# 2. o vocabulário de erros do contrato
+# 2. o vocabulário de erros do contrato (o mesmo dos
+# outros drivers: ERR_DRIVER_INTERFACE/CORPUS/ALVO/
+# AUTENTICACAO, nas mensagens da casa)
 saida=$(drv_m postar P9 2>&1)
 rc=$?
-{ [ $rc -eq 2 ] && [ "$saida" = "ERR_DRIVER_CORPUS: P9" ]; } \
+{ [ $rc -eq 2 ] && [ "$saida" = "ERR_DRIVER_CORPUS: corpus_id sem item no corpus: P9" ]; } \
   && ok "corpus desconhecido morre ERR_DRIVER_CORPUS" \
   || falha "corpus desconhecido: rc=$rc [$saida]"
 saida=$(drv_m voar 2>&1)
 rc=$?
 { [ $rc -eq 2 ] \
-  && [ "$saida" = "ERR_DRIVER_OPERACAO: voar" ]; } \
-  && ok "operação desconhecida morre ERR_DRIVER_OPERACAO" \
+  && [ "$saida" = "ERR_DRIVER_INTERFACE: operação desconhecida: voar" ]; } \
+  && ok "operação desconhecida morre ERR_DRIVER_INTERFACE" \
   || falha "operação desconhecida: rc=$rc [$saida]"
 saida=$(drv_m seguir 2>&1)
 rc=$?
 { [ $rc -eq 2 ] \
-  && [ "$saida" = "ERR_DRIVER_USO: seguir <handle>" ]; } \
-  && ok "uso errado morre ERR_DRIVER_USO" \
+  && [ "$saida" = "ERR_DRIVER_INTERFACE: operação seguir espera 1 argumento(s), vieram 0" ]; } \
+  && ok "uso errado morre ERR_DRIVER_INTERFACE" \
   || falha "uso errado: rc=$rc [$saida]"
 E2E_MASTODON_TOKEN="token-inexistente" \
   E2E_MASTODON_URL="https://tested.local" \
@@ -115,11 +118,12 @@ E2E_MASTODON_TOKEN="token-inexistente" \
   E2E_MASTODON_STUB_REDE="$TMP/rede" \
   E2E_MASTODON_ESTADO="$TMP/estado" \
   E2E_USUARIA="bia@tested.local" \
+  E2E_PAR="alice@probe.local" \
   E2E_RUN_ID="teste" E2E_CORPUS_DIR="$CORPUS" \
   bash "$DRIVER" postar P1 2>"$TMP/erro"
 rc=$?
 { [ $rc -eq 2 ] \
-  && grep -qx 'ERR_DRIVER_AUTENTICACAO: HTTP 401' "$TMP/erro"; } \
+  && grep -qx 'ERR_DRIVER_AUTENTICACAO: credencial recusada (HTTP 401)' "$TMP/erro"; } \
   && ok "token inválido morre ERR_DRIVER_AUTENTICACAO" \
   || falha "token inválido: rc=$rc [$(cat "$TMP/erro")]"
 
@@ -136,17 +140,17 @@ rc=$?
 # resolve (o log de chamadas prova a rota; o lookup
 # sozinho não resolveria)
 drv_m seguir alice@probe.local \
-  && grep -q 'url=https://tested.local/api/v2/search?q=alice%40probe.local&resolve=true&type=accounts' \
+  && grep -q 'url https://tested.local/api/v2/search?q=alice%40probe.local&type=accounts&resolve=true' \
     "$TMP/rede/chamadas.log" \
   && ok "seguir resolve pela busca com resolve=true" \
   || falha "seguir não resolveu pela busca com resolve"
-seg=$(drv_m seguidoras bia@tested.local) \
-  && [ "$seg" = "0" ] \
-  && ok "seguidoras da bia é 0" \
+seg=$(drv_m seguidoras) \
+  && [ -z "$seg" ] \
+  && ok "seguidoras da bia é a lista vazia" \
   || falha "seguidoras da bia: [$seg]"
-seg=$(drv_m seguindo bia@tested.local) \
-  && [ "$seg" = "1" ] \
-  && ok "seguindo da bia é 1 depois de seguir" \
+seg=$(drv_m seguindo) \
+  && [ "$seg" = "alice@probe.local" ] \
+  && ok "seguindo da bia lista a alice depois de seguir" \
   || falha "seguindo da bia: [$seg]"
 
 # 5. depois de seguir, a home tem o post da alice
@@ -164,12 +168,12 @@ ref_p1=$(drv_m postar P1) \
 # 7. a MÍDIA ASSÍNCRONA: com o mundo padrão do stub o
 # upload nasce processando e o driver espera pela
 # rota que existe (GET /api/v1/media/<id>) até postar
-antes=$(grep -c 'GET url=https://tested.local/api/v1/media/' \
+antes=$(grep -c 'url https://tested.local/api/v1/media/' \
   "$TMP/rede/chamadas.log" || true)
 ref_p3=$(drv_m postar P3) \
   && [ -n "$ref_p3" ] \
   || falha "postar P3 (mídia assíncrona): [$ref_p3]"
-depois=$(grep -c 'GET url=https://tested.local/api/v1/media/' \
+depois=$(grep -c 'url https://tested.local/api/v1/media/' \
   "$TMP/rede/chamadas.log")
 id_p3=${ref_p3##*/}
 { [ "$depois" -gt "$antes" ] \
@@ -182,12 +186,12 @@ id_p3=${ref_p3##*/}
 # 8. a mídia que nasce pronta (arquivo pequeno): o
 # upload devolve 200 com url e o driver NÃO sonda a
 # prontidão — posta direto
-antes=$(grep -c 'GET url=https://tested.local/api/v1/media/' \
+antes=$(grep -c 'url https://tested.local/api/v1/media/' \
   "$TMP/rede/chamadas.log")
 E2E_MASTODON_STUB_MIDIA_PROCESSA=0 drv_m postar P3 \
   >/dev/null \
   || falha "postar P3 com a mídia pronta falhou"
-depois=$(grep -c 'GET url=https://tested.local/api/v1/media/' \
+depois=$(grep -c 'url https://tested.local/api/v1/media/' \
   "$TMP/rede/chamadas.log")
 [ "$antes" = "$depois" ] \
   && ok "mídia pronta no upload: nenhuma sonda de prontidão" \
@@ -259,27 +263,22 @@ ref_r=$(drv_m responder P1 P4) \
   && [ -n "$ref_r" ] \
   && ok "responder P1 com P4 ($ref_r)" \
   || falha "responder: [$ref_r]"
-n=$(drv_m contagem curtidas "$ref_p1") \
+n=$(drv_m curtidas "$ref_p1") \
   && [ "$n" = "0" ] \
   && ok "curtidas do P1 próprio é 0" \
   || falha "curtidas do P1: [$n]"
 drv_m curtir P1 \
-  && n=$(drv_m contagem curtidas https://falso.local/posts/90) \
+  && n=$(drv_m curtidas https://falso.local/posts/90) \
   && [ "$n" = "1" ] \
   && ok "curtir o P1 da alice soma na contagem" \
-  || falha "curtir/contagem: [$n]"
-drv_m descurtir https://falso.local/posts/90 \
-  && n=$(drv_m contagem curtidas https://falso.local/posts/90) \
-  && [ "$n" = "0" ] \
-  && ok "descurtir zera a contagem" \
-  || falha "descurtir/contagem: [$n]"
+  || falha "curtir/curtidas: [$n]"
 drv_m repostar https://falso.local/posts/90 \
-  && n=$(drv_m contagem reposts https://falso.local/posts/90) \
+  && n=$(drv_m reposts https://falso.local/posts/90) \
   && [ "$n" = "1" ] \
   && ok "repostar soma na contagem de reposts" \
-  || falha "repostar/contagem: [$n]"
+  || falha "repostar/reposts: [$n]"
 
-# 12. bloquear corta a observação; desbloquear volta
+# 12. bloquear corta a observação
 drv_m bloquear alice@probe.local \
   && ok "bloquear a alice" \
   || falha "bloquear a alice"
@@ -288,11 +287,6 @@ rc=$?
 [ $rc -eq 1 ] \
   && ok "recebeu? com bloqueio é 1" \
   || falha "recebeu? com bloqueio: rc=$rc (esperado 1)"
-drv_m desbloquear alice@probe.local \
-  && ref=$(drv_m "recebeu?" P1) \
-  && [ "$ref" = "https://falso.local/posts/90" ] \
-  && ok "desbloquear devolve a observação" \
-  || falha "desbloquear/recebeu?: [$ref]"
 
 # 13. deletar, sumiu? e a idempotência
 drv_m deletar "$ref_p1" \
@@ -304,10 +298,10 @@ drv_m "sumiu?" "$ref_p1" \
 drv_m deletar "$ref_p1" \
   && ok "deletar de novo é sucesso seco (idempotente)" \
   || falha "deletar idempotente"
-saida=$(drv_m contagem curtidas "$ref_p1" 2>&1)
+saida=$(drv_m curtidas "$ref_p1" 2>&1)
 rc=$?
 { [ $rc -eq 2 ] \
-  && [ "$saida" = "ERR_DRIVER_ALVO: alvo não encontrado: $ref_p1" ]; } \
+  && [ "$saida" = "ERR_DRIVER_ALVO: post sem resposta (contagem de inexistente não é 0): $ref_p1" ]; } \
   && ok "contagem de deletado morre ERR_DRIVER_ALVO" \
   || falha "contagem de deletado: rc=$rc [$saida]"
 drv_m "sumiu?" https://falso.local/posts/90 >/dev/null 2>&1
@@ -315,13 +309,6 @@ rc=$?
 [ $rc -eq 1 ] \
   && ok "sumiu? de post vivo é 1" \
   || falha "sumiu? de post vivo: rc=$rc (esperado 1)"
-
-# 14. deixar-de-seguir fecha o ciclo de seguir
-drv_m deixar-de-seguir alice@probe.local \
-  && seg=$(drv_m seguindo bia@tested.local) \
-  && [ "$seg" = "0" ] \
-  && ok "deixar-de-seguir zera o seguindo" \
-  || falha "deixar-de-seguir: seguindo=[$seg]"
 
 # --- mundos frescos: a remota desconhecida da
 # instância (os pinos da busca, um por operação) ---
@@ -339,16 +326,20 @@ mundo_fresco() {
     >"$TMP/fresco-$1/contas/alice@probe.local"
 }
 drv_fresco() {
+  # drv_fresco <mundo> <operação> [args...]
+  local mundo=$1
+  shift
   E2E_MASTODON_URL="https://tested.local" \
     E2E_MASTODON_TOKEN="token-mastodon-teste" \
     E2E_MASTODON_CURL="$STUB_CURL" \
-    E2E_MASTODON_STUB_REDE="$TMP/fresco-$1" \
-    E2E_MASTODON_ESTADO="$TMP/estado-fresco-$1" \
+    E2E_MASTODON_STUB_REDE="$TMP/fresco-$mundo" \
+    E2E_MASTODON_ESTADO="$TMP/estado-fresco-$mundo" \
     E2E_USUARIA="bia@tested.local" \
+    E2E_PAR="alice@probe.local" \
     E2E_RUN_ID="teste" E2E_CORPUS_DIR="$CORPUS" \
     E2E_TIMEOUT_PROPAGACAO=10 E2E_INTERVALO_PROPAGACAO=0.2 \
     E2E_TIMEOUT_HTTP=10 \
-    bash "$DRIVER" "$2" "$3"
+    bash "$DRIVER" "$@"
 }
 # um post da alice semeado no mundo fresco nomeado,
 # no formato da rede da casa
@@ -370,9 +361,9 @@ semear_alice() {
 mundo_fresco seguir
 semear_alice seguir
 drv_fresco seguir seguir alice@probe.local \
-  && [ -f "$TMP/fresco-seguir/conhecidas/probe.local" ] \
-  && seg=$(drv_fresco seguir seguindo bia@tested.local) \
-  && [ "$seg" = "1" ] \
+  && [ -f "$TMP/fresco-seguir/conhecidas/tested.local/alice@probe.local" ] \
+  && seg=$(drv_fresco seguir seguindo) \
+  && [ "$seg" = "alice@probe.local" ] \
   && ok "seguir remota desconhecida resolve e marca conhecida" \
   || falha "seguir remota desconhecida"
 
@@ -385,7 +376,7 @@ saida=$(E2E_MASTODON_STUB_REDE="$TMP/fresco-busca" \
   -w ' %{http_code}' \
   'https://tested.local/api/v1/accounts/lookup?acct=alice%40probe.local')
 { [ "$saida" = " 404" ] \
-  && [ ! -f "$TMP/fresco-busca/conhecidas/probe.local" ]; } \
+  && [ ! -f "$TMP/fresco-busca/conhecidas/tested.local/alice@probe.local" ]; } \
   && ok "lookup de remota desconhecida é 404 e não resolve" \
   || falha "lookup desconhecida: [$saida]"
 saida=$(E2E_MASTODON_STUB_REDE="$TMP/fresco-busca" \
@@ -394,7 +385,7 @@ saida=$(E2E_MASTODON_STUB_REDE="$TMP/fresco-busca" \
   'https://tested.local/api/v2/search?q=alice%40probe.local&type=accounts')
 n=$(jq '.accounts | length' "$TMP/busca.json")
 { [ "$saida" = " 200" ] && [ "$n" = "0" ] \
-  && [ ! -f "$TMP/fresco-busca/conhecidas/probe.local" ]; } \
+  && [ ! -f "$TMP/fresco-busca/conhecidas/tested.local/alice@probe.local" ]; } \
   && ok "busca SEM resolve não enxerga a remota desconhecida" \
   || falha "busca sem resolve: http=[$saida] contas=$n"
 saida=$(E2E_MASTODON_STUB_REDE="$TMP/fresco-busca" \
@@ -403,7 +394,7 @@ saida=$(E2E_MASTODON_STUB_REDE="$TMP/fresco-busca" \
   'https://tested.local/api/v2/search?q=alice%40probe.local&resolve=true&type=accounts')
 n=$(jq '.accounts | length' "$TMP/busca.json")
 { [ "$saida" = " 200" ] && [ "$n" = "1" ] \
-  && [ -f "$TMP/fresco-busca/conhecidas/probe.local" ]; } \
+  && [ -f "$TMP/fresco-busca/conhecidas/tested.local/alice@probe.local" ]; } \
   && ok "busca COM resolve resolve e marca conhecida" \
   || falha "busca com resolve: http=[$saida] contas=$n"
 
@@ -413,8 +404,8 @@ n=$(jq '.accounts | length' "$TMP/busca.json")
 mundo_fresco curtir
 semear_alice curtir
 drv_fresco curtir curtir P1 \
-  && [ -f "$TMP/fresco-curtir/conhecidas/probe.local" ] \
-  && n=$(drv_fresco curtir contagem curtidas https://falso.local/posts/90) \
+  && [ -f "$TMP/fresco-curtir/conhecidas/tested.local/alice@probe.local" ] \
+  && n=$(drv_fresco curtir curtidas https://falso.local/posts/90) \
   && [ "$n" = "1" ] \
   && ok "curtir resolve o autor desconhecido antes" \
   || falha "curtir com autor desconhecido: [$n]"
@@ -424,23 +415,28 @@ drv_fresco curtir curtir P1 \
 mundo_fresco bloquear
 semear_alice bloquear
 drv_fresco bloquear bloquear alice@probe.local \
-  && [ -f "$TMP/fresco-bloquear/conhecidas/probe.local" ] \
+  && [ -f "$TMP/fresco-bloquear/conhecidas/tested.local/alice@probe.local" ] \
   && ok "bloquear resolve a remota desconhecida antes" \
   || falha "bloquear remota desconhecida"
 
 # 19. sem a URL pronta no ambiente, o driver morre
-# nomeado antes de qualquer chamada
+# nomeado antes de qualquer chamada (a URL é saída
+# do provisionamento; presumir tested.local em
+# silêncio esconderia fiação errada — na rodada de
+# papéis trocados este driver roda em probe.local)
 saida=$(env -u E2E_MASTODON_URL \
   E2E_MASTODON_TOKEN="token-mastodon-teste" \
   E2E_MASTODON_CURL="$STUB_CURL" \
   E2E_MASTODON_STUB_REDE="$TMP/rede" \
   E2E_MASTODON_ESTADO="$TMP/estado" \
   E2E_USUARIA="bia@tested.local" \
+  E2E_PAR="alice@probe.local" \
+  E2E_RUN_ID="teste" E2E_CORPUS_DIR="$CORPUS" \
   bash "$DRIVER" postar P1 2>&1)
 rc=$?
 { [ $rc -eq 2 ] \
-  && [ "$saida" = "ERR_DRIVER_AMBIENTE: E2E_MASTODON_URL não definida (rode pelo provisionamento)" ]; } \
-  && ok "sem a URL pronta o driver morre ERR_DRIVER_AMBIENTE" \
+  && [ "$saida" = "ERR_DRIVER_INTERFACE: E2E_MASTODON_URL não definida (rode pelo provisionamento)" ]; } \
+  && ok "sem a URL pronta o driver morre ERR_DRIVER_INTERFACE nomeado" \
   || falha "sem URL: rc=$rc [$saida]"
 
 if [ "$FALHAS" -gt 0 ]; then

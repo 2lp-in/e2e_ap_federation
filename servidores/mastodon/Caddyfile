@@ -1,0 +1,25 @@
+# Caddy do harness do Mastodon (ticket #68): serve o
+# domínio do SUT, tested.local, com o certificado da CA
+# interna dele — a raiz é extraída pelo provisionamento
+# e distribuída aos contêineres da bancada que precisam
+# validar este lado (docs/mastodon.md). O streaming
+# (WebSocket) é serviço próprio no produto: o caminho
+# dele vai pro streaming, o resto pro web — o roteamento
+# da composição oficial. O resto do mundo não existe: a
+# rede é selada e nenhum outro site é servido.
+
+{
+	admin off
+	auto_https disable_redirects
+}
+
+tested.local {
+	tls internal
+	@streaming path /api/v1/streaming /api/v1/streaming/*
+	handle @streaming {
+		reverse_proxy streaming:4000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

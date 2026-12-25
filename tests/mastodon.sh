@@ -11,108 +11,91 @@
 # software de verdade é a rodada viva, pendência
 # separada pós-merge (docs/mastodon.md).
 #
-# O mundo do stub é o formato da rede do driver
-# falso: as contas da alice e da bia nascem ABERTAS
-# (locked=false — no Mastodon aprovação manual é
-# opt-in, o anti-caso do GtS do ticket #59), e os
-# tokens dos dois lados são arquivos nesse mundo.
+# O mundo de cada combinação é fresco: a rede do
+# stub (o formato da rede do driver falso) com os
+# tokens dos dois lados e as contas da alice e da
+# bia nascendo ABERTAS (locked=false — no Mastodon
+# aprovação manual é opt-in, o anti-caso do GtS do
+# ticket #59).
 #
 # Uso: tests/mastodon.sh (exit 0 = tudo certo).
 set -u
 
 RAIZ=$(cd "$(dirname "$0")/.." && pwd)
-STUB_CURL=$RAIZ/tests/stubs/mastodon-curl.sh
-SUITE=$RAIZ/drivers/contrato/suite.sh
+STUB=$RAIZ/tests/stubs/mastodon-curl.sh
+DRV_MAST=$RAIZ/drivers/mastodon/driver.sh
+DRV_FALSO=$RAIZ/drivers/falso/driver.sh
 
-FALHAS=0
+export E2E_SUITE_TIMEOUT_PROPAGACAO=${E2E_SUITE_TIMEOUT_PROPAGACAO:-15}
+export E2E_SUITE_TIMEOUT_CONTAGEM=${E2E_SUITE_TIMEOUT_CONTAGEM:-10}
+export E2E_SUITE_TIMEOUT_NEGATIVO=${E2E_SUITE_TIMEOUT_NEGATIVO:-3}
+export E2E_ESPERA_INTERVALO=${E2E_ESPERA_INTERVALO:-0.2}
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/e2e-mastodon.XXXXXX")
-trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/rede/posts" "$TMP/rede/contas" \
-  "$TMP/rede/tokens" "$TMP/rede/seguidos"
-printf 'username=alice\ndomain=probe.local\nlocked=false\n' \
-  >"$TMP/rede/contas/alice@probe.local"
-printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
-  >"$TMP/rede/contas/bia@tested.local"
-printf 'alice@probe.local\n' >"$TMP/rede/tokens/token-falso"
-printf 'bia@tested.local\n' >"$TMP/rede/tokens/token-falso-b"
-printf 'alice@probe.local\n' >"$TMP/rede/tokens/token-mastodon-a"
-printf 'bia@tested.local\n' >"$TMP/rede/tokens/token-mastodon-b"
+FALHOU=0
 
-# drv_falso_a / drv_falso_b: o driver falso de cada
-# ponta, sobre o mesmo mundo.
-drv_falso_a() {
-  E2E_FALSO_URL="https://probe.local" \
-    E2E_FALSO_TOKEN="token-falso" \
-    E2E_FALSO_CURL="$STUB_CURL" \
-    E2E_FALSO_STUB_REDE="$TMP/rede" \
-    E2E_FALSO_ESTADO="$TMP/estado-falso-a" \
-    E2E_USUARIA="alice@probe.local" \
-    bash "$RAIZ/drivers/falso/driver.sh" "$@"
-}
-drv_falso_b() {
-  E2E_FALSO_URL="https://tested.local" \
-    E2E_FALSO_TOKEN="token-falso-b" \
-    E2E_FALSO_CURL="$STUB_CURL" \
-    E2E_FALSO_STUB_REDE="$TMP/rede" \
-    E2E_FALSO_ESTADO="$TMP/estado-falso-b" \
-    E2E_USUARIA="bia@tested.local" \
-    bash "$RAIZ/drivers/falso/driver.sh" "$@"
-}
-
-# drv_mastodon_a / drv_mastodon_b: o driver do
-# Mastodon de cada ponta, sobre o mesmo mundo. Os
-# timeouts de espera são curtos: a espera de mídia
-# do postar resolve em duas leituras do stub.
-drv_mastodon_a() {
-  E2E_MASTODON_URL="https://probe.local" \
-    E2E_MASTODON_TOKEN="token-mastodon-a" \
-    E2E_MASTODON_CURL="$STUB_CURL" \
-    E2E_MASTODON_STUB_REDE="$TMP/rede" \
-    E2E_MASTODON_ESTADO="$TMP/estado-mastodon-a" \
-    E2E_USUARIA="alice@probe.local" \
-    E2E_TIMEOUT_PROPAGACAO=30 E2E_INTERVALO_PROPAGACAO=0.2 \
-    E2E_TIMEOUT_HTTP=30 \
-    bash "$RAIZ/drivers/mastodon/driver.sh" "$@"
-}
-drv_mastodon_b() {
-  E2E_MASTODON_URL="https://tested.local" \
-    E2E_MASTODON_TOKEN="token-mastodon-b" \
-    E2E_MASTODON_CURL="$STUB_CURL" \
-    E2E_MASTODON_STUB_REDE="$TMP/rede" \
-    E2E_MASTODON_ESTADO="$TMP/estado-mastodon-b" \
-    E2E_USUARIA="bia@tested.local" \
-    E2E_TIMEOUT_PROPAGACAO=30 E2E_INTERVALO_PROPAGACAO=0.2 \
-    E2E_TIMEOUT_HTTP=30 \
-    bash "$RAIZ/drivers/mastodon/driver.sh" "$@"
-}
-
-combinacao() {
-  # combinacao <nome> <função drv_a> <função drv_b>:
-  # a suíte de contrato com o mundo limpo de novo.
-  local nome=$1
-  rm -rf "$TMP/rede/posts" "$TMP/rede/seguidos" \
-    "$TMP/rede/bloqueios" "$TMP/rede/conhecidas" \
-    "$TMP/rede/midias" "$TMP/rede/chamadas.log"
-  mkdir -p "$TMP/rede/posts" "$TMP/rede/seguidos"
-  rm -rf "$TMP/estado-falso-a" "$TMP/estado-falso-b" \
-    "$TMP/estado-mastodon-a" "$TMP/estado-mastodon-b"
-  printf '== combinação %s ==\n' "$nome"
-  if bash "$SUITE" "$2" "$3"; then
-    printf 'ok contrato %s\n' "$nome"
+# roda <rotulo> <driver-A> <driver-B>: monta um
+# mundo novo (a rede do stub, que é o mesmo
+# diretório que o driver falso lê) e roda a suíte.
+roda() {
+  local rotulo=$1 drv_a=$2 drv_b=$3
+  local tmp
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/e2e-mastodon.XXXXXX")
+  mkdir -p "$tmp/rede/tokens" "$tmp/rede/contas" \
+    "$tmp/estado-a" "$tmp/estado-b" "$tmp/bin"
+  printf 'alice@probe.local\n' >"$tmp/rede/tokens/token-alice"
+  printf 'bia@tested.local\n' >"$tmp/rede/tokens/token-bia"
+  printf 'username=alice\ndomain=probe.local\nlocked=false\n' \
+    >"$tmp/rede/contas/alice@probe.local"
+  printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+    >"$tmp/rede/contas/bia@tested.local"
+  # wrappers: a configuração própria de cada lado do
+  # driver do Mastodon (URL, token, estado, curl
+  # stub), como executáveis que a suíte recebe como
+  # driver — o molde das outras certificações
+  cat >"$tmp/bin/mast-a" <<EOF
+#!/usr/bin/env bash
+export E2E_MASTODON_URL=https://probe.local
+export E2E_MASTODON_TOKEN=token-alice
+export E2E_MASTODON_ESTADO=$tmp/estado-a
+export E2E_MASTODON_CURL=$STUB
+export E2E_MASTODON_STUB_REDE=$tmp/rede
+export E2E_TIMEOUT_PROPAGACAO=15
+export E2E_INTERVALO_PROPAGACAO=0.2
+exec $DRV_MAST "\$@"
+EOF
+  cat >"$tmp/bin/mast-b" <<EOF
+#!/usr/bin/env bash
+export E2E_MASTODON_URL=https://tested.local
+export E2E_MASTODON_TOKEN=token-bia
+export E2E_MASTODON_ESTADO=$tmp/estado-b
+export E2E_MASTODON_CURL=$STUB
+export E2E_MASTODON_STUB_REDE=$tmp/rede
+export E2E_TIMEOUT_PROPAGACAO=15
+export E2E_INTERVALO_PROPAGACAO=0.2
+exec $DRV_MAST "\$@"
+EOF
+  chmod +x "$tmp/bin/mast-a" "$tmp/bin/mast-b"
+  local a=$drv_a b=$drv_b
+  [ "$a" = "MAST" ] && a=$tmp/bin/mast-a
+  [ "$b" = "MAST" ] && b=$tmp/bin/mast-b
+  printf '=== %s ===\n' "$rotulo"
+  if E2E_FALSO_REDE=$tmp/rede E2E_RUN_ID="mast-$rotulo" \
+    "$RAIZ/drivers/contrato/suite.sh" "$a" "$b"; then
+    printf '=== %s: VERDE ===\n' "$rotulo"
   else
-    printf 'FALHA contrato %s\n' "$nome" >&2
-    FALHAS=$((FALHAS + 1))
+    printf '=== %s: VERMELHA ===\n' "$rotulo"
+    FALHOU=1
   fi
+  rm -rf "$tmp"
 }
 
-combinacao "falso x mastodon" drv_falso_a drv_mastodon_b
-combinacao "mastodon x falso" drv_mastodon_a drv_falso_b
-combinacao "mastodon x mastodon" drv_mastodon_a drv_mastodon_b
+roda falso-x-mastodon "$DRV_FALSO" MAST
+roda mastodon-x-falso MAST "$DRV_FALSO"
+roda mastodon-x-mastodon MAST MAST
 
-if [ "$FALHAS" -gt 0 ]; then
-  printf 'mastodon: %d combinação(ões) falharam\n' \
-    "$FALHAS" >&2
-  exit 1
+if [ "$FALHOU" -eq 0 ]; then
+  printf 'TESTE MASTODON: VERDE (3 rodadas da suíte)\n'
+  exit 0
 fi
-printf 'mastodon: contrato verde nas 3 combinações\n'
+printf 'TESTE MASTODON: VERMELHO\n' >&2
+exit 1
