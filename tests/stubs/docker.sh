@@ -220,6 +220,26 @@
 #         --confirm_email=1 — e senhas/ com a senha
 #         das opções). Criar de novo é erro, como o
 #         real sobre conta existente.
+#     docker compose run --rm app php artisan
+#       app:federation --remote=@alice@probe.local
+#       --only=remote --json
+#       → o diagnóstico oficial de federação do
+#         produto (a fonte da tag,
+#         App\Console\Commands\Admin\AppFederation):
+#         com --json, imprime {domain, version,
+#         generated_at, healthy, summary, results:
+#         [{group, status, label, detail, hint}],
+#         data} e sai 1 se algum check é fail. O
+#         stub serve o grupo remote na forma medida,
+#         com os checks que precedem e incluem o do
+#         WebFinger — {group: remote, status: ok,
+#         label: "WebFinger acct:alice@probe.local"}
+#         no mundo feliz. Com o knob
+#         E2E_PIXELFED_STUB_FEDERACAO_FALHA=1, esse
+#         check vem fail (o erro de TLS medido no
+#         #101 como detail) e o comando sai 1: é a
+#         deriva da guarda da afirmação do
+#         provisionamento.
 #
 # Qualquer outra chamada é erro nomeado no stderr: o stub
 # não finge o que o provisionamento não usa.
@@ -606,6 +626,27 @@ case "${1:-}" in
           printf 'Migration name .......................................... Batch / Status\n'
           printf '2014_10_12_000000_create_users_table ........................... [1] Ran\n'
           printf '2018_04_16_000000_create_statuses_table ........................ [1] Ran\n'
+          exit 0
+          ;;
+        app:federation)
+          printf 'seq run app php artisan app:federation\n' \
+            >>"$REDE/docker.log"
+          # o diagnóstico oficial na forma medida da
+          # tag (AppFederation::finish com --json):
+          # results de {group, status, label, detail,
+          # hint}, summary por status, healthy =
+          # nenhum fail — e exit 1 quando há fail. O
+          # grupo remote do mundo feliz: os gates do
+          # host (DNS, validateUrl) e o check do
+          # WebFinger da alice, ok. Na deriva do knob,
+          # o WebFinger é fail com o erro de TLS
+          # medido no #101 (o handshake que morre sem
+          # a âncora certa) e o comando sai 1.
+          if [ "${E2E_PIXELFED_STUB_FEDERACAO_FALHA:-}" = "1" ]; then
+            printf '%s\n' '{"domain":"tested.local","version":"0.15.2","generated_at":"2026-12-25T13:00:00-03:00","healthy":false,"summary":{"ok":2,"warn":0,"fail":1,"info":2,"skip":0},"results":[{"group":"remote","status":"info","label":"Target","detail":"probe.local (account alice)","hint":null},{"group":"remote","status":"info","label":"Instance row","detail":"none yet, this server has never been seen","hint":null},{"group":"remote","status":"ok","label":"DNS","detail":"probe.local -> 45.148.10.11","hint":null},{"group":"remote","status":"ok","label":"Helpers::validateUrl() accepts the host","detail":null,"hint":null},{"group":"remote","status":"fail","label":"WebFinger acct:alice@probe.local","detail":"cURL error 60: SSL certificate problem: unable to get local issuer certificate","hint":null}],"data":{}}'
+            exit 1
+          fi
+          printf '%s\n' '{"domain":"tested.local","version":"0.15.2","generated_at":"2026-12-25T13:00:00-03:00","healthy":true,"summary":{"ok":3,"warn":0,"fail":0,"info":2,"skip":0},"results":[{"group":"remote","status":"info","label":"Target","detail":"probe.local (account alice)","hint":null},{"group":"remote","status":"info","label":"Instance row","detail":"none yet, this server has never been seen","hint":null},{"group":"remote","status":"ok","label":"DNS","detail":"probe.local -> 45.148.10.11","hint":null},{"group":"remote","status":"ok","label":"Helpers::validateUrl() accepts the host","detail":null,"hint":null},{"group":"remote","status":"ok","label":"WebFinger acct:alice@probe.local","detail":"https://probe.local/users/alice","hint":null}],"data":{}}'
           exit 0
           ;;
         user:create)
