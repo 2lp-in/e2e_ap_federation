@@ -91,12 +91,25 @@
 #   conhecida da instância. O stub separa existir
 #   no mundo (`contas/`) de ser conhecida
 #   (`conhecidas/<host>/`): lookup de remota
-#   desconhecida é 404, sem resolução nem efeito.
-#   Quem resolve é a busca v2 com `resolve=true` e
-#   handle exato: marca a conta conhecida e a
-#   devolve; sem `resolve`, a busca só enxerga
-#   conhecida. (A divergência nº 2 do mapa; a
-#   lição do #55, aqui documentada rio acima.)
+#   desconhecida é **400 {"error":"Record not found"}**,
+#   sem resolução nem efeito — a forma medida no
+#   #99 na fonte da tag v0.15.2
+#   (`accountLookupById`: todos os ramos de
+#   "não achou" do método são esse 400; o 404 que
+#   o stub servia era a presunção dos outros
+#   produtos, e foi ela que matou a tentativa 6
+#   da rodada viva). Quem resolve é a busca v2
+#   com `resolve=true` e handle exato: marca a
+#   conta conhecida e a devolve; sem `resolve`, a
+#   busca só enxerga conhecida. (A divergência
+#   nº 2 do mapa; a lição do #55, aqui documentada
+#   rio acima.) O knob
+#   E2E_PIXELFED_STUB_LOOKUP_400_DERIVA=1 faz o
+#   lookup responder 400 com OUTRO corpo
+#   ({"error":"Invalid request"}) — um 400 que
+#   NÃO é a forma medida de desconhecida; é
+#   contra ele que a guarda do driver prova que
+#   400 genérico não cai pro fallback.
 # - OS CONTADORES DO PERFIL NÃO SÃO A VERDADE: a
 #   idiossincrasia registrada desde a bancada de
 #   setembro (a divergência nº 3 do mapa: o
@@ -1053,13 +1066,18 @@ case $CAMINHO in
     handle=${handle//\%40/@}
     # o lookup real NÃO resolve: só conta conhecida
     # desta instância (local ou já resolvida por ela);
-    # a remota desconhecida é 404, sem WebFinger
-    # nenhum — a divergência nº 2 do mapa
+    # a remota desconhecida é 400 "Record not found",
+    # sem WebFinger nenhum — a forma medida no #99
+    # (a divergência nº 2 do mapa); o knob de deriva
+    # troca o corpo por outro 400, que NÃO é a forma
+    # de desconhecida
     if [ -f "$REDE/contas/$handle" ] \
       && conhecida_da_instancia "$handle"; then
       responde 200 "$(conta_json "$handle" "$HOST")"
+    elif [ "${E2E_PIXELFED_STUB_LOOKUP_400_DERIVA:-}" = "1" ]; then
+      erro_json 400 "Invalid request"
     else
-      erro_json 404 "Record not found"
+      erro_json 400 "Record not found"
     fi
     ;;
   /api/v1/accounts/*/follow | /api/v1/accounts/*/block)

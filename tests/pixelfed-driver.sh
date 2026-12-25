@@ -12,8 +12,12 @@
 #     mídia é 403 no produto). O pin do 403 mora no
 #     stub, provado direto e pelo driver.
 #   - a RESOLUÇÃO REMOTA é pela BUSCA com resolve: o
-#     lookup de remota desconhecida devolve 404 e
-#     não resolve nada; a busca sem resolve só
+#     lookup de remota desconhecida devolve 400
+#     {"error":"Record not found"} (a forma medida
+#     no #99 na fonte da tag — não o 404 dos outros
+#     produtos) e não resolve nada; um 400 com
+#     outro corpo NÃO é desconhecida e morre
+#     nomeado, sem fallback; a busca sem resolve só
 #     enxerga quem a instância já conhece; a busca
 #     com resolve resolve e marca a conta como
 #     conhecida (a divergência nº 2).
@@ -468,10 +472,11 @@ saida=$(E2E_PIXELFED_STUB_REDE="$TMP/fresco-busca" \
   bash "$STUB_CURL" -sS "$token_h" "$cab" -o "$TMP/busca.json" \
   -w ' %{http_code}' \
   'https://tested.local/api/v1/accounts/lookup?acct=alice%40probe.local')
-{ [ "$saida" = " 404" ] \
+{ [ "$saida" = " 400" ] \
+  && [ "$(jq -r '.error // ""' "$TMP/busca.json")" = "Record not found" ] \
   && [ ! -f "$TMP/fresco-busca/conhecidas/tested.local/alice@probe.local" ]; } \
-  && ok "lookup de remota desconhecida é 404 e não resolve" \
-  || falha "lookup desconhecida: [$saida]"
+  && ok "lookup de remota desconhecida é 400 Record not found e não resolve (a forma medida do #99)" \
+  || falha "lookup desconhecida: [$saida] [$(cat "$TMP/busca.json")]"
 saida=$(E2E_PIXELFED_STUB_REDE="$TMP/fresco-busca" \
   bash "$STUB_CURL" -sS "$token_h" "$cab" -o "$TMP/busca.json" \
   -w ' %{http_code}' \
@@ -531,6 +536,23 @@ rc=$?
   && [ "$saida" = "ERR_DRIVER_INTERFACE: E2E_PIXELFED_URL não definida (rode pelo provisionamento)" ]; } \
   && ok "sem a URL pronta o driver morre ERR_DRIVER_INTERFACE nomeado" \
   || falha "sem URL: rc=$rc [$saida]"
+
+# 20. a GUARDA do #99: um 400 do lookup com OUTRO
+# corpo (o knob de deriva do stub) NÃO é a forma
+# medida de desconhecida — o driver morre nomeado
+# (ERR_DRIVER_ESTADO) e NÃO chama a busca: 400
+# genérico não vira fallback
+mundo_fresco deriva
+semear_alice deriva
+saida=$(E2E_PIXELFED_STUB_LOOKUP_400_DERIVA=1 \
+  drv_fresco deriva seguir alice@probe.local 2>&1)
+rc=$?
+{ [ $rc -eq 2 ] \
+  && printf '%s' "$saida" | grep -q 'ERR_DRIVER_ESTADO: HTTP 400' \
+  && ! grep -q '/api/v2/search' "$TMP/fresco-deriva/chamadas.log" \
+  && [ ! -f "$TMP/fresco-deriva/conhecidas/tested.local/alice@probe.local" ]; } \
+  && ok "400 com outro corpo morre ERR_DRIVER_ESTADO sem fallback (a guarda do #99)" \
+  || falha "guarda do 400 deriva: rc=$rc [$saida]"
 
 if [ "$FALHAS" -gt 0 ]; then
   printf 'pixelfed-driver: %d falha(s)\n' "$FALHAS" >&2

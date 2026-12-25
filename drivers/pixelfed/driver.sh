@@ -93,8 +93,15 @@
 #   archelon no #55): só enxerga conta já conhecida
 #   desta instância. Quem resolve é a busca v2 com
 #   resolve=true (o WebFinger mora nela) —
-#   `conta_id_de` tenta o lookup e, no 404, resolve
-#   pela busca, casando o handle completo.
+#   `conta_id_de` tenta o lookup e, na desconhecida,
+#   resolve pela busca, casando o handle completo.
+#   A forma da desconhecida neste produto é a medida
+#   no #99 (fonte da tag, `accountLookupById`):
+#   **400 com {"error":"Record not found"}** — não o
+#   404 dos outros produtos, que o driver presumia
+#   até a tentativa 6 da rodada viva morrer nisso.
+#   Os 404 do método pressupõem perfil existente;
+#   400 com outro corpo é erro nomeado, sem fallback.
 # - `seguidoras`/`seguindo` são lidos DAS LISTAS
 #   (followers/following), nunca dos contadores do
 #   perfil: a divergência nº 3 do mapa (o recálculo
@@ -360,13 +367,25 @@ conta_id_de() {
   # o handle remoto é a BUSCA com resolve=true (com
   # resolve e handle exato, ela resolve por WebFinger e
   # devolve a conta resolvida). Então: lookup primeiro
-  # (a conhecida, barato); no 404, a busca resolve — e a
-  # conta que volta tem que casar pelo handle completo,
-  # nunca a primeira da lista.
+  # (a conhecida, barato); na desconhecida, a busca
+  # resolve — e a conta que volta tem que casar pelo
+  # handle completo, nunca a primeira da lista.
+  #
+  # A desconhecida, neste produto, é a forma medida
+  # no #99: HTTP 400 com {"error":"Record not found"}
+  # (todos os ramos de "não achou" do
+  # accountLookupById; os 404 do método pressupõem o
+  # perfil existente, e a validação do acct é 422).
+  # Só código+corpo nessa forma caem pra busca:
+  # qualquer outro código/corpo é o erro nomeado do
+  # trata_cod — 400 genérico não é desconhecida.
   local enc id linha acct dom
   enc=$(jq -rn --arg v "$1" '$v | @uri')
   http GET "/api/v1/accounts/lookup?acct=$enc"
-  if [ "$HTTP_COD" != "404" ]; then
+  if [ "$HTTP_COD" = "400" ] \
+    && [ "$(jq_r '.error // ""')" = "Record not found" ]; then
+    : # a desconhecida, na forma medida: cai pra busca
+  else
     trata_cod
     id=$(jq_r '.id // ""')
     if [ -n "$id" ]; then

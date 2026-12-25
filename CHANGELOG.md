@@ -235,6 +235,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Pixelfed (#99, da
+  tentativa 6 do tulipa-infra#475 — a primeira
+  em que o provisionamento FECHOU e a
+  coreografia rodou, placar 3/8/0): os passos
+  0, 1 e 10 passaram e o passo 2 (a bia segue
+  a alice) falhou na **resolução de handle** —
+  o driver chamava `accounts/lookup` esperando
+  **HTTP 404** pra conta desconhecida antes de
+  cair pro fallback `/api/v2/search?resolve=true`,
+  mas o Pixelfed 0.15.2 respondeu **HTTP 400**
+  com `{"error":"Record not found"}` e o
+  driver abortou antes de tentar a resolução;
+  os passos 3–9 caíram por dependência. A
+  medição (a fonte da tag v0.15.2,
+  `accountLookupById`) provou a forma: o
+  handler é busca pura no banco local, sem
+  WebFinger, e **todos os ramos de "não achou"
+  do método devolvem esse 400 com esse corpo**
+  (local inexistente, remoto desconhecido,
+  perfil suspenso, handle malformado); os 404
+  do método pressupõem o perfil EXISTENTE
+  (entidade vazia, domínio banido) e a
+  validação do `acct` é 422. A correção: o
+  driver trata **código + corpo** (400 com
+  `.error == "Record not found"`) como
+  desconhecida e cai pra busca; qualquer outro
+  código/corpo segue o erro nomeado — aceitar
+  qualquer 400 seria largo demais, e o 404
+  presumido saiu. A varredura da classe
+  conferiu os demais pontos: os outros 404 do
+  próprio driver do Pixelfed são reais na
+  fonte (statuses da conta, status por id,
+  delete) e os drivers do Mastodon/archelon
+  presumem um 404 provado ao vivo — só o
+  lookup do Pixelfed diverge, porque o
+  produto diverge. O stub foi alinhado à
+  forma medida, com o knob da deriva
+  (`E2E_PIXELFED_STUB_LOOKUP_400_DERIVA=1`)
+  servindo um 400 de outro corpo pra guarda:
+  400 genérico morre `ERR_DRIVER_ESTADO` sem
+  fallback e sem marcar conhecida. O registro
+  está em `docs/pixelfed.md` (o bullet do
+  `seguir`). Provas: a suíte do driver verde
+  com 43 verificações, as 19 suítes verdes
+  sem regressão, vermelho da ph4 com 19
+  falhas nomeadas da raiz única (a resolução
+  morrendo no 400, a falha exata da rodada) e
+  mutação manual 5/5 mortos sobre a
+  presunção, a largura, o corpo, o stub e a
+  deriva. A tentativa 7 da rodada viva é
+  pendência separada pós-merge.
 - Correção pós-rodada viva do Pixelfed (#97, da
   tentativa 5 do tulipa-infra#475 — abortada no
   provisionamento, placar 0/0/0): as correções

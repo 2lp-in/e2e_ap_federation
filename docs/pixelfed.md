@@ -576,8 +576,23 @@ As outras operações, sobre a superfície medida:
 - **`seguir`**: a resolução de conta
   remota é pela **busca v2 com `resolve=true`** — o
   `accounts/lookup` não resolve remoto (divergência 2 do
-  mapa). Lookup primeiro (barato e local); 404 → busca que
-  resolve.
+  mapa). Lookup primeiro (barato e local); desconhecida →
+  busca que resolve. A forma de "desconhecida" do lookup é
+  a medida no #99, na fonte da tag (`accountLookupById`):
+  **HTTP 400 com `{"error":"Record not found"}`** — não o
+  404 que os outros produtos devolvem e que o driver
+  presumia (a tentativa 6 da rodada viva morreu nisso: o
+  driver abortava antes do fallback). É a forma de todos
+  os ramos de "não achou" do método (local inexistente,
+  remoto desconhecido, perfil suspenso, handle
+  malformado); os 404 do método pressupõem o perfil
+  existente, e a validação do `acct` é 422. O driver
+  trata **código + corpo** como desconhecida e cai pra
+  busca; qualquer outro código/corpo segue o erro
+  nomeado de sempre. Os demais 404 presumidos do driver
+  conferem com a fonte (statuses da conta, status por id
+  e delete respondem 404 de verdade) — o lookup é o ponto
+  fora da curva do próprio produto.
 - **`seguidoras`/`seguindo`**: lidos **das listas**
   (`followers`/`following`), nunca dos contadores do perfil
   — a idiossincrasia registrada desde setembro (divergência
@@ -779,7 +794,7 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (tentativa 6, pós-#97)
+## Pendência nomeada: a rodada viva (tentativa 7, pós-#99)
 
 A tentativa 1 da rodada viva (veículo tulipa-infra#475)
 abortou no provisionamento: a migration do Pulse contra
@@ -808,10 +823,18 @@ redirect OOB — o achado da seção «A aprovação OOB
 responde 200 com o código em JSON», corrigido no
 **#97**. Nenhum passo rodou em nenhuma das cinco; o
 placar esperado da declaração segue 5/0/6 como régua. A
-tentativa 6 é a pendência que resta: veículo
-tulipa-infra próprio, pós-merge do #97. O placar e a
-linha da tabela de interoperabilidade nascem do pacote
-da rodada, nunca desta documentação.
+**tentativa 6 rodou**: o provisionamento fechou pela
+primeira vez e a coreografia executou — placar 3/8/0,
+passos 0, 1 e 10 passando — e o passo 2 falhou na
+resolução de handle: o lookup devolve 400
+`Record not found` pra conta desconhecida, não o 404
+presumido, e o driver abortava antes do fallback de
+resolução — o achado do bullet do `seguir` acima,
+corrigido no **#99**. Os passos 3–9 caíram por
+dependência do 2. A tentativa 7 é a pendência que
+resta: veículo tulipa-infra#475, pós-merge do #99. O
+placar e a linha da tabela de interoperabilidade
+nascem do pacote da rodada, nunca desta documentação.
 
 ## Decisões recusadas
 
