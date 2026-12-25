@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Linha da rodada completa do Mastodon na
+  tabela de interoperabilidade (#79, no molde
+  dos #47/#66), gravada dos dados do pacote de
+  auditoria arquivado no #7 (asset 47, SHA-256
+  conferido, varredura de segredos limpa): 4ª
+  tentativa do tulipa-infra#461, **RODADA: SEM
+  FALHAS** — GoToSocial 0.22.6 × Mastodon
+  5.0.4, 11 passam / 0 falham / 0 não
+  suportados, 3m50s; o registro das quatro
+  tentativas (a escalada #73 → #75 → #77 →
+  placar cheio) entrou no `docs/mastodon.md`
+  no mesmo ciclo. Sem código.
 - Mastodon selecionável no runner (#69, filho B
   do #7): `E2E_SUT=mastodon` no
   `runner/rodada.sh`, no molde do archelon (#50)
