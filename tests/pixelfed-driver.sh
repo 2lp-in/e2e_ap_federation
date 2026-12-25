@@ -549,7 +549,8 @@ saida=$(E2E_PIXELFED_STUB_LOOKUP_400_DERIVA=1 \
 rc=$?
 { [ $rc -eq 2 ] \
   && printf '%s' "$saida" | grep -q 'ERR_DRIVER_ESTADO: HTTP 400' \
-  && ! grep -q '/api/v2/search' "$TMP/fresco-deriva/chamadas.log"; } \
+  && ! grep -q '/api/v2/search' "$TMP/fresco-deriva/chamadas.log" \
+  && [ ! -f "$TMP/fresco-deriva/conhecidas/tested.local/alice@probe.local" ]; } \
   && ok "400 com outro corpo morre ERR_DRIVER_ESTADO sem fallback (a guarda do #99)" \
   || falha "guarda do 400 deriva: rc=$rc [$saida]"
 
