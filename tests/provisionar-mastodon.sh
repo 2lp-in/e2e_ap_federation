@@ -399,6 +399,42 @@ else
   falha "subnet incoerente (rc=$RC): $(cat "$TMP/prov-subrede.err")"
 fi
 
+# a knob da postura de federação fora de `none`
+# (#77): sem ela, o documento do ator da 5.0.4 só
+# sai pra busca assinada e a sonda da bancada —
+# que não é servidor federado e não tem chave —
+# nunca o lê; a coerência é preflight, no molde
+# da subnet × allowlist, antes de qualquer
+# contêiner
+mkdir -p "$TMP/harness-postura"
+cp -r "$RAIZ/servidores/mastodon/." "$TMP/harness-postura/"
+cp "$TMP/harness/.env" "$TMP/harness-postura/.env"
+sed -i 's|AUTHORIZED_FETCH: .*|AUTHORIZED_FETCH: "actors"|' \
+  "$TMP/harness-postura/compose.yaml"
+SEQ_ANTES=$(conta_seq "$TMP/rede/docker.log")
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_MASTODON_DIRETORIO="$TMP/harness-postura" \
+  E2E_MASTODON_STUB_DIR="$TMP/harness-postura" \
+  E2E_MASTODON_STUB_CURL="$STUB_CURL" \
+  E2E_MASTODON_STUB_REDE="$TMP/rede" \
+  E2E_MASTODON_DRIVER="$RAIZ/drivers/mastodon/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede" \
+  E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+  E2E_RUN_ID=prov-mastodon-postura \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=10 E2E_TIMEOUT_PROPAGACAO=10 \
+  bash "$PROV" 2>"$TMP/prov-postura.err") && RC=0 || RC=$?
+SEQ_DEPOIS=$(conta_seq "$TMP/rede/docker.log")
+if [ "$RC" -eq 2 ] && [ "$SEQ_ANTES" = "$SEQ_DEPOIS" ] \
+  && grep -q 'ERR_PROVISIONAMENTO_REDE' \
+    "$TMP/prov-postura.err" \
+  && grep -q 'AUTHORIZED_FETCH' "$TMP/prov-postura.err"; then
+  ok "AUTHORIZED_FETCH fora de none é ERR_PROVISIONAMENTO_REDE no preflight, antes de qualquer contêiner"
+else
+  falha "postura divergente (rc=$RC, seq $SEQ_ANTES→$SEQ_DEPOIS): $(cat "$TMP/prov-postura.err")"
+fi
+
 # rede ausente (o dono não subiu): morre nomeada
 mkdir -p "$TMP/rede-semrede" "$TMP/harness-semrede"
 cp -r "$RAIZ/servidores/mastodon/." "$TMP/harness-semrede/"
@@ -764,6 +800,130 @@ if [ "$saida" = "302" ] \
   ok "aprovação como a página a entregou é 302 com código no Location"
 else
   falha "aprovação entregue: http=$saida cabec=$(cat "$TMP/cabec3.txt" 2>/dev/null)"
+fi
+
+# ================================================================
+# A postura de federação medida (#77): o ator da
+# 5.0.4 só sai pra busca assinada
+# ================================================================
+#
+# A superfície que a tentativa 3 da rodada viva
+# mediu (registro no #77): na 5.0 o padrão de
+# AUTHORIZED_FETCH é `actors` (PR #40283) — o
+# documento do ator é 401 pra busca sem assinatura,
+# e a sonda da bancada não tem chave. A correção:
+# a knob `none` declarada no harness, o stub
+# reproduzindo a superfície (a postura sai do
+# compose do harness, por construção) e a espera
+# nomeando a última resposta real da sonda.
+
+# a knob como dado: web e sidekiq declaram
+# AUTHORIZED_FETCH "none" no compose versionado
+N_KNOB=$(grep -c 'AUTHORIZED_FETCH: "none"' "$COMPOSE" \
+  || true)
+if [ "$N_KNOB" -eq 2 ]; then
+  ok "compose declara AUTHORIZED_FETCH \"none\" no web e no sidekiq (a knob da postura, #77)"
+else
+  falha "AUTHORIZED_FETCH no compose: $N_KNOB declaração(ões) em none (esperado 2)"
+fi
+
+# os pinos diretos no stub da API: a postura actors
+# (o padrão medido, inclusive sem knob nenhum no
+# ambiente) barra o ator sem assinatura; a busca
+# assinada e a postura none o servem
+mkdir -p "$TMP/rede-postura-api/contas"
+printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+  >"$TMP/rede-postura-api/contas/bia@tested.local"
+REDE_POS=$TMP/rede-postura-api
+saida=$(E2E_MASTODON_STUB_REDE="$REDE_POS" \
+  E2E_MASTODON_STUB_AUTORIZADO=actors \
+  bash "$STUB_CURL" -sS \
+  -H 'Accept: application/activity+json' \
+  -o "$TMP/ator-actors.json" -w '%{http_code}' \
+  https://tested.local/users/bia)
+if [ "$saida" = "401" ] \
+  && ! grep -q 'publicKey' "$TMP/ator-actors.json"; then
+  ok "stub com a postura actors: o ator sem assinatura é 401 sem publicKey (a superfície medida)"
+else
+  falha "ator sob actors: http=$saida corpo=$(cat "$TMP/ator-actors.json")"
+fi
+saida=$(E2E_MASTODON_STUB_REDE="$REDE_POS" \
+  bash "$STUB_CURL" -sS \
+  -H 'Accept: application/activity+json' \
+  -o "$TMP/ator-padrao.json" -w '%{http_code}' \
+  https://tested.local/users/bia)
+if [ "$saida" = "401" ] \
+  && ! grep -q 'publicKey' "$TMP/ator-padrao.json"; then
+  ok "stub sem knob de postura: o padrão é o medido (actors — 401 sem assinatura)"
+else
+  falha "ator no padrão do stub: http=$saida corpo=$(cat "$TMP/ator-padrao.json")"
+fi
+saida=$(E2E_MASTODON_STUB_REDE="$REDE_POS" \
+  E2E_MASTODON_STUB_AUTORIZADO=actors \
+  bash "$STUB_CURL" -sS \
+  -H 'Accept: application/activity+json' \
+  -H 'Signature: keyId="https://probe.local/users/alice#main-key",signature="stub"' \
+  -o "$TMP/ator-assinado.json" -w '%{http_code}' \
+  https://tested.local/users/bia)
+if [ "$saida" = "200" ] \
+  && grep -q 'publicKey' "$TMP/ator-assinado.json"; then
+  ok "stub com a postura actors: a busca ASSINADA recebe o ator com publicKey"
+else
+  falha "ator assinado sob actors: http=$saida corpo=$(cat "$TMP/ator-assinado.json")"
+fi
+saida=$(E2E_MASTODON_STUB_REDE="$REDE_POS" \
+  E2E_MASTODON_STUB_AUTORIZADO=none \
+  bash "$STUB_CURL" -sS \
+  -H 'Accept: application/activity+json' \
+  -o "$TMP/ator-none.json" -w '%{http_code}' \
+  https://tested.local/users/bia)
+if [ "$saida" = "200" ] \
+  && grep -q 'publicKey' "$TMP/ator-none.json"; then
+  ok "stub com a postura none (a knob do harness): o ator é servido sem assinatura, com publicKey"
+else
+  falha "ator sob none: http=$saida corpo=$(cat "$TMP/ator-none.json")"
+fi
+
+# a corrida inteira contra a postura em DRIFT: o
+# compose declara none (o preflight passa), mas o
+# servidor se comporta actors — o knob só-da-suíte
+# E2E_MASTODON_STUB_AUTORIZADO vence a extração do
+# compose no stub do docker, simulando a linha
+# futura que não aceita o valor. A morte tem que
+# ser na espera do ator, com a última resposta
+# real nomeada (o 401), nunca a sonda vazia da
+# tentativa 3
+mkdir -p "$TMP/rede-drift"
+touch "$TMP/rede-drift/rede-bancada"
+mkdir -p "$TMP/harness-drift"
+cp -r "$RAIZ/servidores/mastodon/." "$TMP/harness-drift/"
+cp "$TMP/harness/.env" "$TMP/harness-drift/.env"
+sed -i 's|^E2E_MASTODON_TOKEN=.*|E2E_MASTODON_TOKEN=|' \
+  "$TMP/harness-drift/.env"
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_MASTODON_DIRETORIO="$TMP/harness-drift" \
+  E2E_MASTODON_STUB_DIR="$TMP/harness-drift" \
+  E2E_MASTODON_STUB_CURL="$STUB_CURL" \
+  E2E_MASTODON_STUB_REDE="$TMP/rede-drift" \
+  E2E_MASTODON_DRIVER="$RAIZ/drivers/mastodon/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede-drift" \
+  E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+  E2E_RUN_ID=prov-mastodon-drift \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=3 \
+  E2E_MASTODON_STUB_AUTORIZADO=actors \
+  bash "$PROV" 2>"$TMP/prov-drift.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_ESPERA_MASTODON_ATOR' \
+    "$TMP/prov-drift.err" \
+  && grep 'ERR_ESPERA_MASTODON_ATOR' \
+    "$TMP/prov-drift.err" | grep -q '401' \
+  && ! grep -q 'última saída da sonda: *$' \
+    "$TMP/prov-drift.err"; then
+  ok "drift de postura: a espera do ator morre nomeando a última resposta real (HTTP 401), nunca vazia"
+else
+  falha "drift de postura (rc=$RC): $(cat "$TMP/prov-drift.err")"
 fi
 
 if [ "$FALHAS" -gt 0 ]; then
