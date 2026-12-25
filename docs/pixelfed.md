@@ -190,6 +190,88 @@ incluído) e mutação manual 5/5 mortos sobre a
 sonda, o healthcheck, a guarda de coerência e a
 superfície do stub.
 
+## Os one-offs não perguntam: o `passport:client` e a guarda anti-prompt (ticket #93)
+
+A tentativa 3 da rodada viva morreu no provisionamento,
+sem nenhum passo executado: o one-off
+`passport:client --personal --name bancada-e2e` **travou
+num prompt interativo** — *"Which user provider should
+this client use to retrieve users? [users]"* — e ficou
+esperando entrada até a execução ser interrompida, aos
+900s. O comando pergunta quando falta o provider, e a
+chamada do harness não era não interativa: é defeito do
+instrumento, da classe que esta bancada mais paga (a
+superfície presumida no lugar da medida).
+
+**A medição** (fontes primárias: o `composer.lock` da
+tag v0.15.2 fixa `laravel/passport v13.10.0`; a fonte é
+o `ClientCommand` dessa versão):
+
+- A assinatura do comando declara
+  `{--provider= : The name of the user provider}` — a
+  flag existe. No caminho `--personal`, o provider é
+  `option('provider') ?: components->choice('Which user
+  provider should this client use to retrieve
+  users?', ...)` — a pergunta do laudo, verbatim. **Com
+  `--provider` passado, a pergunta nunca é feita.**
+- O nome só é perguntado sem `--name` — o harness já o
+  passa. No caminho pessoal, `--name` + `--provider`
+  cobrem **todas** as perguntas do comando.
+- O provider certo, medido no `config/auth.php` da tag:
+  `auth.providers` tem exatamente um, **`users`**
+  (eloquent) — o mesmo que o prompt exibia como padrão.
+- O Pixelfed não sobrescreve o comando.
+
+**A forma adotada**: `passport:client --personal
+--name bancada-e2e --provider=users` — explícita, com o
+valor medido na tag.
+
+**Alternativa recusada: `--no-interaction` sozinho.**
+Com input não interativo, o Symfony devolve o *padrão*
+da pergunta sem perguntar — e o padrão aqui é
+`config('auth.guards.api.provider')`, que na tag vale
+`users` por coincidência de configuração (o guard `api`
+é passport/users), não por declaração da chamada. A
+correção dependeria de um default implícito de config,
+e em qualquer outro comando um prompt futuro passaria
+a ser respondido em silêncio pelo padrão em vez de
+falhar nomeado. Recusada como correção; ela entra só
+como cinto estrutural, abaixo.
+
+**A guarda estrutural** — prompt futuro falha rápido e
+nomeado, nunca trava a rodada: o `oneoff()` do
+provisionamento roda com `compose run -T` (sem
+pseudo-TTY), **stdin em `/dev/null`** (EOF imediato: no
+Symfony atual, pergunta sem entrada morre com
+`MissingInputException` em vez de esperar) e
+**`--no-interaction`** anexado a toda chamada artisan
+(pergunta residual devolve o padrão sem tocar no stdin,
+nunca espera). Combinadas, as três tornam a espera
+infinita estruturalmente impossível: ou a pergunta nem
+é feita, ou ela morre na hora. A suíte de
+provisionamento prova a guarda dos dois lados: a
+corrida feliz registra os argumentos do one-off (a
+flag explícita e o cinto, com o TTY ausente), e o stub
+modela o comando real — sem `--provider` e sem
+`--no-interaction`, ele imprime a pergunta e morre em
+segundos com o stdin em EOF, como o comando de verdade.
+
+**Varredura da classe** (todos os one-offs do
+provisionamento, lidos na fonte da tag e do Passport
+v13.10.0): `migrate:status` é relatório somente-leitura;
+`instance:actor` não tem `ask`/`confirm`/`choice`;
+`passport:keys` não pergunta — com chaves existentes e
+sem `--force`, erra e devolve FAILURE (falha rápida por
+desenho); `user:create` só pergunta no ramo em que
+falta nome, username, email ou senha, e o harness passa
+os quatro + `--confirm_email=1`. O `passport:client`
+sem `--provider` era o único one-off com uma pergunta
+de pé. Nos outros harnesses a classe não aparece nesta
+forma: archelon e trama não rodam artisan, e GtS e
+Mastodon rodam CLIs próprias (`gotosocial`/`tootctl`)
+por `compose run`, sem prompt Symfony por padrão neste
+caminho.
+
 ## Tetos e janela
 
 O Pixelfed é **classe pesada** (teto da rodada de 3072 MiB /
