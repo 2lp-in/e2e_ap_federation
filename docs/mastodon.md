@@ -679,23 +679,40 @@ correção (a knob `none` declarada no harness
 com preflight de coerência, as sondas do bloco
 de verificações imprimindo o observado, o stub
 reproduzindo a superfície medida com a postura
-saindo do compose) é o #77, **entregue neste
-ciclo**: suítes do provisionamento, do contrato,
-do driver e do runner verdes sem regressão,
-mutação manual 4/4 mortos no ponto da correção
-e o `cccp check --strict` sem falha nova; a
-**tentativa 4** é a pendência que resta,
-pós-merge dele. E a
-**stack final roda as duas versões** (a decisão
-do #70): a 5.0.4 primeiro, a 4.7.10 depois, com o
-mesmo harness — cada rodada com o seu pacote de
-auditoria e a sua linha na tabela de
-interoperabilidade. Desconhecidos nomeados que só
-ela mede: a latência das filas do Sidekiq sob os
-tetos, o tempo real do boot frio e qualquer
-divergência entre as duas linhas que o mapa não
-previu (que volta como registro no #68, não como
-remendo).
+saindo do compose) é o #77.
+
+A **tentativa 4** (redespacho do tulipa-infra#461
+na main `41e9bb8`, pós-merge do #77) fechou a
+rodada: **RODADA: SEM FALHAS** — exit 0, 3m50s
+(02:43:08–02:46:58 -03:00), **11 passam / 0
+falham / 0 não suportados**, a coreografia
+inteira de ponta a ponta. As três correções da
+escalada seguraram ao vivo: a dança OAuth
+concluiu (a prova dos #73/#75), a espera do ator
+passou com a postura declarada (a prova do #77)
+e o passo 2 materializou em 1s; o passo 9
+fechou pelo `RECEBEU_P3` em 31s — o P3 da bia
+não chegou ao test server dentro do timeout
+curto: o bloqueio vale. O pacote da rodada está
+arquivado no #7 (asset 47, SHA-256
+`a837ebce2f0190a8e2aad9133c3bb41ec437c513641214b4e3a5509645a2cfbc`),
+conferido aberto, com a varredura de segredos
+limpa. A linha desta rodada na tabela de
+interoperabilidade foi gravada dos dados do
+pacote no ciclo do ticket #79, no molde dos
+#47/#66. Com ela, a rodada viva da 5.0.4 está
+executada, medida e registrada.
+
+O que resta da frente é a segunda metade da
+**stack final** (a decisão do #70): a rodada da
+**4.7.10**, com o mesmo harness e a versão como
+parâmetro — o seu pacote de auditoria e a sua
+linha na tabela, quando rodar. Desconhecidos
+nomeados que só ela mede: a latência das filas
+do Sidekiq sob os tetos, o tempo real do boot
+frio e qualquer divergência entre as duas
+linhas que o mapa não previu (que volta como
+registro no #68, não como remendo).
 
 ## Decisões recusadas
 
