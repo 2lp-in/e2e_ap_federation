@@ -118,10 +118,41 @@
 #   em 422 ANTES de qualquer verificação — foi a
 #   morte da tentativa 1 da rodada viva, em que a
 #   dança presumida (herdada do GoToSocial, sem
-#   CSRF de formulário) POSTava a senha direto. O
-#   token do stub é derivado do id da sessão
-#   (token-csrf-<sessao>): amarrado como o real,
-#   sem segredo nenhum.
+#   CSRF de formulário) POSTava a senha direto.
+#   E a camada que a tentativa 2 mediu (#75), nas
+#   três peças da fonte: (1) o Devise RESETA o
+#   token CSRF bruto na autenticação
+#   (clean_up_csrf_token_on_authentication, padrão
+#   true: reset_csrf_token a cada login) — o token
+#   novo nasce preguiçosamente na próxima página
+#   de formulário; no stub, a sessão guarda a
+#   ÉPOCA csrf vigente (0 = nenhuma/resetada) e a
+#   geração monotônica dela, e o sign_in de
+#   sucesso zera a época. (2) A sessão é
+#   cookie_store (session_store.rb da 5.0.4): a
+#   sessão inteira viaja no cookie — no stub, a
+#   época viaja no valor do cookie
+#   (_mastodon_session=<sessao>:<epoca>), e um
+#   POST cujo jar não guardou o cookie da resposta
+#   que entregou a página apresenta a época velha:
+#   422 com o token certo da página (a morte da
+#   tentativa 2: a dança buscava a página de
+#   consentimento sem -c e descartava a sessão que
+#   validava o token dela). (3) Os tokens são POR
+#   FORMULÁRIO (per_form_csrf_tokens, ligado pelo
+#   load_defaults 8.1): a página de consentimento
+#   real tem DOIS formulários pro mesmo
+#   /oauth/authorize — aprovar (POST) e negar
+#   (DELETE) — cada um com o seu token e os sete
+#   campos ocultos (authenticity_token, client_id,
+#   redirect_uri, code_challenge,
+#   code_challenge_method, state, response_type,
+#   scope); o token do stub deriva de
+#   sessão+época+método+ação
+#   (token-csrf-<sessao>-e<epoca>-<metodo>-<acao>):
+#   o da negação no POST de aprovação é 422, como
+#   o real. Amarrado como o real, sem segredo
+#   nenhum.
 # - A BIA NASCE ABERTA: o registro de conta nasce
 #   com `locked=false` gravado (o tootctl do stub
 #   do docker o grava no create, como o real, que
@@ -487,20 +518,49 @@ inferir_corpus() {
 # só carrega o cookie _mastodon_session=<id>)
 # ----------------------------------------------------------------
 
-sessao_do_jar() {
-  # sessao_do_jar: o id de sessão nomeado no cookie do
-  # jar (-b; sem -b, o -c) — vazio quando não há cookie.
+cookie_do_jar() {
+  # cookie_do_jar: o valor cru do cookie de sessão
+  # no jar (-b; sem -b, o -c) — vazio sem cookie.
   local jar=${JAR_B:-}
   [ -n "$jar" ] || jar=${JAR_C:-}
   [ -n "$jar" ] && [ -f "$jar" ] || return 0
   sed -n 's/^_mastodon_session=//p' "$jar" | head -n 1
 }
 
+sessao_do_jar() {
+  # sessao_do_jar: o id de sessão do cookie — a
+  # parte antes dos ':' (o valor inteiro é
+  # <sessao>:<epoca>, a sessão no cookie do #75).
+  local bruto
+  bruto=$(cookie_do_jar)
+  printf '%s' "${bruto%%:*}"
+}
+
+epoca_do_jar() {
+  # epoca_do_jar: a época csrf que o cookie do jar
+  # carrega (0 sem cookie ou sem época): é ela que
+  # diz se o cliente guardou a sessão que a última
+  # página entregou (cookie_store, #75).
+  local bruto
+  bruto=$(cookie_do_jar)
+  case $bruto in
+    *:*)
+      printf '%s' "${bruto##*:}"
+      ;;
+    *)
+      printf '0'
+      ;;
+  esac
+}
+
 grava_cookie() {
-  # grava_cookie <id>: o set-cookie da resposta, no jar
-  # (-c) — sem -c, o cookie se perde, como no curl real.
+  # grava_cookie <id>: o set-cookie da resposta, no
+  # jar (-c) — sem -c, o cookie se perde, como no
+  # curl real. O valor carrega a época vigente da
+  # sessão: a sessão viaja no cookie (cookie_store).
   [ -n "$JAR_C" ] || return 0
-  printf '_mastodon_session=%s\n' "$1" >"$JAR_C"
+  printf '_mastodon_session=%s:%s\n' "$1" \
+    "$(epoca_sessao "$1")" >"$JAR_C"
 }
 
 nova_sessao() {
@@ -519,12 +579,78 @@ campo_sessao() {
   sed -n "s/^$2=//p" "$REDE/sessoes/$1" | head -n 1
 }
 
+epoca_sessao() {
+  # epoca_sessao <sessao>: a época csrf vigente da
+  # sessão (0 = nenhuma: nunca gerada ou resetada
+  # pela autenticação — o reset do Devise, #75).
+  local e
+  e=$(campo_sessao "$1" epoca)
+  printf '%s' "${e:-0}"
+}
+
+gera_epoca() {
+  # gera_epoca <sessao>: nasce a época nova da
+  # sessão (a geração é monotônica: época reciclada
+  # não ressuscita token morto no reset) e a
+  # devolve. É a geração preguiçosa do real: o
+  # token bruto novo nasce na página de formulário
+  # renderizada depois do reset.
+  local geracao
+  geracao=$(campo_sessao "$1" geracao)
+  geracao=$((${geracao:-0} + 1))
+  if grep -q '^geracao=' "$REDE/sessoes/$1"; then
+    sed -i "s/^geracao=.*/geracao=$geracao/" \
+      "$REDE/sessoes/$1"
+    sed -i "s/^epoca=.*/epoca=$geracao/" \
+      "$REDE/sessoes/$1"
+  else
+    printf 'geracao=%s\nepoca=%s\n' "$geracao" \
+      "$geracao" >>"$REDE/sessoes/$1"
+  fi
+  printf '%s' "$geracao"
+}
+
+reseta_csrf() {
+  # reseta_csrf <sessao>: a autenticação zera a
+  # época vigente (reset_csrf_token do Devise):
+  # todo token emitido antes do login morre, e a
+  # época nova só nasce na próxima página.
+  if grep -q '^epoca=' "$REDE/sessoes/$1" \
+    2>/dev/null; then
+    sed -i 's/^epoca=.*/epoca=0/' "$REDE/sessoes/$1"
+  else
+    printf 'epoca=0\n' >>"$REDE/sessoes/$1"
+  fi
+}
+
 token_csrf() {
-  # token_csrf <sessao>: o authenticity_token que as
-  # páginas de formulário desta sessão embutem —
-  # derivado do id da sessão, como o real é derivado
-  # do segredo dela (o valor em si não é segredo).
-  printf 'token-csrf-%s' "$1"
+  # token_csrf <sessao> <epoca> <metodo> <acao>: o
+  # authenticity_token que o formulário daquela
+  # ação+método, naquela época da sessão, embute —
+  # por formulário, como o real com
+  # per_form_csrf_tokens (o valor em si não é
+  # segredo: deriva dos quatro, como o real deriva
+  # do segredo da sessão).
+  printf 'token-csrf-%s-e%s-%s-%s' "$1" "$2" "$3" "$4"
+}
+
+campos_ocultos() {
+  # campos_ocultos <sessao> <token>: os sete
+  # campos ocultos de um formulário de
+  # consentimento, na ordem do formulário real
+  # (new.html.haml da 5.0.4): authenticity_token,
+  # client_id, redirect_uri, code_challenge,
+  # code_challenge_method, state, response_type,
+  # scope — valores da sessão, como o @pre_auth
+  # do real.
+  printf '<input type="hidden" name="authenticity_token" value="%s"><input type="hidden" name="client_id" value="%s"><input type="hidden" name="redirect_uri" value="%s"><input type="hidden" name="code_challenge" value="%s"><input type="hidden" name="code_challenge_method" value="%s"><input type="hidden" name="state" value="%s"><input type="hidden" name="response_type" value="code"><input type="hidden" name="scope" value="%s">' \
+    "$2" \
+    "$(campo_sessao "$1" client_id)" \
+    "$(campo_sessao "$1" redirect_uri)" \
+    "$(campo_sessao "$1" code_challenge)" \
+    "$(campo_sessao "$1" code_challenge_method)" \
+    "$(campo_sessao "$1" state)" \
+    "$(campo_sessao "$1" scope)"
 }
 
 campo_form() {
@@ -666,7 +792,19 @@ case $CAMINHO in
             | head -n 1)"
           printf 'scope=%s\n' "$(printf '%s' "$QUERY" \
             | tr '&' '\n' | sed -n 's/^scope=//p' | head -n 1)"
+          printf 'state=%s\n' "$(printf '%s' "$QUERY" \
+            | tr '&' '\n' | sed -n 's/^state=//p' \
+            | head -n 1)"
+          printf 'code_challenge=%s\n' "$(printf '%s' "$QUERY" \
+            | tr '&' '\n' \
+            | sed -n 's/^code_challenge=//p' | head -n 1)"
+          printf 'code_challenge_method=%s\n' \
+            "$(printf '%s' "$QUERY" | tr '&' '\n' \
+              | sed -n 's/^code_challenge_method=//p' \
+              | head -n 1)"
           printf 'dono=\n'
+          printf 'epoca=0\n'
+          printf 'geracao=0\n'
         } >"$REDE/sessoes/$sessao"
         grava_cookie "$sessao"
         LOCATION=/auth/sign_in
@@ -680,11 +818,22 @@ case $CAMINHO in
         responde 302 ''
         exit 0
       fi
-      # a página de consentimento: reconhecível pelo
-      # formulário dela, com os campos ocultos do
-      # formulário real — o authenticity_token da
-      # sessão e os parâmetros do fluxo
-      responde 200 "$(printf '<html><body><form action="/oauth/authorize" method="POST"><input type="hidden" name="authenticity_token" value="%s"><input type="hidden" name="client_id" value="%s"><input type="hidden" name="redirect_uri" value="%s"><input type="hidden" name="response_type" value="code"><input type="hidden" name="scope" value="%s"><p>Hi <b>%s</b>!</p><p>Application <b>bancada-e2e</b> would like to perform actions on your behalf.</p><button type="submit">Allow</button></form></body></html>' "$(token_csrf "$sessao")" "$(campo_sessao "$sessao" client_id)" "$(campo_sessao "$sessao" redirect_uri)" "$(campo_sessao "$sessao" scope)" "${dono%@*}")"
+      # a página de consentimento: renderizá-la é o
+      # que faz a época nova nascer, se a vigente
+      # foi resetada no login (a geração preguiçosa
+      # do real) — e a resposta a entrega no
+      # cookie, que só pousa no jar de quem o guarda
+      # (-c): a sessão no cookie do #75. A página é
+      # a do formulário real: DOIS formulários pro
+      # mesmo action — aprovar (POST) e negar
+      # (DELETE) — cada um com o seu token por
+      # formulário e os sete campos ocultos.
+      epoca_p=$(epoca_sessao "$sessao")
+      if [ "$epoca_p" = "0" ]; then
+        epoca_p=$(gera_epoca "$sessao")
+      fi
+      grava_cookie "$sessao"
+      responde 200 "$(printf '<html><body><form action="/oauth/authorize" method="POST">%s<p>Hi <b>%s</b>!</p><p>Application <b>bancada-e2e</b> would like to perform actions on your behalf.</p><button type="submit">Allow</button></form><form action="/oauth/authorize" method="POST"><input type="hidden" name="_method" value="delete">%s<button type="submit">Deny</button></form></body></html>' "$(campos_ocultos "$sessao" "$(token_csrf "$sessao" "$epoca_p" post authorize)")" "${dono%@*}" "$(campos_ocultos "$sessao" "$(token_csrf "$sessao" "$epoca_p" delete authorize)")")"
       exit 0
     fi
     # POST /oauth/authorize: a aprovação. Sem sessão
@@ -703,13 +852,24 @@ case $CAMINHO in
       responde 302 ''
       exit 0
     fi
-    # o CSRF da aprovação: sem o authenticity_token
-    # desta sessão, 422 — como o real, que verifica
-    # o token antes de aprovar (a sessão sem
-    # parâmetros já morreu acima no erro nomeado, a
-    # superfície própria da bancada pra esse caso)
-    if [ "$(campo_form authenticity_token)" \
-      != "$(token_csrf "$sessao")" ]; then
+    # o CSRF da aprovação, nas três camadas
+    # medidas (#73 + #75): o token tem que ser o do
+    # formulário de APROVAR (post, não o delete da
+    # negação), o da época vigente da sessão, e a
+    # época que o cookie do jar carrega tem que ser
+    # a vigente — quem descartou o cookie da
+    # resposta da página apresenta a época velha e
+    # morre aqui com o token certo (a tentativa 2).
+    # Como no real, a verificação é antes de
+    # aprovar (a sessão sem parâmetros já morreu
+    # acima no erro nomeado, a superfície própria
+    # da bancada pra esse caso).
+    epoca_p=$(epoca_sessao "$sessao")
+    if [ "$epoca_p" = "0" ] \
+      || [ "$(epoca_do_jar)" != "$epoca_p" ] \
+      || [ "$(campo_form authenticity_token)" \
+        != "$(token_csrf "$sessao" "$epoca_p" \
+          post authorize)" ]; then
       responde 422 '<html><body><h1>422</h1><p>ActionController::InvalidAuthenticityToken</p></body></html>'
       exit 0
     fi
@@ -736,7 +896,10 @@ case $CAMINHO in
       # a página de login: o formulário real embute o
       # authenticity_token da sessão como campo
       # oculto. Sem sessão no jar, nasce uma (e o
-      # cookie vai no -c), como o Rails faz.
+      # cookie vai no -c), como o Rails faz. A época
+      # nasce aqui, se não há uma vigente (a geração
+      # preguiçosa), e a resposta a entrega no
+      # cookie — a sessão no cookie do #75.
       sessao=$(sessao_do_jar)
       if [ -z "$sessao" ]; then
         sessao=$(nova_sessao)
@@ -744,11 +907,20 @@ case $CAMINHO in
           printf 'client_id=\n'
           printf 'redirect_uri=\n'
           printf 'scope=\n'
+          printf 'state=\n'
+          printf 'code_challenge=\n'
+          printf 'code_challenge_method=\n'
           printf 'dono=\n'
+          printf 'epoca=0\n'
+          printf 'geracao=0\n'
         } >"$REDE/sessoes/$sessao"
-        grava_cookie "$sessao"
       fi
-      responde 200 "$(printf '<html><body><form method="post" action="/auth/sign_in"><input type="hidden" name="authenticity_token" value="%s"><input name="user[email]"><input name="user[password]" type="password"></form></body></html>' "$(token_csrf "$sessao")")"
+      epoca_p=$(epoca_sessao "$sessao")
+      if [ "$epoca_p" = "0" ]; then
+        epoca_p=$(gera_epoca "$sessao")
+      fi
+      grava_cookie "$sessao"
+      responde 200 "$(printf '<html><body><form method="post" action="/auth/sign_in"><input type="hidden" name="authenticity_token" value="%s"><input name="user[email]"><input name="user[password]" type="password"></form></body></html>' "$(token_csrf "$sessao" "$epoca_p" post sign-in)")"
       exit 0
     fi
     # POST: o login. Sem cookie, nasce uma sessão NOVA,
@@ -761,16 +933,27 @@ case $CAMINHO in
         printf 'client_id=\n'
         printf 'redirect_uri=\n'
         printf 'scope=\n'
+        printf 'state=\n'
+        printf 'code_challenge=\n'
+        printf 'code_challenge_method=\n'
         printf 'dono=\n'
+        printf 'epoca=0\n'
+        printf 'geracao=0\n'
       } >"$REDE/sessoes/$sessao"
     fi
     # o CSRF vem PRIMEIRO, como no real: sem o
-    # authenticity_token desta sessão, o POST morre
-    # em 422 antes de a senha ser olhada — a morte
-    # medida do #73 (a senha certa sem token morre
-    # igual à errada sem token)
-    if [ "$(campo_form authenticity_token)" \
-      != "$(token_csrf "$sessao")" ]; then
+    # authenticity_token DESTE formulário (o de
+    # sign_in, na época vigente, com a época do
+    # cookie batendo), o POST morre em 422 antes de
+    # a senha ser olhada — a morte medida do #73
+    # (a senha certa sem token morre igual à errada
+    # sem token)
+    epoca_p=$(epoca_sessao "$sessao")
+    if [ "$epoca_p" = "0" ] \
+      || [ "$(epoca_do_jar)" != "$epoca_p" ] \
+      || [ "$(campo_form authenticity_token)" \
+        != "$(token_csrf "$sessao" "$epoca_p" \
+          post sign-in)" ]; then
       responde 422 '<html><body><h1>422</h1><p>ActionController::InvalidAuthenticityToken</p></body></html>'
       exit 0
     fi
@@ -779,6 +962,11 @@ case $CAMINHO in
     if [ -n "$email" ] && [ -f "$REDE/senhas/$email" ] \
       && [ "$(cat "$REDE/senhas/$email")" = "$senha" ]; then
       sed -i "s/^dono=.*/dono=$email/" "$REDE/sessoes/$sessao"
+      # a autenticação RESETA o csrf (o Devise,
+      # #75): a época vigente morre aqui, e o
+      # cookie da resposta já sai sem época — a
+      # próxima página de formulário gera a nova
+      reseta_csrf "$sessao"
       grava_cookie "$sessao"
       LOCATION=/oauth/authorize
       responde 302 ''

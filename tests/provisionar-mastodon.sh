@@ -652,6 +652,16 @@ REDE2=$TMP/rede-danca2
 JAR3=$TMP/cookies3.txt
 URL_AUTH='https://tested.local/oauth/authorize?client_id=app-x&redirect_uri=urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob&response_type=code&scope=read+write+follow'
 stub2() { E2E_MASTODON_STUB_REDE="$REDE2" bash "$STUB_CURL" "$@"; }
+# os authenticity_tokens de uma página, na ordem do
+# documento (grep -o, sem o .* guloso do sed de
+# página inteira — que, numa página de uma linha
+# só, devolve o token do ÚLTIMO formulário: foi
+# assim que a extração antiga lia a página)
+tokens_da_pagina() {
+  printf '%s' "$1" \
+    | grep -o 'name="authenticity_token" value="[^"]*"' \
+    | sed 's/^name="authenticity_token" value="//; s/"$//'
+}
 
 # a dança até a página de consentimento: abertura,
 # login (token da página, cookie guardado), sign_in
@@ -680,12 +690,8 @@ cp "$JAR3" "$TMP/cookies3-pre.txt"
 # formulário — o primeiro é o de aprovar, o segundo
 # o da negação
 pagina_a=$(stub2 -sS -b "$JAR3" "$URL_AUTH")
-tok_aprova=$(printf '%s' "$pagina_a" \
-  | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
-  | head -n 1)
-tok_nega=$(printf '%s' "$pagina_a" \
-  | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
-  | sed -n '2p')
+tok_aprova=$(tokens_da_pagina "$pagina_a" | head -n 1)
+tok_nega=$(tokens_da_pagina "$pagina_a" | sed -n '2p')
 CAMPOS_OK=1
 for campo in authenticity_token client_id redirect_uri \
   code_challenge code_challenge_method state \
@@ -723,9 +729,7 @@ fi
 # resposta: o token da NEGAÇÃO no POST de aprovação
 # é 422 (token é do formulário, não da página)
 pagina_b=$(stub2 -sS -b "$JAR3" -c "$JAR3" "$URL_AUTH")
-tok_aprova_b=$(printf '%s' "$pagina_b" \
-  | sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' \
-  | head -n 1)
+tok_aprova_b=$(tokens_da_pagina "$pagina_b" | head -n 1)
 saida=$(stub2 -sS -X POST -b "$JAR3" \
   --data-urlencode "authenticity_token=$tok_nega" \
   --data-urlencode 'client_id=app-x' \
