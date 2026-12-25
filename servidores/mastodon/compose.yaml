@@ -57,6 +57,18 @@ services:
       # do dono, e o provisionamento confere a
       # coerência dos dois em preflight.
       ALLOWED_PRIVATE_ADDRESSES: "172.30.10.0/24"
+      # a knob da postura de federação (ticket #77):
+      # na 5.0 o padrão de AUTHORIZED_FETCH é
+      # `actors` — o documento do ator só sai pra
+      # busca ASSINADA (401 sem assinatura), e a
+      # sonda da bancada não é servidor federado
+      # nem tem chave. Em `none`, os documentos
+      # públicos são servidos como a bancada os
+      # verifica; a federação entre os servidores
+      # segue assinada dos dois lados, com ou sem
+      # a knob. O provisionamento confere a
+      # coerência em preflight.
+      AUTHORIZED_FETCH: "none"
       # a confiança na CA conjunta: o bundle com as
       # raízes dos dois harnesses, montado de
       # .bancada — quem federa é o web (e o sidekiq)
@@ -102,6 +114,10 @@ services:
       # sem elas, a entrega sai mas a busca remota
       # (a resolução) morre na guarda SSRF
       ALLOWED_PRIVATE_ADDRESSES: "172.30.10.0/24"
+      # a postura de federação vale pra ele igual
+      # (ticket #77): AUTHORIZED_FETCH em none, a
+      # knob que o web declara
+      AUTHORIZED_FETCH: "none"
       SSL_CERT_FILE: /ca/ca-bundle.crt
       DB_HOST: db
       DB_PORT: "5432"
