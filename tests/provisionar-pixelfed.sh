@@ -104,7 +104,13 @@
 #     E2E_PIXELFED_STUB_APROVA_REDIRECT=1: 302 com o
 #     código no Location), o provisionamento morre
 #     ERR_PROVISIONAMENTO_OAUTH nomeado — a forma
-#     tolerada é a medida, não as duas.
+#     tolerada é a medida, não as duas. Mutação
+#     manual nos pontos críticos: 5/5 mortos (a
+#     dança de volta a esperar 302, a dança extraindo
+#     o state em vez do code, o stub servindo a
+#     deriva por padrão, o stub devolvendo o JSON
+#     sem o code, o corpo descartado na submissão);
+#     controle verde.
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
