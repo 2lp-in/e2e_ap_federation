@@ -407,6 +407,123 @@ manual 5/5 mortos sobre a espera do status, a
 extração do código, o modelo do stub e a captura do
 corpo.
 
+## A CA chega ao PHP pelo ini, e a federação de saída se afirma no provisionamento (ticket #101)
+
+A tentativa 7 da rodada viva repetiu o placar 3/8/0
+da tentativa 6 — provisionamento verde, passos 0, 1
+e 10 passando — mas a falha do passo 2 desceu uma
+camada: a correção do #99 funcionou (o lookup
+devolveu o 400 medido, o driver o tratou e seguiu
+pro fallback), e a busca
+`GET /api/v2/search?resolve=true` respondeu **HTTP
+200 com a lista vazia**, sem a conta da alice. O
+dado decisivo, no log do GtS: **nenhuma requisição
+WebFinger ou ActivityPub vinda do Pixelfed chegou**
+depois do P1. A medição (fontes primárias: o pacote
+da tentativa 7, a fonte da tag v0.15.2 e as versões
+do `composer.lock` dela; registro no ticket #101)
+provou a causa:
+
+- **O caminho de resolução é síncrono e é a única
+  superfície**: `ApiV2Controller@search` →
+  `SearchApiV2Service::resolveQuery()` →
+  `WebfingerService::lookup()` →
+  `FetchCacheService::getJson()`, sem job e sem
+  fila — e **toda exceção é engolida** (`catch` →
+  `return $default`): a lista vazia é o modo de
+  falha de todas as camadas abaixo, sem registro
+  nenhum. Hipóteses mortas na fonte: resolução
+  assíncrona, portão de configuração (nenhum config
+  porta este caminho) e superfície alternativa de
+  resolução por handle (não há outra no produto).
+- **A camada HTTP foi alcançada — a impressão
+  digital temporal**: a busca da tentativa 7 durou
+  **1,739s**. O `getJson` é o único ponto do
+  caminho com espera: o `Http::retry(3, …)` do
+  framework pinado impõe **1.500ms de esperas**
+  quando as três tentativas falham por exceção. Os
+  portões anteriores (DNS/IP) não têm espera nem
+  mecanismo pra consumir 1,73s: a resolução passou,
+  a conexão foi pinada ao IP da bancada e **o fetch
+  foi tentado três vezes**.
+- **Morreu no handshake TLS**: tentativa que
+  completa o TLS aparece no log do par; nenhuma
+  chegou. A única entrada do handshake que depende
+  da bancada é a **confiança no certificado da CA
+  do par**.
+- **O canal da CA pra este consumidor é só o
+  ambiente do processo**: o Guzzle pinado (8.3.0)
+  com `verify=true` (o padrão, que nada no produto
+  sobrescreve) **não fixa `CURLOPT_CAINFO`** — sem
+  ele, quem decide é o caminho-padrão do
+  OpenSSL/libcurl, alimentado pelo `SSL_CERT_FILE`
+  do processo. E a imagem pinada **não define
+  `curl.cainfo` nem `openssl.cafile`** (o único ini
+  dela é o `zz-pixelfed.ini`, com `ffi.enable=true`):
+  nenhum ini ancora a CA. Todos os outros
+  consumidores de `SSL_CERT_FILE` da bancada (o
+  curl da sonda, o Rust do archelon, o Ruby do
+  Mastodon) provaram o canal ao vivo nas rodadas
+  deles; o consumidor PHP/Guzzle/FrankenPHP é o
+  único nunca exercido — e é o que falhou, em
+  silêncio.
+
+A correção, em duas partes — configuração de
+ambiente do SUT pelo harness, sem remendo no
+produto:
+
+1. **A CA também pelo ini do PHP**: o arquivo
+   `servidores/pixelfed/php-bancada.ini`, montado
+   no `conf.d` dos três processos PHP
+   (`/usr/local/etc/php/conf.d/99-bancada.ini` — o
+   mesmo diretório onde a imagem grava o ini dela),
+   com `curl.cainfo` e `openssl.cafile` apontando
+   pro mesmo `/ca/ca-bundle.crt`. O `curl.cainfo` é
+   aplicado pela extensão curl na criação de cada
+   handle, e o Guzzle com `verify=true` não o
+   sobrescreve: é o canal que o PHP garante,
+   independente de SAPI e de ambiente. O
+   `SSL_CERT_FILE` fica — os dois canais apontam
+   pro mesmo bundle.
+2. **A federação de saída AFIRMADA no
+   provisionamento**: no contexto conjunto (quando
+   o runner passa a CA do par,
+   `E2E_BANCADA_CA_EXTRA`), o provisionamento roda
+   a superfície oficial de diagnóstico do produto
+   **de dentro do processo PHP** —
+   `php artisan app:federation
+   --remote=@alice@probe.local --only=remote
+   --json` (o comando existe na tag, com o grupo
+   `remote` feito pra isto: DNS nomeado, WebFinger,
+   ator assinado) — e afirma pelo JSON o check
+   `WebFinger acct:alice@probe.local` com status
+   `ok`. A forma medida do JSON é `{domain,
+   version, generated_at, healthy, summary,
+   results: [{group, status, label, detail,
+   hint}], data}`, e o comando sai 1 se algum check
+   é `fail` — a afirmação julga **o check
+   nomeado**, não o código de saída. Fora da forma
+   afirmada, a morte é
+   `ERR_PROVISIONAMENTO_FEDERACAO`, com a saída
+   inteira do diagnóstico impressa no log: **o
+   pacote da rodada passa a carregar o erro
+   medido, não o silêncio** — é esta guarda que
+   impede a próxima falha desta classe de se
+   disfarçar de "lista vazia" no passo 2.
+
+**Alternativas recusadas, nomeadas:** confiar só
+no `SSL_CERT_FILE` (é o estado que falhou em
+silêncio — o canal não se provou neste
+consumidor); desligar a verificação TLS no produto
+(não há superfície oficial pra isso, e a bancada
+tem CA própria justamente pra verificar — desligar
+seria trocar a causa por um furo); afirmar pela
+busca do driver em vez do diagnóstico (a busca é a
+superfície que engole o erro: afirmar por ela é
+afirmar pelo silêncio); e remendar o produto (o
+harness configura o ambiente do SUT, nunca o
+código dele — a régua de todos os harnesses).
+
 ## Tetos e janela
 
 O Pixelfed é **classe pesada** (teto da rodada de 3072 MiB /
@@ -442,7 +559,12 @@ em silêncio para caber.
 - A **CA da bancada entra nos três processos PHP** (app,
   horizon, scheduler) por `SSL_CERT_FILE` apontando para o
   bundle conjunto — é o horizon que faz os fetches federados,
-  e processo PHP sem a CA não fala com o par.
+  e processo PHP sem a CA não fala com o par — **e pelo ini
+  da bancada** (`php-bancada.ini` montado no `conf.d`, com
+  `curl.cainfo`/`openssl.cafile` pro mesmo bundle): o canal
+  do ambiente sozinho não se provou no consumidor
+  PHP/Guzzle — o achado do #101, na seção «A CA chega ao
+  PHP pelo ini» acima.
 - O Caddy termina o TLS de `tested.local` e faz proxy para o
   app em `:8080` (o FrankenPHP serve HTTP puro por dentro).
 - O volume `storage` é compartilhado pelos três processos PHP
@@ -487,6 +609,16 @@ Determinístico, sem UI, na ordem estrutural que a suíte
    `GET /api/v1/accounts/verify_credentials`
    (`locked=false`) — a lição do #62: afirmar, nunca
    presumir. Bia trancada é `ERR_PROVISIONAMENTO_TRANCADA`.
+9. **A federação de saída afirmada** (só no contexto
+   conjunto, quando o runner passa a CA do par): o
+   diagnóstico oficial do produto rodado de dentro do
+   processo PHP — `php artisan app:federation
+   --remote=@alice@probe.local --only=remote --json` —
+   afirmando pelo JSON o check do WebFinger da alice com
+   status `ok`; fora da forma,
+   `ERR_PROVISIONAMENTO_FEDERACAO` com a saída inteira do
+   diagnóstico no log (o #101, na seção «A CA chega ao
+   PHP pelo ini» acima).
 
 Fragilidade nomeada: o produto **não tem CLI de reset de
 senha**. Se o token do `.env` morrer com a conta já existente,
@@ -794,7 +926,7 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (tentativa 7, pós-#99)
+## Pendência nomeada: a rodada viva (tentativa 8, pós-#101)
 
 A tentativa 1 da rodada viva (veículo tulipa-infra#475)
 abortou no provisionamento: a migration do Pulse contra
@@ -831,8 +963,23 @@ resolução de handle: o lookup devolve 400
 presumido, e o driver abortava antes do fallback de
 resolução — o achado do bullet do `seguir` acima,
 corrigido no **#99**. Os passos 3–9 caíram por
-dependência do 2. A tentativa 7 é a pendência que
-resta: veículo tulipa-infra#475, pós-merge do #99. O
+dependência do 2. A **tentativa 7 repetiu o placar
+3/8/0**, com a falha uma camada abaixo: a correção do
+#99 funcionou (o 400 tratado, o fallback chamado) —
+mas a busca com `resolve=true` respondeu 200 com a
+**lista vazia**, sem nenhum WebFinger chegar ao GtS,
+e o passo 2 morreu sem alvo. A medição do **#101**
+(seção própria acima) provou a causa: o fetch de
+federação do PHP morreu no **handshake TLS** — a
+âncora de confiança do processo dependia só do
+`SSL_CERT_FILE`, o canal do ambiente que o
+consumidor PHP/Guzzle nunca tinha exercido nesta
+bancada — e o produto engole a exceção em silêncio.
+Corrigido no **#101**: a CA chega ao PHP também pelo
+ini da bancada, e o provisionamento afirma a
+federação de saída pelo diagnóstico oficial do
+produto. A tentativa 8 é a pendência que resta:
+veículo tulipa-infra#475, pós-merge do #101. O
 placar e a linha da tabela de interoperabilidade
 nascem do pacote da rodada, nunca desta documentação.
 

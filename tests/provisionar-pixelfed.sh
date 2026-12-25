@@ -111,6 +111,41 @@
 #     deriva por padrão, o stub devolvendo o JSON
 #     sem o code, o corpo descartado na submissão);
 #     controle verde.
+#   - a CA PELO INI E A FEDERAÇÃO AFIRMADA (#101):
+#     a busca v2 com resolve=true da tentativa 7
+#     devolveu a lista vazia sem nenhum WebFinger
+#     sair — o fetch morreu no handshake TLS, porque
+#     a âncora de confiança do consumidor
+#     PHP/Guzzle dependia só do SSL_CERT_FILE, o
+#     canal do ambiente que esse processo nunca
+#     tinha exercido. O harness entrega a CA também
+#     pelo ini da bancada (php-bancada.ini montado
+#     no conf.d dos três processos PHP, com
+#     curl.cainfo e openssl.cafile pro mesmo bundle)
+#     — pinado aqui no compose e no arquivo — e o
+#     provisionamento AFIRMA a federação de saída,
+#     só no contexto conjunto (a CA extra presente),
+#     pelo diagnóstico oficial do produto
+#     (app:federation --remote=@alice@probe.local
+#     --only=remote --json), julgando pelo JSON o
+#     check do WebFinger da alice com status ok. O
+#     stub do docker serve a forma medida do
+#     diagnóstico ({results: [{group, status,
+#     label, detail, hint}], summary, healthy}) e,
+#     com o knob E2E_PIXELFED_STUB_FEDERACAO_FALHA=1,
+#     serve o check em fail e sai 1 — e o
+#     provisionamento morre
+#     ERR_PROVISIONAMENTO_FEDERACAO nomeado. Sem a
+#     CA extra (fora do contexto conjunto), a
+#     afirmação NÃO roda e o provisionamento segue
+#     verde: SUT sozinho não federa com ninguém.
+#     Mutação manual nos pontos críticos: 6/6
+#     mortos (a montagem do ini fora de um
+#     processo; o caminho do curl.cainfo errado; a
+#     afirmação sem a guarda da CA extra; o rótulo
+#     do check trocado no jq; o stub servindo ok
+#     com a deriva ligada; a chamada sem o
+#     --only=remote); controle verde.
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
@@ -269,6 +304,21 @@ if extrai_oneoff "$PROV" \
   ok "oneoff com o cinto inteiro na fonte (-T, --no-interaction, stdin em /dev/null)"
 else
   falha "oneoff sem o cinto inteiro: $(extrai_oneoff "$PROV")"
+fi
+
+# a afirmação da federação de saída (#101): no
+# contexto conjunto (a corrida feliz roda com a CA
+# extra), o diagnóstico oficial do produto roda
+# DEPOIS da conta existir — de dentro do processo
+# PHP, na forma não interativa, com o alvo e o
+# grupo medidos
+N_FED=$(linha '^seq run app php artisan app:federation$')
+if [ "$N_FED" -gt 0 ] && [ "$N_FED" -gt "$N_USER" ] \
+  && grep -q '^run comando=php artisan app:federation --remote=@alice@probe.local --only=remote --json --no-interaction$' \
+    "$TMP/rede/docker.log"; then
+  ok "afirmação da federação depois da conta: app:federation --remote=@alice@probe.local --only=remote --json, não interativo"
+else
+  falha "afirmação da federação: seq=$N_FED user=$N_USER comandos=$(grep '^run comando=php artisan app:federation' "$TMP/rede/docker.log" 2>/dev/null)"
 fi
 
 # a dança OAuth na ordem, no log de chamadas da API
@@ -613,6 +663,24 @@ if [ "$N_CA" -eq 3 ]; then
   ok "SSL_CERT_FILE nos três processos PHP (app, horizon, scheduler)"
 else
   falha "SSL_CERT_FILE: $N_CA ocorrências (esperado 3)"
+fi
+
+# e TAMBÉM pelo ini do PHP (#101): o ini da bancada
+# montado no conf.d dos três processos (o mesmo
+# conf.d onde a imagem grava o ini dela), com as
+# duas âncoras apontando pro mesmo bundle — o canal
+# do ambiente sozinho não se provou no consumidor
+# PHP/Guzzle, e o curl.cainfo é o canal que o PHP
+# garante na criação de cada handle
+N_INI=$(grep -c 'php-bancada.ini:/usr/local/etc/php/conf.d/99-bancada.ini:ro' \
+  "$COMPOSE")
+INI=$RAIZ/servidores/pixelfed/php-bancada.ini
+if [ "$N_INI" -eq 3 ] \
+  && grep -q '^curl\.cainfo = "/ca/ca-bundle\.crt"$' "$INI" \
+  && grep -q '^openssl\.cafile = "/ca/ca-bundle\.crt"$' "$INI"; then
+  ok "ini da bancada no conf.d dos três processos PHP (curl.cainfo e openssl.cafile pro mesmo bundle)"
+else
+  falha "ini da bancada: montagens=$N_INI (esperado 3); ini: $(cat "$INI" 2>/dev/null)"
 fi
 
 # ================================================================
@@ -980,6 +1048,94 @@ if [ "$RC" -eq 0 ]; then
   ok "sem --provider mas com --no-interaction, o comando passa pelo padrão (o cinto sozinho bastaria — e é por isso que a flag é pinada)"
 else
   falha "cinto sozinho (rc=$RC): $SAIDA_CINTO"
+fi
+
+# ================================================================
+# A guarda da federação afirmada: o diagnóstico
+# falhando morre nomeado (#101)
+# ================================================================
+
+# mundo fresco com o stub servindo a DERIVA do
+# diagnóstico: o check do WebFinger da alice vem
+# fail (o erro de TLS medido) e o comando sai 1. A
+# afirmação julga o check no JSON — fora da forma
+# ok, o provisionamento morre
+# ERR_PROVISIONAMENTO_FEDERACAO, com a saída do
+# diagnóstico no log (é ela que o pacote carrega)
+mkdir -p "$TMP/rede-fedfalha"
+touch "$TMP/rede-fedfalha/rede-bancada"
+mkdir -p "$TMP/harness-fedfalha"
+cp -r "$RAIZ/servidores/pixelfed/." "$TMP/harness-fedfalha/"
+{
+  printf 'E2E_PIXELFED_VERSAO=0.15.2\n'
+  printf 'E2E_PIXELFED_DIGEST=%s\n' "$DIGEST_PIX"
+  printf 'E2E_PIXELFED_DIGEST_MYSQL=%s\n' "$DIGEST_MYSQL"
+  printf 'E2E_PIXELFED_DIGEST_REDIS=%s\n' "$DIGEST_REDIS"
+  printf 'E2E_PIXELFED_TOKEN=\n'
+} >"$TMP/harness-fedfalha/.env"
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_PIXELFED_DIRETORIO="$TMP/harness-fedfalha" \
+  E2E_PIXELFED_STUB_DIR="$TMP/harness-fedfalha" \
+  E2E_PIXELFED_STUB_CURL="$STUB_CURL" \
+  E2E_PIXELFED_STUB_REDE="$TMP/rede-fedfalha" \
+  E2E_PIXELFED_STUB_FEDERACAO_FALHA=1 \
+  E2E_PIXELFED_DRIVER="$RAIZ/drivers/pixelfed/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede-fedfalha" \
+  E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+  E2E_RUN_ID=prov-pixelfed-fedfalha \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
+  bash "$PROV" 2>"$TMP/prov-fedfalha.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_FEDERACAO' \
+    "$TMP/prov-fedfalha.err"; then
+  ok "diagnóstico com o WebFinger em fail morre ERR_PROVISIONAMENTO_FEDERACAO nomeado (a guarda do #101)"
+else
+  falha "guarda da federação (rc=$RC): $OUT / $(cat "$TMP/prov-fedfalha.err")"
+fi
+
+# ================================================================
+# Fora do contexto conjunto, a afirmação não roda
+# (#101)
+# ================================================================
+
+# mundo fresco SEM a CA extra: o SUT sozinho não
+# federa com ninguém — a afirmação é do contexto
+# conjunto, e sem ela o provisionamento segue verde
+# sem chamar o diagnóstico
+mkdir -p "$TMP/rede-semca"
+touch "$TMP/rede-semca/rede-bancada"
+mkdir -p "$TMP/harness-semca"
+cp -r "$RAIZ/servidores/pixelfed/." "$TMP/harness-semca/"
+{
+  printf 'E2E_PIXELFED_VERSAO=0.15.2\n'
+  printf 'E2E_PIXELFED_DIGEST=%s\n' "$DIGEST_PIX"
+  printf 'E2E_PIXELFED_DIGEST_MYSQL=%s\n' "$DIGEST_MYSQL"
+  printf 'E2E_PIXELFED_DIGEST_REDIS=%s\n' "$DIGEST_REDIS"
+  printf 'E2E_PIXELFED_TOKEN=\n'
+} >"$TMP/harness-semca/.env"
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_PIXELFED_DIRETORIO="$TMP/harness-semca" \
+  E2E_PIXELFED_STUB_DIR="$TMP/harness-semca" \
+  E2E_PIXELFED_STUB_CURL="$STUB_CURL" \
+  E2E_PIXELFED_STUB_REDE="$TMP/rede-semca" \
+  E2E_PIXELFED_DRIVER="$RAIZ/drivers/pixelfed/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede-semca" \
+  E2E_BANCADA_CA_EXTRA= \
+  E2E_RUN_ID=prov-pixelfed-semca \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
+  bash "$PROV" 2>"$TMP/prov-semca.err") && RC=0 || RC=$?
+if [ "$RC" -eq 0 ] \
+  && printf '%s' "$OUT" \
+  | grep -q 'PROVISIONAMENTO PIXELFED: VERDE' \
+  && ! grep -q 'app:federation' \
+    "$TMP/rede-semca/docker.log"; then
+  ok "sem a CA extra (fora do conjunto), a afirmação da federação não roda e o provisionamento é verde"
+else
+  falha "mundo sem CA extra (rc=$RC): $OUT / $(cat "$TMP/prov-semca.err")"
 fi
 
 if [ "$FALHAS" -gt 0 ]; then

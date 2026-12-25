@@ -43,7 +43,14 @@
 # (SSL_CERT_FILE com o bundle conjunto): quem
 # federa é o horizon (toda a federação é fila
 # dele), e processo PHP sem a CA não fala com o
-# par.
+# par. E entra TAMBÉM pelo ini da bancada
+# (php-bancada.ini montado no conf.d dos três,
+# com curl.cainfo/openssl.cafile pro mesmo
+# bundle): o canal do ambiente sozinho não se
+# provou no consumidor PHP/Guzzle — na tentativa
+# 7 da rodada viva, o fetch de federação morreu
+# no handshake TLS em silêncio (a medição do
+# ticket #101, em docs/pixelfed.md).
 #
 # NÃO HÁ KNOB DE REDE SELADA NESTE COMPOSE — e a
 # ausência é o fato medido (a barreira do ticket
@@ -147,6 +154,7 @@ services:
     volumes:
       - storage:/var/www/html/storage
       - ./.bancada:/ca:ro
+      - ./php-bancada.ini:/usr/local/etc/php/conf.d/99-bancada.ini:ro
     mem_limit: 512m
     cpus: 0.5
     depends_on:
@@ -205,6 +213,7 @@ services:
     volumes:
       - storage:/var/www/html/storage
       - ./.bancada:/ca:ro
+      - ./php-bancada.ini:/usr/local/etc/php/conf.d/99-bancada.ini:ro
     mem_limit: 1664m
     cpus: 0.75
     depends_on:
@@ -259,6 +268,7 @@ services:
     volumes:
       - storage:/var/www/html/storage
       - ./.bancada:/ca:ro
+      - ./php-bancada.ini:/usr/local/etc/php/conf.d/99-bancada.ini:ro
     mem_limit: 256m
     cpus: 0.15
     depends_on:

@@ -235,6 +235,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Pixelfed (#101, da
+  tentativa 7 do tulipa-infra#475 — o
+  provisionamento fechou, a coreografia rodou,
+  placar 3/8/0 de novo, a falha uma camada
+  abaixo): com a correção do #99, a resolução
+  caiu pro fallback medido — mas
+  `GET /api/v2/search?resolve=true` respondeu
+  **HTTP 200 com a lista vazia**, e **nenhuma**
+  requisição WebFinger ou ActivityPub vinda do
+  Pixelfed chegou ao GoToSocial. A medição
+  (registrada no ticket, por pacote + fonte da
+  tag + framework) discriminou a causa: a
+  resolução da busca é **síncrona** e o fetch
+  morreu no **handshake TLS** — com
+  `verify=true`, o Guzzle pinado (8.3.0) não
+  fixa `CURLOPT_CAINFO`, a imagem não define
+  `curl.cainfo`/`openssl.cafile`, e a âncora do
+  processo PHP dependia só do `SSL_CERT_FILE`,
+  o canal do ambiente que nenhum consumidor
+  PHP/Guzzle tinha exercido nesta bancada (a
+  busca engole a exceção e devolve a lista
+  vazia — o silêncio é o modo de falha; a
+  impressão digital temporal das 3 tentativas
+  do `retry()` no log mediu 1,739s, os 1.500ms
+  de esperas entre elas). A correção entrega a
+  CA conjunta ao PHP também pelo **ini da
+  bancada** (`php-bancada.ini` com
+  `curl.cainfo`/`openssl.cafile` pro mesmo
+  bundle, montado no conf.d dos três processos
+  PHP, mantido o `SSL_CERT_FILE`) e o
+  provisionamento ganha a **afirmação nomeada
+  da federação de saída**: no contexto conjunto,
+  o diagnóstico oficial do produto
+  (`app:federation --remote=@alice@probe.local
+  --only=remote --json`) é afirmado pelo check
+  `WebFinger acct:alice@probe.local` com status
+  `ok` no JSON; fora dessa forma, a saída do
+  diagnóstico é impressa e a morte é
+  `ERR_PROVISIONAMENTO_FEDERACAO` — o pacote
+  passa a carregar o erro medido. O stub do
+  docker serve a forma medida do diagnóstico e
+  a deriva dela (o check em fail, o comando
+  saindo 1). Provas: a suíte de provisionamento
+  do Pixelfed verde com as guardas novas (a
+  afirmação pinada na chamada exata e posterior
+  à conta, o ini pinado no compose e no arquivo,
+  a morte nomeada na deriva, a afirmação
+  desligada fora do conjunto), as 19 suítes
+  verdes sem regressão e mutação manual 6/6
+  nos pontos críticos.
 - Correção pós-rodada viva do Pixelfed (#99, da
   tentativa 6 do tulipa-infra#475 — a primeira
   em que o provisionamento FECHOU e a
