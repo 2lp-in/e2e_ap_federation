@@ -576,8 +576,23 @@ As outras operações, sobre a superfície medida:
 - **`seguir`**: a resolução de conta
   remota é pela **busca v2 com `resolve=true`** — o
   `accounts/lookup` não resolve remoto (divergência 2 do
-  mapa). Lookup primeiro (barato e local); 404 → busca que
-  resolve.
+  mapa). Lookup primeiro (barato e local); desconhecida →
+  busca que resolve. A forma de "desconhecida" do lookup é
+  a medida no #99, na fonte da tag (`accountLookupById`):
+  **HTTP 400 com `{"error":"Record not found"}`** — não o
+  404 que os outros produtos devolvem e que o driver
+  presumia (a tentativa 6 da rodada viva morreu nisso: o
+  driver abortava antes do fallback). É a forma de todos
+  os ramos de "não achou" do método (local inexistente,
+  remoto desconhecido, perfil suspenso, handle
+  malformado); os 404 do método pressupõem o perfil
+  existente, e a validação do `acct` é 422. O driver
+  trata **código + corpo** como desconhecida e cai pra
+  busca; qualquer outro código/corpo segue o erro
+  nomeado de sempre. Os demais 404 presumidos do driver
+  conferem com a fonte (statuses da conta, status por id
+  e delete respondem 404 de verdade) — o lookup é o ponto
+  fora da curva do próprio produto.
 - **`seguidoras`/`seguindo`**: lidos **das listas**
   (`followers`/`following`), nunca dos contadores do perfil
   — a idiossincrasia registrada desde setembro (divergência
