@@ -113,7 +113,20 @@ services:
       # raízes dos dois harnesses, montado de
       # .bancada — vale pros três processos PHP
       SSL_CERT_FILE: /ca/ca-bundle.crt
-      HEALTHCHECK_PATH: "/up"
+      # a superfície de saúde MEDIDA da tag (ticket
+      # #91): o compose oficial aponta esta variável
+      # pra /up, mas a 0.15.2 NÃO registra essa rota
+      # — a declaração health: do bootstrap/app.php
+      # é morta com o using: próprio das rotas (o
+      # framework só registra a rota de saúde quando
+      # o roteamento é o padrão), 404 medido na
+      # rodada viva. Quem prova o app servindo é o
+      # endpoint de instância da API, o mesmo da
+      # sonda_boot do provisionamento — a coerência
+      # dos dois é afirmada na suíte de
+      # provisionamento. A medição inteira:
+      # docs/pixelfed.md, «A superfície de saúde».
+      HEALTHCHECK_PATH: "/api/v1/instance"
       PHP_POST_MAX_SIZE: "500M"
       PHP_UPLOAD_MAX_FILE_SIZE: "500M"
       PHP_OPCACHE_ENABLE: "1"
