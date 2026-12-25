@@ -581,7 +581,7 @@ EOF
   if [ "$cabec" != "-" ]; then
     opcoes+=(-D "$cabec")
   fi
-  opcoes+=("${args[@]}" -o /dev/null \
+  opcoes+=("${args[@]}" -o /dev/null
     -w '%{http_code}' "$url")
   cod=$(sonda "${opcoes[@]}" 2>/dev/null) || cod="000"
   printf '%s' "$cod"

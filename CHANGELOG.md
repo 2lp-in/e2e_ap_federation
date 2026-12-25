@@ -134,6 +134,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Mastodon (#75, da
+  tentativa 2 do tulipa-infra#461 — abortada no
+  provisionamento, placar 0/0/0): com a correção
+  do #73 ao vivo, o sign_in passou e a dança
+  morreu no POST de aprovação com o mesmo HTTP
+  422. A investigação (pacote da tentativa +
+  fonte oficial da v5.0.4, do Devise e do
+  Doorkeeper 5.9.10) mediu a causa: **a sessão
+  descartada** — a sessão do Mastodon é
+  `cookie_store` (a sessão inteira viaja no
+  `_mastodon_session`) e o Devise reseta o token
+  CSRF bruto na autenticação
+  (`clean_up_csrf_token_on_authentication`), de
+  modo que o `authenticity_token` da página de
+  consentimento mora na sessão que a resposta
+  dela devolve por `Set-Cookie` — e a busca da
+  página de consentimento não guardava esse
+  cookie (a da página de login guardava: a
+  assimetria explica o sign_in verde e a
+  aprovação 422). A correção: a busca da página
+  de consentimento guarda o cookie da resposta
+  (`-b` E `-c`) e os dois POSTs de formulário da
+  dança submetem o formulário **como a página o
+  entregou** — extração com escopo de
+  formulário, todos os campos ocultos na ordem
+  (na aprovação, os sete do formulário real,
+  incluindo `state`, `code_challenge` e
+  `code_challenge_method`, que a submissão
+  reconstruída omitia; e o token do formulário
+  de aprovar, não o da negação — a página real
+  tem dois formulários com tokens por
+  formulário, `per_form_csrf_tokens`). O stub
+  da API modela as três camadas (reset de CSRF
+  no login com época nova na página seguinte, a
+  época viajando no valor do cookie, tokens por
+  formulário) e as guardas novas provam a dança
+  antiga morta; mutação manual no ponto da
+  correção: 4/4 mortos. A tentativa 3 da rodada
+  viva é pendência separada pós-merge.
 - Correção pós-rodada viva do Mastodon (#73, da
   tentativa 1 do tulipa-infra#461 — abortada no
   provisionamento, placar 0/0/0): a dança OAuth
