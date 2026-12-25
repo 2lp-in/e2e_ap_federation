@@ -184,7 +184,11 @@ ao `/up` (o fato da tag), então uma sonda de volta
 pra rota morta é boot que nunca confirma, e a
 superfície medida inteira fica pinada no stub
 (`/up` 404, `/api/service/health-check` 200,
-`/api/v1/instance` 200).
+`/api/v1/instance` 200). A correção fechou com a
+bateria inteira verde (as 19 suítes, o runner
+incluído) e mutação manual 5/5 mortos sobre a
+sonda, o healthcheck, a guarda de coerência e a
+superfície do stub.
 
 ## Tetos e janela
 
