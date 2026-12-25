@@ -631,7 +631,7 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (tentativa 3, pós-#91)
+## Pendência nomeada: a rodada viva (tentativa 4, pós-#93)
 
 A tentativa 1 da rodada viva (veículo tulipa-infra#475)
 abortou no provisionamento: a migration do Pulse contra
@@ -640,12 +640,17 @@ no **#89** com o pino `mysql:8.4`. A tentativa 2 avançou
 uma camada — o banco segurou, migrações verdes — e
 morreu na sonda de boot: o `/up` que o harness esperava
 não existe na 0.15.2 — o achado da seção «A superfície
-de saúde», corrigido no **#91**. Nenhum passo rodou em
-nenhuma das duas; o placar esperado da declaração segue
-5/0/6 como régua. A tentativa 3 é a pendência que resta:
-veículo tulipa-infra próprio, pós-merge do #91. O placar
-e a linha da tabela de interoperabilidade nascem do
-pacote da rodada, nunca desta documentação.
+de saúde», corrigido no **#91**. A tentativa 3 avançou
+outra camada — boot confirmado em 118s, migrações
+completas, GtS provisionado — e morreu no one-off
+`passport:client`, travado no prompt do provider — o
+achado da seção «Os one-offs não perguntam», corrigido
+no **#93**. Nenhum passo rodou em nenhuma das três; o
+placar esperado da declaração segue 5/0/6 como régua. A
+tentativa 4 é a pendência que resta: veículo
+tulipa-infra próprio, pós-merge do #93. O placar e a
+linha da tabela de interoperabilidade nascem do pacote
+da rodada, nunca desta documentação.
 
 ## Decisões recusadas
 

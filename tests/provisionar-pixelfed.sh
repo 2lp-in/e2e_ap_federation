@@ -832,7 +832,7 @@ FIM=$(date +%s)
 if [ "$RC" -ne 0 ] && [ "$RC" -ne 124 ] \
   && [ $((FIM - INICIO)) -lt 10 ] \
   && printf '%s' "$SAIDA_PROMPT" \
-    | grep -q 'Which user provider should this client use to retrieve users?'; then
+  | grep -q 'Which user provider should this client use to retrieve users?'; then
   ok "passport:client sem --provider pergunta e morre em segundos com o stdin em EOF (não pendura)"
 else
   falha "prompt do passport:client (rc=$RC, $((FIM - INICIO))s): $SAIDA_PROMPT"
