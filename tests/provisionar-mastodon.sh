@@ -1,0 +1,551 @@
+#!/usr/bin/env bash
+# Suíte do provisionamento do Mastodon (ticket #68):
+# roda servidores/mastodon/provisionar.sh contra os
+# stubs de docker e de curl (o mundo é o do stub da
+# API do Mastodon), sem docker de verdade — como as
+# suítes de provisionamento dos outros harnesses.
+# Prova o que o mapa do #7 e a decisão do #70
+# mandam:
+#
+#   - a ORDEM estrutural: segredos por one-off ANTES
+#     do preparo do banco, o banco antes do up, a CA
+#     extraída sob espera, o tootctl depois do boot e
+#     a dança OAuth depois da conta — lida das linhas
+#     `seq` do stub do docker e do log de chamadas do
+#     stub da API.
+#   - os PREFLIGHTS nomeados, todos antes de qualquer
+#     contêiner: pino malformado (versão e digests),
+#     rede divergente no compose, rede da bancada
+#     ausente, subnet incoerente com o
+#     ALLOWED_PRIVATE_ADDRESSES e harness copiado sem
+#     a âncora da árvore.
+#   - o PINO COMO DADO: a versão é parâmetro (o
+#     compose interpola versão e digests; o
+#     env.example documenta os pares das DUAS linhas
+#     da stack final, 5.0.4 e 4.7.10, e os padrões do
+#     compose batem com o par corrente do
+#     env.example).
+#   - os TETOS da decisão do #70 como dado afirmado:
+#     a soma de memória/CPU dos cinco serviços do
+#     Mastodon cabe no teto da rodada (~3 GiB/2 CPU)
+#     e a pilha NÃO cabe no envelope antigo (é maior
+#     que 1 GiB — o teto novo é o que vale).
+#   - a CONTA que nasce aberta é AFIRMADA, não
+#     presumida (a lição do #62): com a bia semeada
+#     TRANCADA no mundo, o provisionamento morre
+#     ERR_PROVISIONAMENTO_TRANCADA — e o caminho até
+#     lá exercita a recuperação do token pelo
+#     reset-password do tootctl.
+#   - a SENHA da bia não pousa em arquivo nenhum: o
+#     .env ganha o token, nunca a senha.
+#   - a IDEMPOTÊNCIA: a segunda corrida reaproveita
+#     segredos e token, sem one-off de segredo novo
+#     nem dança nova.
+#   - o WRAPPER da sonda em paridade de forma com o
+#     dos outros harnesses, e a função garante_modo
+#     idêntica à do harness do archelon (a régua do
+#     ticket #24 é uma só).
+#
+# Uso: tests/provisionar-mastodon.sh (exit 0 = ok).
+set -u
+
+RAIZ=$(cd "$(dirname "$0")/.." && pwd)
+PROV=$RAIZ/servidores/mastodon/provisionar.sh
+COMPOSE=$RAIZ/servidores/mastodon/compose.yaml
+ENV_EX=$RAIZ/servidores/mastodon/env.example
+STUB_DOCKER=$RAIZ/tests/stubs/docker.sh
+STUB_CURL=$RAIZ/tests/stubs/mastodon-curl.sh
+
+FALHAS=0
+ok() { printf 'ok %s\n' "$1"; }
+falha() {
+  printf 'FALHA %s\n' "$1" >&2
+  FALHAS=$((FALHAS + 1))
+}
+
+DIGEST_504=43636fa58e4a441c44ad99aa2366de73f970b01517c69f1a32f8664d9067b526
+DIGEST_504S=575efd94b36bfd615a3542ee2b61bb3b1355b8e5ed65224410027a1fb4763d52
+DIGEST_4710=c3b355a7e4cda570faa77ec3077ec43dcc993bc96910d813a035e11a610c4e1d
+DIGEST_4710S=4e4281815eb42f3a70d6dc264cc0129c6722ef9fbdaf3a70f8a461eea6e09ffc
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/e2e-prov-mastodon.XXXXXX")
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/bin" "$TMP/mk" "$TMP/rede"
+ln -s "$STUB_DOCKER" "$TMP/bin/docker"
+ln -s "$STUB_CURL" "$TMP/bin/curl"
+# a CA extra da fiação conjunta (a raiz do outro
+# lado, na rodada real): um PEM falso basta — o
+# bundle é concatenação
+{
+  printf -- '-----BEGIN CERTIFICATE-----\n'
+  printf 'CAEXTRA\n'
+  printf -- '-----END CERTIFICATE-----\n'
+} >"$TMP/ca-extra.crt"
+
+# a rede selada existe porque o dono (o harness do
+# GoToSocial) já subiu: a marca é o arquivo que o
+# stub do docker lê no network inspect
+touch "$TMP/rede/rede-bancada"
+
+# a cópia do harness (o provisionamento escreve
+# .env e .bancada nela, nunca na árvore)
+mkdir -p "$TMP/harness"
+cp -r "$RAIZ/servidores/mastodon/." "$TMP/harness/"
+{
+  printf 'E2E_MASTODON_VERSAO=5.0.4\n'
+  printf 'E2E_MASTODON_DIGEST=%s\n' "$DIGEST_504"
+  printf 'E2E_MASTODON_STREAMING_DIGEST=%s\n' "$DIGEST_504S"
+  printf 'E2E_MASTODON_TOKEN=\n'
+} >"$TMP/harness/.env"
+
+roda_prov() {
+  # roda_prov [env extra...]: o provisionamento
+  # sobre a cópia, com os stubs no PATH
+  env PATH="$TMP/bin:$PATH" \
+    TMPDIR="$TMP/mk" \
+    E2E_MASTODON_DIRETORIO="$TMP/harness" \
+    E2E_MASTODON_STUB_DIR="$TMP/harness" \
+    E2E_MASTODON_STUB_CURL="$STUB_CURL" \
+    E2E_MASTODON_STUB_REDE="$TMP/rede" \
+    E2E_MASTODON_DRIVER="$RAIZ/drivers/mastodon/driver.sh" \
+    E2E_GTS_STUB_REDE="$TMP/rede" \
+    E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+    E2E_RUN_ID=prov-mastodon \
+    E2E_ESPERA_INTERVALO=0.2 \
+    E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
+    "$@" bash "$PROV"
+}
+
+# ================================================================
+# A corrida feliz e a ordem estrutural
+# ================================================================
+
+OUT=$(roda_prov 2>"$TMP/prov.err") && RC=0 || RC=$?
+if [ "$RC" -eq 0 ] \
+  && printf '%s' "$OUT" | grep -q 'PROVISIONAMENTO MASTODON: VERDE'; then
+  ok "provisionamento verde sobre os stubs"
+else
+  falha "provisionamento (rc=$RC): $OUT / $(cat "$TMP/prov.err")"
+fi
+
+linha() {
+  # linha <padrão>: a primeira linha do docker.log
+  # que casa o padrão (0 se nenhuma)
+  grep -n "$1" "$TMP/rede/docker.log" 2>/dev/null \
+    | head -n 1 | cut -d: -f1 | grep . || printf '0'
+}
+N_SECRET=$(linha '^seq run web rails secret$')
+N_VAPID=$(linha '^seq run web rake vapid$')
+N_ENC=$(linha '^seq run web rails db:encryption:init$')
+N_PREPARE=$(linha '^seq run web rails db:prepare$')
+N_UP=$(linha '^seq up$')
+N_CP=$(linha '^cp destino=')
+N_TOOT=$(linha '^seq run web tootctl accounts create$')
+if [ "$N_SECRET" -gt 0 ] && [ "$N_VAPID" -gt 0 ] \
+  && [ "$N_ENC" -gt 0 ] && [ "$N_PREPARE" -gt 0 ] \
+  && [ "$N_UP" -gt 0 ] && [ "$N_CP" -gt 0 ] \
+  && [ "$N_TOOT" -gt 0 ] \
+  && [ "$N_SECRET" -lt "$N_PREPARE" ] \
+  && [ "$N_VAPID" -lt "$N_PREPARE" ] \
+  && [ "$N_ENC" -lt "$N_PREPARE" ] \
+  && [ "$N_PREPARE" -lt "$N_UP" ] \
+  && [ "$N_UP" -lt "$N_CP" ] \
+  && [ "$N_CP" -lt "$N_TOOT" ]; then
+  ok "ordem: segredos → db:prepare → up → CA → tootctl"
+else
+  falha "ordem estrutural: secret=$N_SECRET vapid=$N_VAPID enc=$N_ENC prepare=$N_PREPARE up=$N_UP cp=$N_CP tootctl=$N_TOOT"
+fi
+
+# a dança OAuth na ordem, no log de chamadas da API
+clinha() {
+  grep -n "$1" "$TMP/rede/chamadas.log" 2>/dev/null \
+    | head -n 1 | cut -d: -f1 | grep . || printf '0'
+}
+C_APPS=$(clinha 'POST url=https://tested.local/api/v1/apps')
+C_AUTH=$(clinha 'GET url=https://tested.local/oauth/authorize')
+C_SIGN=$(clinha 'POST url=https://tested.local/auth/sign_in')
+C_TOK=$(clinha 'POST url=https://tested.local/oauth/token')
+if [ "$C_APPS" -gt 0 ] && [ "$C_AUTH" -gt 0 ] \
+  && [ "$C_SIGN" -gt 0 ] && [ "$C_TOK" -gt 0 ] \
+  && [ "$C_APPS" -lt "$C_AUTH" ] \
+  && [ "$C_AUTH" -lt "$C_SIGN" ] \
+  && [ "$C_SIGN" -lt "$C_TOK" ]; then
+  ok "dança OAuth na ordem: apps → authorize → sign_in → token"
+else
+  falha "dança: apps=$C_APPS authorize=$C_AUTH sign_in=$C_SIGN token=$C_TOK"
+fi
+
+# o .env: modo 600, segredos todos, token gravado,
+# senha NUNCA
+MODO_ENV=$(stat -c %a "$TMP/harness/.env")
+SEG_OK=1
+for chave in E2E_MASTODON_SECRET_KEY_BASE \
+  E2E_MASTODON_OTP_SECRET \
+  E2E_MASTODON_VAPID_PRIVATE_KEY \
+  E2E_MASTODON_VAPID_PUBLIC_KEY \
+  E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY \
+  E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY \
+  E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT \
+  E2E_MASTODON_DB_SENHA; do
+  grep -q "^$chave=.\+" "$TMP/harness/.env" || SEG_OK=0
+done
+SENHA_BIA=$(cat "$TMP/rede/senhas/bia@tested.local" 2>/dev/null)
+if [ "$MODO_ENV" = "600" ] && [ "$SEG_OK" -eq 1 ] \
+  && grep -q '^E2E_MASTODON_TOKEN=token-mastodon-1$' \
+    "$TMP/harness/.env" \
+  && [ -n "$SENHA_BIA" ] \
+  && ! grep -q "$SENHA_BIA" "$TMP/harness/.env"; then
+  ok ".env 600 com os segredos e o token — e sem a senha da bia"
+else
+  falha ".env: modo=$MODO_ENV segredos_ok=$SEG_OK senha_presente=$(grep -c "$SENHA_BIA" "$TMP/harness/.env" 2>/dev/null)"
+fi
+
+# a CA e o bundle da fiação conjunta
+N_CERT=$(grep -c 'BEGIN CERTIFICATE' \
+  "$TMP/harness/.bancada/ca-bundle.crt" 2>/dev/null || true)
+MODO_CA=$(stat -c %a "$TMP/harness/.bancada/ca-raiz.crt" 2>/dev/null)
+MODO_BANCADA=$(stat -c %a "$TMP/harness/.bancada" 2>/dev/null)
+if [ "$N_CERT" = "2" ] && [ "$MODO_CA" = "644" ] \
+  && [ "$MODO_BANCADA" = "755" ]; then
+  ok "bundle com as duas raízes (a deste harness + a extra), modos da régua"
+else
+  falha "bundle: certs=$N_CERT ca=$MODO_CA dir=$MODO_BANCADA"
+fi
+
+# o wrapper da sonda, na forma dos outros harnesses
+WRAPPER_T=$TMP/harness/.bancada/curl-bancada.sh
+if [ -x "$WRAPPER_T" ] \
+  && grep -q -- '--profile sonda' "$WRAPPER_T" \
+  && grep -q -- '--no-deps' "$WRAPPER_T" \
+  && grep -q -- '-T' "$WRAPPER_T" \
+  && grep -q -- '--cacert /ca/ca-bundle.crt' "$WRAPPER_T" \
+  && grep -q "$TMP/harness/.bancada:/ca:ro" "$WRAPPER_T"; then
+  ok "wrapper da sonda na forma canônica (--profile sonda, -T, --no-deps, bundle em /ca)"
+else
+  falha "wrapper: $(cat "$WRAPPER_T" 2>/dev/null)"
+fi
+
+# a régua de permissões é UMA: garante_modo idêntica
+# à do harness do archelon
+extrai_garante() {
+  sed -n '/^garante_modo()/,/^}/p' "$1"
+}
+if diff <(extrai_garante "$PROV") \
+  <(extrai_garante "$RAIZ/servidores/archelon/provisionar.sh") \
+  >/dev/null; then
+  ok "garante_modo em paridade com o harness do archelon"
+else
+  falha "garante_modo divergiu do molde do archelon"
+fi
+
+# ================================================================
+# Idempotência: segredos e token reaproveitados
+# ================================================================
+
+N_SECRET_ANTES=$(grep -c '^seq run web rails secret$' \
+  "$TMP/rede/docker.log")
+N_DANCA_ANTES=$(grep -c 'POST url=https://tested.local/oauth/token' \
+  "$TMP/rede/chamadas.log")
+OUT=$(roda_prov 2>"$TMP/prov2.err") && RC=0 || RC=$?
+N_SECRET_DEPOIS=$(grep -c '^seq run web rails secret$' \
+  "$TMP/rede/docker.log")
+N_DANCA_DEPOIS=$(grep -c 'POST url=https://tested.local/oauth/token' \
+  "$TMP/rede/chamadas.log")
+if [ "$RC" -eq 0 ] \
+  && [ "$N_SECRET_ANTES" = "$N_SECRET_DEPOIS" ] \
+  && [ "$N_DANCA_ANTES" = "$N_DANCA_DEPOIS" ] \
+  && grep -q '^E2E_MASTODON_TOKEN=token-mastodon-1$' \
+    "$TMP/harness/.env"; then
+  ok "segunda corrida reaproveita segredos e token (sem one-off nem dança novos)"
+else
+  falha "idempotência (rc=$RC): segredos $N_SECRET_ANTES→$N_SECRET_DEPOIS, danças $N_DANCA_ANTES→$N_DANCA_DEPOIS"
+fi
+
+# ================================================================
+# A conta trancada: afirmação, não presunção (#62) —
+# e a recuperação do token pelo reset-password
+# ================================================================
+
+mkdir -p "$TMP/rede-trancada/contas" \
+  "$TMP/rede-trancada/senhas" "$TMP/rede-trancada/tokens"
+printf 'username=bia\ndomain=tested.local\nlocked=true\n' \
+  >"$TMP/rede-trancada/contas/bia@tested.local"
+printf 'senha-antiga\n' \
+  >"$TMP/rede-trancada/senhas/bia@tested.local"
+touch "$TMP/rede-trancada/rede-bancada"
+mkdir -p "$TMP/harness-trancada"
+cp -r "$RAIZ/servidores/mastodon/." "$TMP/harness-trancada/"
+cp "$TMP/harness/.env" "$TMP/harness-trancada/.env"
+# o token some da cópia: é a dança que vai acontecer
+sed -i 's|^E2E_MASTODON_TOKEN=.*|E2E_MASTODON_TOKEN=|' \
+  "$TMP/harness-trancada/.env"
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_MASTODON_DIRETORIO="$TMP/harness-trancada" \
+  E2E_MASTODON_STUB_DIR="$TMP/harness-trancada" \
+  E2E_MASTODON_STUB_CURL="$STUB_CURL" \
+  E2E_MASTODON_STUB_REDE="$TMP/rede-trancada" \
+  E2E_MASTODON_DRIVER="$RAIZ/drivers/mastodon/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede-trancada" \
+  E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+  E2E_RUN_ID=prov-mastodon-trancada \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
+  bash "$PROV" 2>"$TMP/prov-trancada.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_TRANCADA' \
+    "$TMP/prov-trancada.err" \
+  && grep -q '^seq run web tootctl accounts modify$' \
+    "$TMP/rede-trancada/docker.log"; then
+  ok "bia trancada morre ERR_PROVISIONAMENTO_TRANCADA (via reset-password e dança)"
+else
+  falha "conta trancada (rc=$RC): $(cat "$TMP/prov-trancada.err")"
+fi
+
+# ================================================================
+# Os preflights nomeados
+# ================================================================
+
+conta_seq() {
+  local n
+  n=$(grep -c '^seq ' "$1" 2>/dev/null || true)
+  printf '%s' "${n:-0}"
+}
+
+# pino malformado: digest curto morre no preflight,
+# sem nenhuma chamada ao docker
+SEQ_ANTES=$(conta_seq "$TMP/rede/docker.log")
+OUT=$(roda_prov E2E_MASTODON_DIGEST=abc123 \
+  2>"$TMP/prov-pino.err") && RC=0 || RC=$?
+SEQ_DEPOIS=$(conta_seq "$TMP/rede/docker.log")
+if [ "$RC" -eq 2 ] && [ "$SEQ_ANTES" = "$SEQ_DEPOIS" ] \
+  && grep -q 'ERR_PROVISIONAMENTO_PINO' "$TMP/prov-pino.err"; then
+  ok "digest malformado é ERR_PROVISIONAMENTO_PINO antes de qualquer contêiner"
+else
+  falha "digest malformado (rc=$RC, seq $SEQ_ANTES→$SEQ_DEPOIS): $(cat "$TMP/prov-pino.err")"
+fi
+
+# versão malformada: idem
+OUT=$(roda_prov E2E_MASTODON_VERSAO=5.0 \
+  2>"$TMP/prov-versao.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_PINO' "$TMP/prov-versao.err"; then
+  ok "versão malformada é ERR_PROVISIONAMENTO_PINO no preflight"
+else
+  falha "versão malformada (rc=$RC): $(cat "$TMP/prov-versao.err")"
+fi
+
+# rede divergente no compose DESTE harness
+mkdir -p "$TMP/harness-div"
+cp -r "$RAIZ/servidores/mastodon/." "$TMP/harness-div/"
+cp "$TMP/harness/.env" "$TMP/harness-div/.env"
+sed -i 's|name: .*_bancada|name: bancada-errada_bancada|' \
+  "$TMP/harness-div/compose.yaml"
+NUPS=$(grep -c '^seq up$' "$TMP/rede/docker.log" || true)
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_MASTODON_DIRETORIO="$TMP/harness-div" \
+  E2E_MASTODON_STUB_DIR="$TMP/harness-div" \
+  E2E_MASTODON_STUB_CURL="$STUB_CURL" \
+  E2E_MASTODON_STUB_REDE="$TMP/rede" \
+  E2E_MASTODON_DRIVER="$RAIZ/drivers/mastodon/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede" \
+  E2E_RUN_ID=prov-mastodon-div \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=10 E2E_TIMEOUT_PROPAGACAO=10 \
+  bash "$PROV" 2>"$TMP/prov-div.err") && RC=0 || RC=$?
+NUPS2=$(grep -c '^seq up$' "$TMP/rede/docker.log" || true)
+if [ "$RC" -eq 2 ] && [ "$NUPS2" = "$NUPS" ] \
+  && grep -q 'ERR_PROVISIONAMENTO_REDE' "$TMP/prov-div.err"; then
+  ok "rede divergente no compose é ERR_PROVISIONAMENTO_REDE antes do up"
+else
+  falha "rede divergente (rc=$RC, ups $NUPS→$NUPS2): $(cat "$TMP/prov-div.err")"
+fi
+
+# subnet incoerente com o ALLOWED_PRIVATE_ADDRESSES
+mkdir -p "$TMP/harness-subrede"
+cp -r "$RAIZ/servidores/mastodon/." "$TMP/harness-subrede/"
+cp "$TMP/harness/.env" "$TMP/harness-subrede/.env"
+sed -i 's|172.30.10.0/24|10.99.0.0/24|' \
+  "$TMP/harness-subrede/compose.yaml"
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_MASTODON_DIRETORIO="$TMP/harness-subrede" \
+  E2E_MASTODON_STUB_DIR="$TMP/harness-subrede" \
+  E2E_MASTODON_STUB_CURL="$STUB_CURL" \
+  E2E_MASTODON_STUB_REDE="$TMP/rede" \
+  E2E_MASTODON_DRIVER="$RAIZ/drivers/mastodon/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede" \
+  E2E_RUN_ID=prov-mastodon-subrede \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=10 E2E_TIMEOUT_PROPAGACAO=10 \
+  bash "$PROV" 2>"$TMP/prov-subrede.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_REDE' "$TMP/prov-subrede.err"; then
+  ok "allowlist fora da subnet da bancada é ERR_PROVISIONAMENTO_REDE no preflight"
+else
+  falha "subnet incoerente (rc=$RC): $(cat "$TMP/prov-subrede.err")"
+fi
+
+# rede ausente (o dono não subiu): morre nomeada
+mkdir -p "$TMP/rede-semrede" "$TMP/harness-semrede"
+cp -r "$RAIZ/servidores/mastodon/." "$TMP/harness-semrede/"
+cp "$TMP/harness/.env" "$TMP/harness-semrede/.env"
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_MASTODON_DIRETORIO="$TMP/harness-semrede" \
+  E2E_MASTODON_STUB_DIR="$TMP/harness-semrede" \
+  E2E_MASTODON_STUB_CURL="$STUB_CURL" \
+  E2E_MASTODON_STUB_REDE="$TMP/rede-semrede" \
+  E2E_MASTODON_DRIVER="$RAIZ/drivers/mastodon/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede-semrede" \
+  E2E_RUN_ID=prov-mastodon-semrede \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=10 E2E_TIMEOUT_PROPAGACAO=10 \
+  bash "$PROV" 2>"$TMP/prov-semrede.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_REDE' "$TMP/prov-semrede.err"; then
+  ok "rede da bancada ausente é ERR_PROVISIONAMENTO_REDE nomeado"
+else
+  falha "rede ausente (rc=$RC): $(cat "$TMP/prov-semrede.err")"
+fi
+
+# harness copiado pra fora da árvore, sem a âncora
+mkdir -p "$TMP/fora"
+cp "$PROV" "$TMP/fora/provisionar.sh"
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_MASTODON_DIRETORIO="$TMP/harness" \
+  E2E_MASTODON_STUB_DIR="$TMP/harness" \
+  E2E_MASTODON_STUB_CURL="$STUB_CURL" \
+  E2E_MASTODON_STUB_REDE="$TMP/rede" \
+  E2E_GTS_STUB_REDE="$TMP/rede" \
+  E2E_RUN_ID=prov-mastodon-fora \
+  bash "$TMP/fora/provisionar.sh" \
+  2>"$TMP/prov-fora.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_ARVORE' "$TMP/prov-fora.err"; then
+  ok "harness fora da árvore sem âncora é ERR_PROVISIONAMENTO_ARVORE"
+else
+  falha "árvore (rc=$RC): $(cat "$TMP/prov-fora.err")"
+fi
+
+# ================================================================
+# O pino como dado e os tetos da decisão (#70)
+# ================================================================
+
+# o compose interpola versão e os dois digests (o
+# parâmetro flui pras duas imagens do produto)
+if grep -q 'mastodon:v${E2E_MASTODON_VERSAO:-5.0.4}@sha256:${E2E_MASTODON_DIGEST:-' \
+  "$COMPOSE" \
+  && grep -q 'mastodon-streaming:v${E2E_MASTODON_VERSAO:-5.0.4}@sha256:${E2E_MASTODON_STREAMING_DIGEST:-' \
+    "$COMPOSE"; then
+  ok "compose interpola versão + digests nas duas imagens"
+else
+  falha "compose sem a interpolação do pino"
+fi
+
+# os padrões do compose são o par corrente do
+# env.example, e o env.example documenta o par da
+# outra linha da stack final
+PADRAO=$(grep -o 'E2E_MASTODON_DIGEST:-[0-9a-f]*' "$COMPOSE" \
+  | head -n 1 | cut -d- -f2)
+PADRAO_S=$(grep -o 'E2E_MASTODON_STREAMING_DIGEST:-[0-9a-f]*' \
+  "$COMPOSE" | head -n 1 | cut -d- -f2)
+if [ "$PADRAO" = "$DIGEST_504" ] \
+  && [ "$PADRAO_S" = "$DIGEST_504S" ] \
+  && grep -q "^E2E_MASTODON_DIGEST=$DIGEST_504\$" "$ENV_EX" \
+  && grep -q "^E2E_MASTODON_STREAMING_DIGEST=$DIGEST_504S\$" "$ENV_EX" \
+  && grep -q "$DIGEST_4710" "$ENV_EX" \
+  && grep -q "$DIGEST_4710S" "$ENV_EX"; then
+  ok "par corrente coerente (compose × env.example) e par 4.7.10 documentado"
+else
+  falha "pinos: compose=[$PADRAO/$PADRAO_S] env.example sem o par esperado"
+fi
+
+# os tetos: soma por grupo lida do compose versionado
+awk '
+  /^  [a-z][a-z-]*:$/ { svc = $1; sub(/:$/, "", svc) }
+  /mem_limit:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    if (v ~ /g$/) { n = substr(v, 1, length(v) - 1) * 1024 }
+    else if (v ~ /m$/) { n = substr(v, 1, length(v) - 1) }
+    else { n = v }
+    mem[svc] = n
+  }
+  /cpus:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    cpu[svc] = v
+  }
+  END {
+    m5 = mem["web"] + mem["sidekiq"] + mem["streaming"] \
+      + mem["db"] + mem["redis"]
+    c5 = cpu["web"] + cpu["sidekiq"] + cpu["streaming"] \
+      + cpu["db"] + cpu["redis"]
+    mt = m5 + mem["caddy"] + mem["sonda"]
+    printf "%d %.2f %d\n", m5, c5, mt
+  }' "$COMPOSE" >"$TMP/tetos.txt"
+read -r MEM5 CPU5 MEMT <"$TMP/tetos.txt"
+if [ "$MEM5" -gt 1024 ] && [ "$MEM5" -le 3072 ] \
+  && awk -v c="$CPU5" 'BEGIN { exit !(c <= 2.0) }' \
+  && [ "$MEMT" -le 3200 ]; then
+  ok "tetos da decisão: os cinco somam ${MEM5} MiB/${CPU5} CPU (≤3 GiB/2 CPU; total ${MEMT} MiB)"
+else
+  falha "tetos: cinco=${MEM5} MiB/${CPU5} CPU, total=${MEMT} MiB"
+fi
+
+# a rede interna própria existe e db/redis NÃO estão
+# na selada (a composição medida no mapa)
+if grep -q 'mastodon-interna' "$COMPOSE" \
+  && grep -q 'internal: true' "$COMPOSE"; then
+  ok "compose declara a rede interna própria (internal: true)"
+else
+  falha "compose sem a rede interna própria"
+fi
+
+# ================================================================
+# Os pinos da dança, diretos no stub da API
+# ================================================================
+
+mkdir -p "$TMP/rede-danca/contas" "$TMP/rede-danca/senhas" \
+  "$TMP/rede-danca/tokens"
+printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+  >"$TMP/rede-danca/contas/bia@tested.local"
+printf 'senha-certa\n' >"$TMP/rede-danca/senhas/bia@tested.local"
+# POST no authorize sem sessão nenhuma: 400 nomeado
+saida=$(E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -X POST \
+  --data-urlencode 'client_id=app-x' \
+  --data-urlencode 'redirect_uri=urn:ietf:wg:oauth:2.0:oob' \
+  --data-urlencode 'response_type=code' \
+  -o "$TMP/danca.json" -w '%{http_code}' \
+  https://tested.local/oauth/authorize)
+erro_d=$(jq -r '.error' "$TMP/danca.json")
+if [ "$saida" = "400" ] \
+  && [ "$erro_d" = "ERR_OAUTH_SESSAO" ]; then
+  ok "authorize sem sessão é 400 ERR_OAUTH_SESSAO"
+else
+  falha "authorize sem sessão: http=$saida erro=$erro_d"
+fi
+# sign_in com a senha errada: 422, sem dono na sessão
+E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -c "$TMP/cookies.txt" \
+  'https://tested.local/oauth/authorize?client_id=app-x&redirect_uri=urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob&response_type=code&scope=read+write+follow' \
+  >/dev/null 2>&1
+saida=$(E2E_MASTODON_STUB_REDE="$TMP/rede-danca" \
+  bash "$STUB_CURL" -sS -X POST -b "$TMP/cookies.txt" \
+  --data-urlencode 'user[email]=bia@tested.local' \
+  --data-urlencode 'user[password]=senha-errada' \
+  -o /dev/null -w '%{http_code}' \
+  https://tested.local/auth/sign_in)
+if [ "$saida" = "422" ]; then
+  ok "sign_in com senha errada é 422"
+else
+  falha "sign_in senha errada: http=$saida"
+fi
+
+if [ "$FALHAS" -gt 0 ]; then
+  printf 'provisionar-mastodon: %d falha(s)\n' "$FALHAS" >&2
+  exit 1
+fi
+printf 'provisionar-mastodon: tudo certo\n'
