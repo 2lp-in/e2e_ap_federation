@@ -285,7 +285,23 @@ SUT sob teste é o Mastodon como ele é entregue.
      seu código exato** — divergência morre nomeada
      no passo que divergiu, nunca empurrada pro
      seguinte (a régua do #29). Escopos `read
-     write`. O token mora no `.env` da rodada e o
+     write`. **Os dois POSTs de formulário web da
+     dança (o sign_in e a aprovação) carregam o
+     `authenticity_token` da página que os precede**
+     — medido na fonte da 5.0.4 e na tentativa 1 da
+     rodada viva (#73): o Mastodon é Rails com
+     `protect_from_forgery with: :exception` na
+     aplicação inteira, e POST de formulário sem o
+     token da sessão morre em **HTTP 422 antes de
+     qualquer verificação de senha** (a dança
+     presumida, herdada do molde do GoToSocial —
+     que é Go e não tem CSRF de formulário — morreu
+     exatamente aí: a senha do tootctl nunca chegou
+     a ser verificada). Então o sign_in é precedido
+     da busca da página de login na mesma sessão, e
+     a aprovação submete o token colhido da página
+     de consentimento; token que não se colhe é
+     morte nomeada no passo, nunca POST sem ele. O token mora no `.env` da rodada e o
      wrapper do driver o resolve na invocação:
      pacote sem segredo por construção.
   8. *Afirmações de estado* — nada presumido (a
