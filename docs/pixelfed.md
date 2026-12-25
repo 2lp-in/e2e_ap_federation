@@ -281,6 +281,21 @@ federa — e isso é registro, não bloqueio deste filho.
   com sessão Laravel (regeneração no login, `_token` por
   sessão, formulário de negação distinto do de aprovação).
 
+Resultado do ciclo (o registro completo é o laudo da
+ph9 no ticket #82): certificação verde nas três
+combinações — falso×pixelfed com **3 passam / 0 falham /
+6 não suportados** (os passos 1–3 passam; do postar do
+Pixelfed em diante, o padrão nomeado da declaração),
+pixelfed×falso e pixelfed×pixelfed com **0/0/9** (o
+postar do lado A bloqueia a coreografia no portão, como
+o contrato manda); suítes do driver e do
+provisionamento verdes; as 16 suítes existentes sem
+regressão; mutação manual nos pontos críticos com
+**6/6 mutantes mortos** (o 403 fora do stub, o CW sem
+`sensitive` nos dois lados, `postar` de volta na
+declaração, a sessão velha sobrevivendo ao login e a
+afirmação do `locked` desligada).
+
 ## Pendência nomeada: a rodada viva (filho B + decisão do #84)
 
 Com o merge deste filho, a integração com o runner é o
