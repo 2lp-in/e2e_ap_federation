@@ -53,7 +53,9 @@
 #   E2E_PIXELFED_DIGEST   o digest da imagem do
 #                          produto naquela versão.
 #   E2E_PIXELFED_DIGEST_MYSQL
-#                          o digest da imagem mysql:9.
+#                          o digest da imagem
+#                          mysql:8.4 (a linha do
+#                          ticket #89).
 #   E2E_PIXELFED_DIGEST_REDIS
 #                          o digest da imagem
 #                          redis:8-alpine.
@@ -200,7 +202,7 @@ done
 # entre os dois é fork ou drift, e morre aqui)
 if ! grep -qF "ghcr.io/pixelfed/pixelfed:v$VERSAO@sha256:$DIGEST" \
   "$DIR/compose.yaml" \
-  || ! grep -qF "mysql:9@sha256:$DIGEST_MYSQL" \
+  || ! grep -qF "mysql:8.4@sha256:$DIGEST_MYSQL" \
     "$DIR/compose.yaml" \
   || ! grep -qF "redis:8-alpine@sha256:$DIGEST_REDIS" \
     "$DIR/compose.yaml"; then
