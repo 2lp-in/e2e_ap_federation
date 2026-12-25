@@ -26,7 +26,7 @@ services:
       GTS_PORT: "8080"
       # quem fala com o GtS é o Caddy da bancada, da
       # sub-rede própria abaixo
-      GTS_TRUSTED_PROXIES: 172.30.10.0/24
+      GTS_TRUSTED_PROXIES: 45.148.10.0/24
       # a exceção escopada da proteção SSRF do cliente
       # HTTP dele (correção do ticket #33): desreferenciar
       # o keyId da identidade-sonda é discagem pra dentro
@@ -46,7 +46,13 @@ services:
       # assinatura seguem intactos. A coerência dos três
       # lugares onde o CIDR mora é preflight do
       # provisionamento (ERR_PROVISIONAMENTO_REDE).
-      GTS_HTTP_CLIENT_ALLOW_IPS: "172.30.10.0/24"
+      # Desde o #86 a faixa da bancada é GLOBAL
+      # (45.148.10.0/24, a renumeração do #84): o daemon
+      # discaria pra ela nativamente, sem exceção — a
+      # allowlist segue declarada em lockstep com a
+      # subnet enquanto a knob existir, e a coerência
+      # dos três lugares segue sendo o preflight.
+      GTS_HTTP_CLIENT_ALLOW_IPS: "45.148.10.0/24"
       GTS_DB_TYPE: sqlite
       GTS_DB_ADDRESS: /gotosocial/storage/gotosocial.db
       GTS_STORAGE_LOCAL_BASE_PATH: /gotosocial/storage
@@ -140,11 +146,18 @@ services:
 networks:
   bancada:
     # rede selada da bancada: sem saída, DNS só dos nomes
-    # da própria rede (SPEC-001, passo 0 da coreografia)
+    # da própria rede (SPEC-001, passo 0 da coreografia).
+    # A subnet é a faixa GLOBAL do #84 (renumeração do
+    # #86): alocação RIPE sem anúncio nosso — a rede é
+    # internal e sem rota pra fora, então o espaço de
+    # terceiro nunca é alcançado de verdade; a faixa
+    # global existe pra quem julga o IP resolvido (o
+    # validateUrl do Pixelfed, a guarda do Trama) ver
+    # endereço global e federar sem bypass no SUT.
     internal: true
     ipam:
       config:
-        - subnet: 172.30.10.0/24
+        - subnet: 45.148.10.0/24
 
 volumes:
   gts_data:
