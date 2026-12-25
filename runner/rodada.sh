@@ -77,11 +77,12 @@
 #   E2E_SUT             o tested server da rodada:
 #                       trama (o padrão — sem a
 #                       variável, o comportamento é o
-#                       da rodada inaugural) ou
-#                       archelon (ticket #50); outro
+#                       da rodada inaugural),
+#                       archelon (ticket #50) ou
+#                       mastodon (ticket #69); outro
 #                       valor é ERR_BANCADA_CONFIG
 #   E2E_GTS_DIRETORIO / E2E_TRAMA_DIRETORIO /
-#   E2E_ARCHELON_DIRETORIO
+#   E2E_ARCHELON_DIRETORIO / E2E_MASTODON_DIRETORIO
 #                       os harnesses (padrão: os do repo)
 #   E2E_DRV_A / E2E_DRV_B
 #                       os drivers prontos (padrão: o
@@ -96,12 +97,16 @@
 #                       sonda do harness do GoToSocial
 #                       contra um endereço de fora)
 #   E2E_TETO_CONJUNTO_MB / E2E_MEM_LIVRE_MB
-#                       o teto do conjunto (padrão:
-#                       1024, a linha do GoToSocial na
-#                       tabela da SPEC) e a RAM livre
-#                       medida (o padrão lê o
-#                       /proc/meminfo; o override é dos
-#                       testes)
+#                       o teto do conjunto (padrão
+#                       por SUT: 1024 pros leves — a
+#                       linha do GoToSocial na tabela
+#                       da SPEC — e 3072 pro Mastodon,
+#                       o teto da rodada da decisão do
+#                       ticket #70, sob o qual a soma
+#                       dos cinco serviços dele, 2944
+#                       MiB, cabe) e a RAM livre medida
+#                       (o padrão lê o /proc/meminfo;
+#                       o override é dos testes)
 #   E2E_TIMEOUT_PROPAGACAO / _CONTAGEM / _NEGATIVO /
 #   _BOOT               os timeouts nomeados das
 #                       esperas (padrão: os da
@@ -127,23 +132,36 @@ GTS_DIR=${E2E_GTS_DIRETORIO:-$RAIZ/servidores/gotosocial}
 TRAMA_DIR=${E2E_TRAMA_DIRETORIO:-$RAIZ/servidores/trama}
 CORPUS_DIR=${E2E_CORPUS_DIR:-$RAIZ/corpus}
 
-# o SUT selecionado (ticket #50): tudo que é do SUT
-# — diretório, nome padrão, driver, segredos, log —
-# deriva daqui; o resto do executor é o mesmo pros
-# dois. Sem E2E_SUT, o SUT é o Trama e o caminho é
-# o da rodada inaugural, sem desvio.
+# o SUT selecionado (tickets #50 e #69): tudo que é
+# do SUT — diretório, nome padrão, driver, segredos,
+# log, teto do conjunto — deriva daqui; o resto do
+# executor é o mesmo pros três. Sem E2E_SUT, o SUT
+# é o Trama e o caminho é o da rodada inaugural,
+# sem desvio.
 SUT=${E2E_SUT:-trama}
 case $SUT in
   trama)
     SUT_DIR=$TRAMA_DIR
     SUT_NOME_PADRAO=Trama
+    TETO_PADRAO_MB=1024
     ;;
   archelon)
     SUT_DIR=${E2E_ARCHELON_DIRETORIO:-$RAIZ/servidores/archelon}
     SUT_NOME_PADRAO=Archelon
+    TETO_PADRAO_MB=1024
+    ;;
+  mastodon)
+    SUT_DIR=${E2E_MASTODON_DIRETORIO:-$RAIZ/servidores/mastodon}
+    SUT_NOME_PADRAO=Mastodon
+    # o teto da rodada da decisão do ticket #70:
+    # a pilha do Mastodon não cabe no envelope dos
+    # SUTs leves (a soma dos cinco serviços é 2944
+    # MiB — docs/mastodon.md); o teto novo é o que
+    # a pré-checagem afirma pra esta configuração
+    TETO_PADRAO_MB=3072
     ;;
   *)
-    printf 'ERR_BANCADA_CONFIG: E2E_SUT desconhecido: %s (esperado trama ou archelon)\n' \
+    printf 'ERR_BANCADA_CONFIG: E2E_SUT desconhecido: %s (esperado trama, archelon ou mastodon)\n' \
       "$SUT" >&2
     exit 2
     ;;
@@ -184,7 +202,7 @@ pre_checagens() {
       "há contêiner da bancada de pé: derrube a rodada anterior (down -v) antes de outra"
   fi
   local livre teto
-  teto=${E2E_TETO_CONJUNTO_MB:-1024}
+  teto=${E2E_TETO_CONJUNTO_MB:-$TETO_PADRAO_MB}
   if [ -n "${E2E_MEM_LIVRE_MB:-}" ]; then
     livre=$E2E_MEM_LIVRE_MB
   else
@@ -251,6 +269,15 @@ provisiona() {
         >>"$PACOTE/logs/provisionamento.log" 2>&1 \
         || erro ERR_BANCADA_PROVISIONAMENTO \
           "o provisionamento do archelon falhou (log no pacote)"
+      ;;
+    mastodon)
+      E2E_MASTODON_DIRETORIO=$SUT_DIR \
+        E2E_MASTODON_DRIVER=$RAIZ/drivers/mastodon/driver.sh \
+        E2E_BANCADA_CA_EXTRA=$GTS_DIR/.bancada/ca-raiz.crt \
+        bash "$SUT_DIR/provisionar.sh" \
+        >>"$PACOTE/logs/provisionamento.log" 2>&1 \
+        || erro ERR_BANCADA_PROVISIONAMENTO \
+          "o provisionamento do Mastodon falhou (log no pacote)"
       ;;
   esac
   # e o test server valida o SUT: a CA do SUT entra
@@ -321,6 +348,16 @@ export E2E_ARCHELON_CURL=$SUT_DIR/.bancada/curl-bancada.sh
 exec $RAIZ/drivers/archelon/driver.sh "\$@"
 EOF
       ;;
+    mastodon)
+      cat >"$PACOTE/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_MASTODON_URL=https://tested.local
+export E2E_MASTODON_TOKEN=\$(sed -n 's/^E2E_MASTODON_TOKEN=//p' "$SUT_DIR/.env" | tail -n 1)
+export E2E_MASTODON_ESTADO=$PACOTE/estado-b
+export E2E_MASTODON_CURL=$SUT_DIR/.bancada/curl-bancada.sh
+exec $RAIZ/drivers/mastodon/driver.sh "\$@"
+EOF
+      ;;
   esac
   chmod +x "$PACOTE/bin/drv-a" "$PACOTE/bin/drv-b"
   DRV_A=$PACOTE/bin/drv-a
@@ -353,11 +390,18 @@ varre_pacote() {
   # as chaves de segredo do SUT selecionado: o Trama
   # tem token e senha; o archelon, só o token (a
   # automação dele é token de CLI, sem senha —
-  # docs/archelon.md)
+  # docs/archelon.md); o Mastodon, o token e os
+  # segredos da instância que o provisionamento
+  # gera no .env da rodada (os de sessão e
+  # cifragem, a chave privada VAPID e a senha do
+  # banco interno — a senha da bia nunca pousa em
+  # arquivo, então não há o que varrer dela:
+  # docs/mastodon.md)
   local chaves_sut
   case $SUT in
     trama) chaves_sut="E2E_TRAMA_TOKEN E2E_TRAMA_SENHA_BIA" ;;
     archelon) chaves_sut="E2E_ARCHELON_TOKEN" ;;
+    mastodon) chaves_sut="E2E_MASTODON_TOKEN E2E_MASTODON_SECRET_KEY_BASE E2E_MASTODON_OTP_SECRET E2E_MASTODON_VAPID_PRIVATE_KEY E2E_MASTODON_DB_SENHA E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" ;;
   esac
   for chave in $chaves_sut; do
     valor=$(le_env "$SUT_DIR/.env" "$chave")
@@ -851,7 +895,10 @@ versao_sut() {
   # commit curto do pino; o archelon, a versão da
   # release do .env do harness (com o env.example
   # como repouso, que é onde o pino mora antes da
-  # primeira rodada)
+  # primeira rodada); o Mastodon, a linha pinada
+  # do .env do harness, na mesma forma (o pino é
+  # parâmetro: a linha da rodada é a que o .env
+  # declara — 5.0.4 ou 4.7.10, ticket #70)
   case $SUT in
     trama) versao_trama ;;
     archelon)
@@ -859,6 +906,13 @@ versao_sut() {
       v=$(le_env "$SUT_DIR/.env" E2E_ARCHELON_VERSAO)
       [ -n "$v" ] || v=$(le_env "$SUT_DIR/env.example" E2E_ARCHELON_VERSAO)
       [ -n "$v" ] || v=${E2E_ARCHELON_VERSAO:-?}
+      printf '%s' "$v"
+      ;;
+    mastodon)
+      local v
+      v=$(le_env "$SUT_DIR/.env" E2E_MASTODON_VERSAO)
+      [ -n "$v" ] || v=$(le_env "$SUT_DIR/env.example" E2E_MASTODON_VERSAO)
+      [ -n "$v" ] || v=${E2E_MASTODON_VERSAO:-?}
       printf '%s' "$v"
       ;;
   esac
