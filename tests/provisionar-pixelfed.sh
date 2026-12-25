@@ -51,6 +51,15 @@
 #     dos outros harnesses, e a função garante_modo
 #     idêntica à do harness do archelon (a régua do
 #     ticket #24 é uma só).
+#   - a SUPERFÍCIE DE SAÚDE MEDIDA (#91): o stub
+#     responde 404 ao /up (a rota que a tag não tem),
+#     200 ao /api/service/health-check (a dedicada do
+#     produto) e 200 ao /api/v1/instance — e a sonda
+#     de boot do provisionamento e o HEALTHCHECK_PATH
+#     do compose apontam pra MESMA rota medida
+#     (/api/v1/instance): a coerência é afirmada, e a
+#     corrida feliz só passa com a sonda certa (com a
+#     sonda na rota morta, o boot nunca confirma).
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
@@ -702,6 +711,50 @@ if [ "$saida" = "302" ] \
   ok "aprovar como entregue é 302 com o código no Location"
 else
   falha "aprovar: http=$saida location=$loc_ok"
+fi
+
+# ================================================================
+# A superfície de saúde medida (#91)
+# ================================================================
+
+# os pinos diretos no stub: a superfície como a tag
+# a tem — o /up 404 (a declaração morta do
+# bootstrap), a rota dedicada do produto 200 'OK',
+# o instance 200
+mkdir -p "$TMP/rede-saude"
+cod_up=$(E2E_PIXELFED_STUB_REDE="$TMP/rede-saude" \
+  bash "$STUB_CURL" -sS -o /dev/null -w '%{http_code}' \
+  https://tested.local/up)
+cod_hc=$(E2E_PIXELFED_STUB_REDE="$TMP/rede-saude" \
+  bash "$STUB_CURL" -sS -o "$TMP/hc.txt" \
+  -w '%{http_code}' \
+  https://tested.local/api/service/health-check)
+cod_inst=$(E2E_PIXELFED_STUB_REDE="$TMP/rede-saude" \
+  bash "$STUB_CURL" -sS -o /dev/null -w '%{http_code}' \
+  https://tested.local/api/v1/instance)
+if [ "$cod_up" = "404" ] && [ "$cod_hc" = "200" ] \
+  && [ "$(cat "$TMP/hc.txt")" = "OK" ] \
+  && [ "$cod_inst" = "200" ]; then
+  ok "superfície de saúde do stub é a medida da tag: /up 404, /api/service/health-check 200 'OK', /api/v1/instance 200"
+else
+  falha "superfície de saúde: /up=$cod_up health-check=$cod_hc corpo=[$(cat "$TMP/hc.txt" 2>/dev/null)] instance=$cod_inst"
+fi
+
+# a coerência dos dois consumidores da superfície:
+# a sonda de boot do provisionamento e o
+# HEALTHCHECK_PATH do compose apontam pra mesma
+# rota — e ela é a medida (/api/v1/instance), nunca
+# a morta (/up)
+CAMINHO_HC=$(sed -n 's/.*HEALTHCHECK_PATH: *"\(.*\)".*/\1/p' \
+  "$COMPOSE" | head -n 1)
+CAMINHO_BOOT=$(sed -n '/^sonda_boot()/,/^}/p' "$PROV" \
+  | grep -o 'https://tested\.local[^")]*' | head -n 1)
+CAMINHO_BOOT=${CAMINHO_BOOT#https://tested.local}
+if [ "$CAMINHO_HC" = "/api/v1/instance" ] \
+  && [ "$CAMINHO_BOOT" = "/api/v1/instance" ]; then
+  ok "sonda de boot e HEALTHCHECK_PATH na mesma rota medida (/api/v1/instance)"
+else
+  falha "superfície de boot divergente: sonda_boot=$CAMINHO_BOOT healthcheck=$CAMINHO_HC (esperado /api/v1/instance nos dois)"
 fi
 
 if [ "$FALHAS" -gt 0 ]; then

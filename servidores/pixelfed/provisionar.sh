@@ -385,19 +385,27 @@ WF_URL="https://tested.local/.well-known/webfinger?resource=acct:bia@tested.loca
 # A composição inteira e a espera do boot (a janela
 # dos SUTs pesados: PIXELFED_BOOT sobre o orçamento
 # de E2E_TIMEOUT_BOOT, padrão 600 aqui) — o boot é
-# afirmado pela superfície de saúde do produto
-# (/up, o HEALTHCHECK_PATH oficial)
+# afirmado pela superfície de saúde MEDIDA do
+# produto: o endpoint de instância da API
+# (/api/v1/instance, o molde do GtS e do Mastodon).
+# O /up que o oficial declara NÃO é rota da tag
+# (a declaração health: do bootstrap é morta com o
+# using: próprio das rotas — a medição do ticket
+# #91, em docs/pixelfed.md): sonda nele é boot que
+# nunca confirma, com o app de pé. É a mesma
+# superfície do HEALTHCHECK_PATH do compose, e a
+# coerência dos dois é afirmada na suíte.
 # ----------------------------------------------------------------
 
 compose up -d >/dev/null \
   || erro ERR_PROVISIONAMENTO "a composição do Pixelfed não subiu"
 
 sonda_boot() {
-  [ "$(sonda_http https://tested.local/up)" = "200" ]
+  [ "$(sonda_http https://tested.local/api/v1/instance)" = "200" ]
 }
 esperar PIXELFED_BOOT sonda_boot "$ESPERA_TIMEOUT_BOOT" \
   >/dev/null \
-  || erro ERR_PROVISIONAMENTO "o Pixelfed não respondeu /up em ${ESPERA_TIMEOUT_BOOT}s"
+  || erro ERR_PROVISIONAMENTO "o Pixelfed não respondeu /api/v1/instance em ${ESPERA_TIMEOUT_BOOT}s"
 
 # ----------------------------------------------------------------
 # As migrações, AFIRMADAS: quem as roda é o AUTORUN

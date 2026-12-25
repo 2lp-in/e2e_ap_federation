@@ -235,6 +235,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Pixelfed (#91, da
+  tentativa 2 do tulipa-infra#475 — abortada no
+  provisionamento, placar 0/0/0): o banco do #89
+  segurou (migrações verdes, FrankenPHP de pé) e
+  a rodada morreu na sonda de boot — o harness
+  esperava `GET /up` como superfície de saúde e
+  a 0.15.2 responde **404**, com o app vivo
+  (`GET /api/v1/instance` 200 no mesmo
+  instante). A medição na fonte da tag achou a
+  causa: o `bootstrap/app.php` declara
+  `health: '/up'`, mas registra as rotas por um
+  callback `using:` próprio, e no framework
+  travado no `composer.lock` da tag
+  (laravel/framework v13.38.0) o `withRouting()`
+  só registra a rota de saúde quando `using` é
+  null — **a rota `/up` não existe na 0.15.2**,
+  declaração morta no próprio produto, e o
+  compose oficial aponta o `HEALTHCHECK_PATH`
+  pra ela (o healthcheck oficial nasce
+  quebrado contra a própria tag). A correção: a
+  superfície de boot vira
+  **`GET /api/v1/instance`** — a pública da API
+  (`routes/api.php:138`,
+  `ApiV1Controller@instance`), o molde do GtS e
+  do Mastodon, medida ao vivo na tentativa, e
+  que na primeira resposta consulta o banco e
+  grava no cache — na `sonda_boot()` do
+  `provisionar.sh` e no `HEALTHCHECK_PATH` do
+  compose, com a coerência dos dois afirmada na
+  suíte de provisionamento; o stub serve a
+  superfície medida inteira (`/up` 404,
+  `/api/service/health-check` 200,
+  `/api/v1/instance` 200). Alternativa recusada
+  com a razão medida: `/api/service/health-check`
+  (a rota de saúde dedicada do produto) como
+  sonda de boot — o controller devolve uma
+  constante sem tocar banco nem cache: prova
+  que o Laravel roteia, não que o app serve os
+  dados. A idiossincrasia fica registrada em
+  `docs/pixelfed.md` ("A superfície de saúde").
+  Provas: as 19 suítes verdes sem regressão
+  (runner incluído), vermelho da ph4 com 7
+  falhas nomeadas (a corrida feliz morrendo na
+  espera do boot como na rodada) e mutação
+  manual 5/5 mortos sobre a sonda, o
+  healthcheck, a guarda de coerência e a
+  superfície do stub.
 - Correção pós-rodada viva do Pixelfed (#89, da
   tentativa 1 do tulipa-infra#475 — abortada no
   provisionamento, placar 0/0/0): a migration
