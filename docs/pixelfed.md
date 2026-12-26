@@ -1123,7 +1123,7 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (tentativa 10, pós-#106)
+## Pendência nomeada: a rodada viva (fechada na tentativa 11)
 
 A tentativa 1 da rodada viva (veículo tulipa-infra#475)
 abortou no provisionamento: a migration do Pulse contra
@@ -1195,10 +1195,42 @@ colheita conjunta do runner chega depois do
 provisionamento, e a afirmação a consome durante. O
 achado e a correção são a seção «A colheita conjunta
 chega antes da afirmação», ticket **#106**. A
-tentativa 10 é a pendência que resta: veículo
-tulipa-infra#475, pós-merge do #106. O
-placar e a linha da tabela de interoperabilidade
-nascem do pacote da rodada, nunca desta documentação.
+**tentativa 10** (redespacho na main pós-merge do
+#106) provou a correção ao vivo — o diagnóstico
+devolveu `healthy: true`, os 5 checks ok, a busca
+do ator assinada em HTTP 200 — e a rodada abortou
+**no parser do próprio harness**: a afirmação lia
+o stdout cru do one-off, mas o entrypoint da
+imagem imprime o banner e as etapas de
+inicialização antes do comando, e o objeto JSON
+do diagnóstico vem depois do ruído — o `jq`
+falhava no texto pré-JSON e a morte saía nomeada
+com o status lido como ausente. O achado e a
+correção são a seção «O diagnóstico se lê pelo
+objeto», ticket **#108**: o parser extrai o objeto
+da saída mista e o valida, e o stub passou a
+servir a superfície medida (ruído + JSON). A
+**tentativa 11** (redespacho do tulipa-infra#475
+na main `36db813`, pós-merge do #108) fechou a
+rodada: **RODADA: SEM FALHAS** — exit 0, 5m57s
+(02:08:54–02:14:51 -03:00), **5 passam / 0
+falham / 6 não suportados**, o placar cheio da
+régua declarada, sem nenhum desvio: os passos 0,
+1, 2, 3 e 10 passam (a bia segue a alice em 3s; a
+alice segue de volta em 5s), o passo 4 é o não
+suportado nomeado pelo portão (o driver não
+declara `postar` — o post de topo sem mídia não
+tem superfície no produto) e os passos 5–9 herdam
+a causa como dependentes. O pacote da rodada está
+arquivado no #8 (asset 56, SHA-256
+`c6b4d4ec2d2a63c937e361476f20335b33fc8c78110c1a73daa70d1a5cedb6a7`),
+conferido aberto, com a varredura de segredos
+limpa. A linha desta rodada na tabela de
+interoperabilidade foi gravada dos dados do
+pacote no ciclo do ticket #110, no molde dos
+#47/#66/#79. Com ela, a rodada viva GtS ×
+Pixelfed 0.15.2 está executada, medida e
+registrada.
 
 ## Decisões recusadas
 
