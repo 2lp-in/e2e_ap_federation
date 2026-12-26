@@ -37,6 +37,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   varredura da implementação.
 
 ### Added
+- Misskey no executor: a integração com o
+  runner (#113, filho B do #9) —
+  `E2E_SUT=misskey` seleciona o quinto SUT no
+  `runner/rodada.sh`, nos cinco pontos que a
+  seleção troca: o diretório do harness
+  (`E2E_MISSKEY_DIRETORIO`), o provisionamento
+  chamado (com a âncora `E2E_MISSKEY_DRIVER` e
+  a CA do GoToSocial como extra do bundle; a
+  entrega de confiança ao par acontece dentro
+  do provisionamento do Misskey, molde do
+  #106, e a colheita do runner é no-op pra
+  este SUT), o wrapper `drv-b` do pacote
+  (prefixo `E2E_MISSKEY_*`, token resolvido do
+  `.env` do harness na invocação), as chaves
+  da varredura de segredo do pacote (o token
+  da bia, o token da raiz, a senha do Postgres
+  e o `setupPassword`) e o nome/versão do SUT
+  no pacote e na tabela (padrão: `Misskey` e a
+  linha pinada 2026.12.0 lida do harness pela
+  `E2E_MISSKEY_VERSAO`). O teto do conjunto
+  desta configuração é o da classe pesada,
+  3072 MiB — a soma dos três serviços do
+  produto (2816 MiB / 1,75 CPU) não cabe no
+  envelope dos leves, e a pré-checagem o
+  afirma como dado (a fronteira de
+  teto + reserva é verificação nomeada da
+  suíte). A régua declarada da rodada é o
+  placar cheio (11/0/0): o driver declara as
+  13 operações, nenhum passo nasce «não
+  suportado». Provas: a suíte do runner verde
+  com 284 verificações (as configurações
+  novas 17/18/19 — sem provisionamento, o
+  provisionamento real conjunto e os tetos —
+  e nenhuma regressão nas 1–16), as outras 21
+  suítes verdes e mutação manual 5/6 nos
+  pontos críticos (o mutante sobrevivente é o
+  da âncora do driver, com a leitura
+  registrada no commit da ph7). A integração
+  também corrigiu um defeito do stub do filho
+  A que a certificação dele não exercia: a
+  conta criada pelo `admin/accounts/create`
+  só existia no mundo da instância, e o
+  lookup do GoToSocial procura a conta remota
+  no mundo compartilhado — o passo 3 da
+  rodada conjunta morria `ERR_DRIVER_ALVO`; o
+  stub agora registra a conta também na rede
+  compartilhada, na forma canônica dela. A
+  rodada viva GtS × Misskey é pendência
+  pós-merge, em veículo próprio.
 - Misskey como SUT: harness e driver (#112,
   filho A do #9) — `servidores/misskey/` com a
   composição da 2026.12.0 (web Node processo
