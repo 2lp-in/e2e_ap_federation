@@ -235,6 +235,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Pixelfed (#106, da
+  discriminação do #103 capturada na tentativa 9
+  pelo pacote parcial do #104 — a tentativa 8
+  provou a correção do #101 item a item e morreu
+  na busca do ator, 401 nas duas formas): pra
+  verificar a assinatura do Pixelfed, o GtS
+  desreferencia a chave pública em
+  `tested.local/i/actor` e a verificação TLS
+  morre — `certificate signed by unknown
+  authority`, com `ECDSA verification failure`
+  contra a candidata `Caddy Local Authority -
+  2026 ECC Root`, que é a raiz do PRÓPRIO harness
+  do GtS (mesmo nome de emissor, outra chave). A
+  causa é de ordem na fiação conjunta: a
+  confiança do GtS no certificado do SUT é a
+  colheita do runner (anexar a raiz do SUT à loja
+  do daemon, reiniciar, esperar o boot), que só
+  roda DEPOIS do provisionamento — e a afirmação
+  de federação do #101 roda DENTRO dele,
+  exercitando a direção GtS→Pixelfed antes da
+  entrega (archelon e Mastodon nunca pagaram o
+  elo: neles a direção só era exercida na
+  coreografia, depois da colheita). A correção é
+  a colheita análoga no ponto do consumo: no
+  contexto conjunto, antes de afirmar, o
+  provisionamento do Pixelfed deriva o par da
+  posição canônica da CA extra (o arquivo de
+  confiança do daemon em
+  `<harness do par>/.bancada/ca-raiz.crt` — fora
+  da forma, `ERR_PROVISIONAMENTO_CONFIANCA`),
+  anexa a própria raiz se ela ainda não consta
+  (a guarda de presença do runner), reinicia o
+  daemon pelo compose dele e espera o boot
+  conjunto pela sonda dele
+  (`GTS_REINICIO_CONJUNTO`). O runner não muda:
+  a colheita dele vira no-op pro Pixelfed.
+  Nenhuma verificação TLS é relaxada em lado
+  nenhum. Provas: a suíte do provisionamento
+  com a CA extra na forma medida e os mundos do
+  par mudo e da forma não canônica (46
+  verificações), as 19 suítes verdes sem
+  regressão (a configuração 14 do runner segue
+  com o restart conjunto como o segundo restart
+  do GtS) e mutação manual 5/5.
 - O abort do provisionamento não gerava pacote
   (#104, da investigação do #103): o runner
   morria nomeado pelo trap de saída só com a
