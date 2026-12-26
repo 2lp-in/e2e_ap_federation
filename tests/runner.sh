@@ -167,6 +167,38 @@
 #       Pixelfed é a orçada em minutos (600s), não
 #       os 180s genéricos.
 #
+# E as configurações do Misskey (ticket #113, filho
+# B do #9), o quinto SUT selecionável:
+#   17. gotosocial × misskey sem provisionamento —
+#       os drivers reais sobre os stubs: o Misskey
+#       declara as 13 operações, então a coreografia
+#       roda INTEIRA e os 11 passos passam (como o
+#       archelon e o Mastodon — a régua declarada
+#       desta configuração); e o rodada.json nomeia
+#       o SUT pelos padrões do runner (Misskey + a
+#       linha pinada do harness, 2026.12.0), sem
+#       E2E_SUT_NOME/VERSAO.
+#   18. provisionamento real conjunto com o
+#       misskey — os dois provisionamentos sobre os
+#       stubs: o token da bia, o token da raiz e os
+#       segredos da instância que o provisionamento
+#       gerar fora do pacote (a varredura os cobre:
+#       a senha do Postgres e o setupPassword), a
+#       CA do misskey anexada ao bundle do GtS com
+#       restart, misskey.log no pacote e a derrubada
+#       misskey antes de GtS.
+#   19. os tetos da classe pesada no orçamento do
+#       runner: a soma dos três serviços do Misskey
+#       lida do compose versionado (2816 MiB / 1,75
+#       CPU) cabe no teto que o runner afirma pra
+#       esta configuração (3072 MiB — a pré-checagem
+#       morre ERR_BANCADA_SEM_JANELA um MiB abaixo
+#       de teto + reserva e passa no exato) e NÃO
+#       cabe no envelope de 1024 MiB dos SUTs leves;
+#       e a janela de boot do provisionamento do
+#       Misskey é a orçada em minutos (600s), não os
+#       180s genéricos.
+#
 # E a correção da contagem da tabela (ticket #50): a
 # suíte copiava a tabela de verdade e afirmava o
 # TOTAL de linhas de dados — que era 1 enquanto a
@@ -206,12 +238,14 @@ STUB_TRAMA=$RAIZ/tests/stubs/trama-curl.sh
 STUB_ARCH=$RAIZ/tests/stubs/archelon-curl.sh
 STUB_MAST=$RAIZ/tests/stubs/mastodon-curl.sh
 STUB_PIX=$RAIZ/tests/stubs/pixelfed-curl.sh
+STUB_MIS=$RAIZ/tests/stubs/misskey-curl.sh
 DRV_FALSO=$RAIZ/drivers/falso/driver.sh
 DRV_GTS=$RAIZ/drivers/gotosocial/driver.sh
 DRV_TRAMA=$RAIZ/drivers/trama/driver.sh
 DRV_ARCH=$RAIZ/drivers/archelon/driver.sh
 DRV_MAST=$RAIZ/drivers/mastodon/driver.sh
 DRV_PIX=$RAIZ/drivers/pixelfed/driver.sh
+DRV_MIS=$RAIZ/drivers/misskey/driver.sh
 RODADA=$RAIZ/runner/rodada.sh
 
 TOTAL=0
@@ -262,7 +296,7 @@ mundo() {
   local tmp=$1
   mkdir -p "$tmp/bin" "$tmp/rede" "$tmp/saida" \
     "$tmp/h-gts" "$tmp/h-trama" "$tmp/h-archelon" \
-    "$tmp/h-mastodon" "$tmp/h-pixelfed"
+    "$tmp/h-mastodon" "$tmp/h-pixelfed" "$tmp/h-misskey"
   cp "$STUB_DOCKER" "$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
   cp -r "$RAIZ/servidores/gotosocial/." "$tmp/h-gts/"
@@ -270,9 +304,10 @@ mundo() {
   cp -r "$RAIZ/servidores/archelon/." "$tmp/h-archelon/"
   cp -r "$RAIZ/servidores/mastodon/." "$tmp/h-mastodon/"
   cp -r "$RAIZ/servidores/pixelfed/." "$tmp/h-pixelfed/"
+  cp -r "$RAIZ/servidores/misskey/." "$tmp/h-misskey/"
   rm -f "$tmp/h-gts/.env" "$tmp/h-trama/.env" \
     "$tmp/h-archelon/.env" "$tmp/h-mastodon/.env" \
-    "$tmp/h-pixelfed/.env"
+    "$tmp/h-pixelfed/.env" "$tmp/h-misskey/.env"
   cp "$RAIZ/docs/INTEROPERABILIDADE.md" "$tmp/tabela.md"
   # a sonda de egress: alcançar fora da rede FALHA
   cat >"$tmp/bin/egress" <<'EOF'
@@ -298,6 +333,7 @@ roda_runner() {
     E2E_ARCHELON_DIRETORIO="$tmp/h-archelon" \
     E2E_MASTODON_DIRETORIO="$tmp/h-mastodon" \
     E2E_PIXELFED_DIRETORIO="$tmp/h-pixelfed" \
+    E2E_MISSKEY_DIRETORIO="$tmp/h-misskey" \
     E2E_MEM_LIVRE_MB="${E2E_TESTE_MEM_LIVRE_MB:-999999}" \
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
@@ -325,25 +361,30 @@ roda_runner_real() {
     E2E_ARCHELON_DIRETORIO="$tmp/h-archelon" \
     E2E_MASTODON_DIRETORIO="$tmp/h-mastodon" \
     E2E_PIXELFED_DIRETORIO="$tmp/h-pixelfed" \
+    E2E_MISSKEY_DIRETORIO="$tmp/h-misskey" \
     E2E_GTS_DRIVER="$DRV_GTS" \
     E2E_TRAMA_DRIVER="$DRV_TRAMA" \
     E2E_ARCHELON_DRIVER="$DRV_ARCH" \
     E2E_MASTODON_DRIVER="$DRV_MAST" \
     E2E_PIXELFED_DRIVER="$DRV_PIX" \
+    E2E_MISSKEY_DRIVER="$DRV_MIS" \
     E2E_GTS_STUB_REDE="$tmp/rede" \
     E2E_TRAMA_STUB_REDE="$tmp/rede" \
     E2E_ARCHELON_STUB_REDE="$tmp/rede" \
     E2E_MASTODON_STUB_REDE="$tmp/rede" \
     E2E_PIXELFED_STUB_REDE="$tmp/rede" \
+    E2E_MISSKEY_STUB_REDE="$tmp/rede" \
     E2E_GTS_STUB_CURL="$STUB_GTS" \
     E2E_TRAMA_STUB_CURL="$STUB_TRAMA" \
     E2E_ARCHELON_STUB_CURL="$STUB_ARCH" \
     E2E_MASTODON_STUB_CURL="$STUB_MAST" \
     E2E_PIXELFED_STUB_CURL="$STUB_PIX" \
+    E2E_MISSKEY_STUB_CURL="$STUB_MIS" \
     E2E_TRAMA_STUB_DIR="$tmp/h-trama" \
     E2E_ARCHELON_STUB_DIR="$tmp/h-archelon" \
     E2E_MASTODON_STUB_DIR="$tmp/h-mastodon" \
     E2E_PIXELFED_STUB_DIR="$tmp/h-pixelfed" \
+    E2E_MISSKEY_STUB_DIR="$tmp/h-misskey" \
     E2E_MEM_LIVRE_MB=999999 \
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
@@ -2035,6 +2076,357 @@ else
   falha "log vazado: pacote parcial: $OUT / $(cat "$T16C/runner.err")"
 fi
 rm -rf "$T16C"
+
+# ================================================================
+# Configuração 17: gotosocial × misskey, sem
+# provisionamento — o quinto SUT selecionável
+# (ticket #113)
+# ================================================================
+# O mesmo pareamento das configurações 2, 8, 10 e
+# 13, com o SUT trocado: os drivers reais sobre os
+# stubs, a rede compartilhada dos dois mundos (o
+# mundo do stub do Misskey é o formato da rede
+# falsa, como o dos outros). O veredito honesto é
+# o do archelon e do Mastodon: o Misskey declara
+# as 13 operações, então a coreografia roda
+# inteira e os 11 passos passam — nenhum "não
+# suportado", que é a régua declarada desta
+# configuração. E o rodada.json nomeia o SUT
+# pelos PADRÕES do runner (sem E2E_SUT_NOME/
+# E2E_SUT_VERSAO no ambiente): Misskey, e a linha
+# pinada lida do harness.
+
+T17=$(mktemp -d)
+mundo "$T17"
+ANTES17=$(linhas_tabela "$T17/tabela.md")
+mkdir -p "$T17/rede/contas" "$T17/rede/tokens" "$T17/estado-a" "$T17/estado-b"
+# o mundo do stub do GoToSocial: a alice existe e
+# tem token (o molde da configuração 2)
+printf 'alice\n' >"$T17/rede/contas/alice"
+# e o mundo do stub do Misskey: as contas pelo
+# handle completo, nascendo abertas (o molde de
+# tests/misskey.sh)
+printf 'username=alice\ndomain=probe.local\nlocked=false\n' \
+  >"$T17/rede/contas/alice@probe.local"
+printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+  >"$T17/rede/contas/bia@tested.local"
+TOK_A17=$(printf 'token-%s' alice)
+TOK_B17=$(printf 'token-%s' bia)
+printf 'alice@probe.local\n' >"$T17/rede/tokens/$TOK_A17"
+printf 'bia@tested.local\n' >"$T17/rede/tokens/$TOK_B17"
+printf '1\n' >"$T17/rede/contador"
+# o .env do harness do misskey, como o
+# provisionamento o deixaria: a linha pinada e o
+# token da bia (a varredura do pacote o lê daqui)
+printf 'E2E_MISSKEY_VERSAO=2026.12.0\nE2E_MISSKEY_TOKEN=%s\n' \
+  "$TOK_B17" >"$T17/h-misskey/.env"
+cat >"$T17/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_GTS_URL=https://probe.local
+export E2E_GTS_TOKEN=$TOK_A17
+export E2E_GTS_ESTADO=$T17/estado-a
+export E2E_GTS_CURL=$STUB_GTS
+export E2E_GTS_STUB_REDE=$T17/rede
+exec $DRV_GTS "\$@"
+EOF
+cat >"$T17/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_MISSKEY_URL=https://tested.local
+export E2E_MISSKEY_TOKEN=$TOK_B17
+export E2E_MISSKEY_ESTADO=$T17/estado-b
+export E2E_MISSKEY_CURL=$STUB_MIS
+export E2E_GTS_STUB_REDE=$T17/rede
+exec $DRV_MIS "\$@"
+EOF
+chmod +x "$T17/bin/drv-a" "$T17/bin/drv-b"
+
+OUT=$(E2E_SUT=misskey \
+  E2E_DRV_A="$T17/bin/drv-a" E2E_DRV_B="$T17/bin/drv-b" \
+  roda_runner "$T17" rodada-misskey-1) && RC=0 || RC=$?
+PACOTE=$T17/saida/rodada-rodada-misskey-1
+
+confere "gts×misskey: o runner sai 0" "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "gts×misskey: o pacote existe com passos.jsonl"
+  confere "gts×misskey: 11 passos registrados" \
+    "$(wc -l <"$PACOTE/passos.jsonl" | tr -d ' ')" "11"
+  for p in 0 1 2 3 4 5 6 7 8 9 10; do
+    confere "gts×misskey: passo $p passa" \
+      "$(veredito "$PACOTE" "$p")" "passa"
+  done
+  confere "gts×misskey: placar do rodada.json é 11/0/0 (a régua declarada)" \
+    "$(jq -r '"\(.passos.passa)/\(.passos.falha)/\(.passos.nao_suportado)"' "$PACOTE/rodada.json")" \
+    "11/0/0"
+  confere "gts×misskey: o rodada.json nomeia o SUT pelo padrão (Misskey)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Misskey"
+  confere "gts×misskey: a versão do SUT é a linha pinada do harness" \
+    "$(jq -r .sut.versao "$PACOTE/rodada.json")" "2026.12.0"
+  confere "gts×misskey: sem subida, nenhum down é invocado" \
+    "$(ordem_down "$T17/rede/docker.log")" ""
+else
+  falha "gts×misskey: pacote não foi gerado: $OUT / $(cat "$T17/runner.err")"
+fi
+confere "gts×misskey: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T17/tabela.md")" "$((ANTES17 + 1))"
+if grep '^| 20' "$T17/tabela.md" | grep -q 'Misskey 2026.12.0'; then
+  ok "gts×misskey: a linha da tabela nomeia o SUT e a linha pinada"
+else
+  falha "gts×misskey: linha da tabela: $(grep '^| 20' "$T17/tabela.md" | tail -n 1)"
+fi
+rm -rf "$T17"
+
+# ================================================================
+# Configuração 18: provisionamento REAL conjunto
+# com o misskey (ticket #113) — o pacote sem
+# segredo, a fiação conjunta e a derrubada, com o
+# SUT novo
+# ================================================================
+# A configuração 11 com o SUT trocado: os dois
+# provisionamentos rodam sobre os stubs (o do
+# Misskey sem one-off nenhum — as migrações são do
+# boot da imagem — com os segredos gerados no host
+# e as contas pela API de administração do stub) e
+# a rodada fecha verde. As afirmações: o token da
+# bia que o provisionamento receber NÃO está no
+# pacote — nem o token da raiz, nem a senha do
+# Postgres e o setupPassword que ele gerar no host
+# (a varredura cobre as chaves de segredo do SUT),
+# a CA do misskey é anexada ao bundle do GtS com o
+# restart conjunto, os logs do pacote são
+# gotosocial.log + misskey.log com conteúdo,
+# coletados antes da derrubada, e a ordem da
+# derrubada é misskey antes de GtS.
+
+T18=$(mktemp -d)
+mundo "$T18"
+ANTES18=$(linhas_tabela "$T18/tabela.md")
+mkdir -p "$T18/host-tmp"
+touch "$T18/rede/rede-bancada"
+printf 'E2E_GTS_SENHA_ALICE=canario-113-senha-alice\nE2E_GTS_TOKEN=\n' \
+  >"$T18/h-gts/.env"
+# o .env do harness do misskey com a linha pinada
+# e os três digests, e os tokens vazios: quem os
+# preenche é o provisionamento, pela API de
+# administração
+{
+  printf 'E2E_MISSKEY_VERSAO=2026.12.0\n'
+  printf 'E2E_MISSKEY_DIGEST=b8ab7fe234c70c4f43db6c615e296a1cea388fb050430dd7cb980f2793f87db6\n'
+  printf 'E2E_MISSKEY_DIGEST_POSTGRES=8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5\n'
+  printf 'E2E_MISSKEY_DIGEST_REDIS=7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe\n'
+  printf 'E2E_MISSKEY_TOKEN=\n'
+  printf 'E2E_MISSKEY_TOKEN_RAIZ=\n'
+} >"$T18/h-misskey/.env"
+
+OUT=$(E2E_SUT=misskey roda_runner_real "$T18" rodada-misskey-real-1) \
+  && RC=0 || RC=$?
+PACOTE=$T18/saida/rodada-rodada-misskey-real-1
+
+confere "misskey real: a rodada com provisionamento conjunto sai 0" "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "misskey real: o pacote existe com passos.jsonl"
+  confere "misskey real: passo 1 passa (provisionamento + P1)" \
+    "$(veredito "$PACOTE" 1)" "passa"
+  confere "misskey real: passo 10 passa (derrubada)" \
+    "$(veredito "$PACOTE" 10)" "passa"
+  NDOWNS18=$(grep -c 'seq down$' "$T18/rede/docker.log" || true)
+  confere "misskey real: a derrubada rodou uma vez só (down -v ×2)" \
+    "$NDOWNS18" "2"
+  confere "misskey real: a ordem da derrubada é misskey antes de GtS" \
+    "$(ordem_down "$T18/rede/docker.log")" "h-misskey h-gts "
+  if grep -q 'raiz-de-ca-de-mentira-da-bancada-h-misskey' \
+    "$T18/h-gts/.bancada/ca-raiz.crt"; then
+    ok "misskey real: a CA do misskey foi anexada ao bundle do GtS"
+  else
+    falha "misskey real: a CA do misskey não está no bundle do GtS"
+  fi
+  NRESTART18=$(grep -c 'seq restart gotosocial' "$T18/rede/docker.log" || true)
+  confere "misskey real: o restart conjunto é o segundo restart do GtS" \
+    "$NRESTART18" "2"
+  LINHA_LOG18=$(grep -n 'seq logs projeto=' "$T18/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  LINHA_DOWN18=$(grep -n 'seq down projeto=' "$T18/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  if [ -n "$LINHA_LOG18" ] && [ -n "$LINHA_DOWN18" ] \
+    && [ "$LINHA_LOG18" -lt "$LINHA_DOWN18" ]; then
+    ok "misskey real: os logs são coletados antes da derrubada"
+  else
+    falha "misskey real: ordem logs×down (logs na linha ${LINHA_LOG18:-nenhuma}, down na ${LINHA_DOWN18:-nenhuma})"
+  fi
+  if grep -q 'stub: log falso do projeto' "$PACOTE/logs/gotosocial.log" \
+    && grep -q 'stub: log falso do projeto' "$PACOTE/logs/misskey.log"; then
+    ok "misskey real: os logs do pacote são gotosocial.log + misskey.log, com conteúdo"
+  else
+    falha "misskey real: logs do pacote (gts: $(ls "$PACOTE/logs" 2>/dev/null | tr '\n' ' '))"
+  fi
+  confere "misskey real: o rodada.json nomeia o SUT pelo padrão (Misskey)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Misskey"
+  confere "misskey real: a versão do SUT é a linha pinada" \
+    "$(jq -r .sut.versao "$PACOTE/rodada.json")" "2026.12.0"
+else
+  falha "misskey real: pacote não foi gerado: $OUT / $(cat "$T18/runner.err")"
+fi
+TOK_B18=$(sed -n 's/^E2E_MISSKEY_TOKEN=//p' "$T18/h-misskey/.env" | tail -n 1)
+if [ -n "$TOK_B18" ]; then
+  ok "misskey real: o provisionamento gerou o token do misskey"
+else
+  falha "misskey real: o token não foi gerado no .env do harness"
+fi
+if [ -n "$TOK_B18" ] && grep -rqF "$TOK_B18" "$PACOTE" 2>/dev/null; then
+  falha "misskey real: o pacote contém o token do misskey (a varredura não o cobre)"
+else
+  ok "misskey real: o pacote não contém o token do misskey"
+fi
+TOK_R18=$(sed -n 's/^E2E_MISSKEY_TOKEN_RAIZ=//p' "$T18/h-misskey/.env" | tail -n 1)
+if [ -n "$TOK_R18" ]; then
+  ok "misskey real: o provisionamento gerou o token da raiz"
+else
+  falha "misskey real: o token da raiz não foi gerado no .env do harness"
+fi
+if [ -n "$TOK_R18" ] && grep -rqF "$TOK_R18" "$PACOTE" 2>/dev/null; then
+  falha "misskey real: o pacote contém o token da raiz (a varredura não o cobre)"
+else
+  ok "misskey real: o pacote não contém o token da raiz"
+fi
+SEGREDO18=$(sed -n 's/^E2E_MISSKEY_DB_SENHA=//p' \
+  "$T18/h-misskey/.env" | tail -n 1)
+if [ -n "$SEGREDO18" ]; then
+  ok "misskey real: o provisionamento gerou os segredos da instância"
+else
+  falha "misskey real: a senha do banco não foi gerada no .env do harness"
+fi
+if [ -n "$SEGREDO18" ] && grep -rqF "$SEGREDO18" "$PACOTE" 2>/dev/null; then
+  falha "misskey real: o pacote contém um segredo da instância (a varredura não o cobre)"
+else
+  ok "misskey real: o pacote não contém segredo da instância"
+fi
+SETUP18=$(sed -n 's/^E2E_MISSKEY_SETUP_PASSWORD=//p' \
+  "$T18/h-misskey/.env" | tail -n 1)
+if [ -n "$SETUP18" ] && grep -rqF "$SETUP18" "$PACOTE" 2>/dev/null; then
+  falha "misskey real: o pacote contém o setupPassword (a varredura não o cobre)"
+else
+  ok "misskey real: o pacote não contém o setupPassword"
+fi
+if grep -q "sed -n 's/^E2E_MISSKEY_TOKEN=" "$PACOTE/bin/drv-b"; then
+  ok "misskey real: o wrapper drv-b resolve o token do misskey na invocação"
+else
+  falha "misskey real: o wrapper drv-b não resolve o token do misskey"
+fi
+confere "misskey real: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T18/tabela.md")" "$((ANTES18 + 1))"
+rm -rf "$T18"
+
+# ================================================================
+# Configuração 19: os tetos da classe pesada e a
+# janela no orçamento do runner (ticket #113)
+# ================================================================
+# O Misskey é classe pesada, como o Mastodon e o
+# Pixelfed: a soma dos três serviços do produto
+# (2816 MiB) pede o teto de 3072 MiB da rodada, não
+# o envelope dos SUTs leves. Aqui o orçamento é
+# afirmado como DADO, em três leituras: (1) a soma
+# dos três serviços, lida do compose versionado, é
+# a declarada pelo filho A (2816 MiB / 1,75 CPU) —
+# cabe no teto de 3072 MiB e NÃO cabe nos 1024 MiB
+# dos leves; (2) o runner APLICA o teto pesado a
+# esta configuração: com a RAM livre um MiB abaixo
+# de teto + reserva (3072 + 1024), a pré-checagem
+# morre ERR_BANCADA_SEM_JANELA; no exato, a rodada
+# passa pela pré-checagem e roda; (3) a janela de
+# boot do provisionamento do Misskey é a orçada em
+# minutos (600s padrão), não os 180s genéricos da
+# lib.
+
+T19=$(mktemp -d)
+mundo "$T19"
+mkdir -p "$T19/rede"
+cat >"$T19/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T19/rede
+exec $DRV_FALSO "\$@"
+EOF
+cat >"$T19/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T19/rede
+exec $DRV_FALSO "\$@"
+EOF
+chmod +x "$T19/bin/drv-a" "$T19/bin/drv-b"
+
+# (1) a soma lida do compose versionado (a técnica
+# da suíte do provisionamento)
+awk '
+  /^  [a-z][a-z-]*:$/ { svc = $1; sub(/:$/, "", svc) }
+  /mem_limit:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    if (v ~ /g$/) { n = substr(v, 1, length(v) - 1) * 1024 }
+    else if (v ~ /m$/) { n = substr(v, 1, length(v) - 1) }
+    else { n = v }
+    mem[svc] = n
+  }
+  /cpus:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    cpu[svc] = v
+  }
+  END {
+    m3 = mem["web"] + mem["db"] + mem["redis"]
+    c3 = cpu["web"] + cpu["db"] + cpu["redis"]
+    printf "%d %.2f\n", m3, c3
+  }' "$RAIZ/servidores/misskey/compose.yaml" >"$T19/tetos.txt"
+read -r MEM19 CPU19 <"$T19/tetos.txt"
+confere "tetos do misskey: os três serviços somam 2816 MiB" \
+  "$MEM19" "2816"
+confere "tetos do misskey: os três serviços somam 1.75 CPU" \
+  "$CPU19" "1.75"
+if [ "$MEM19" -le 3072 ] && [ "$MEM19" -gt 1024 ]; then
+  ok "tetos do misskey: a soma cabe no teto pesado (3072) e não no envelope dos leves (1024)"
+else
+  falha "tetos do misskey: a soma de ${MEM19} MiB não discrimina os dois tetos"
+fi
+
+# (2) o runner aplica o teto pesado a esta
+# configuração: um MiB abaixo de teto + reserva, a
+# pré-checagem morre nomeada; no exato, passa
+OUT=$(E2E_SUT=misskey E2E_TESTE_MEM_LIVRE_MB=4095 \
+  E2E_DRV_A="$T19/bin/drv-a" E2E_DRV_B="$T19/bin/drv-b" \
+  roda_runner "$T19" rodada-teto-mis-1) && RC=0 || RC=$?
+confere "tetos do misskey: livre = teto + reserva − 1 morre na pré-checagem" \
+  "$RC" "2"
+if grep -q 'ERR_BANCADA_SEM_JANELA' "$T19/runner.err"; then
+  ok "tetos do misskey: a morte é nomeada ERR_BANCADA_SEM_JANELA"
+else
+  falha "tetos do misskey: stderr sem o erro nomeado: $(cat "$T19/runner.err")"
+fi
+# a sonda positiva tem mundo próprio: rodada de
+# driver falso sobre mundo vivido não é sonda limpa
+mkdir -p "$T19/rede2"
+cat >"$T19/bin/drv-a2" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T19/rede2
+exec $DRV_FALSO "\$@"
+EOF
+cat >"$T19/bin/drv-b2" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T19/rede2
+exec $DRV_FALSO "\$@"
+EOF
+chmod +x "$T19/bin/drv-a2" "$T19/bin/drv-b2"
+OUT=$(E2E_SUT=misskey E2E_TESTE_MEM_LIVRE_MB=4096 \
+  E2E_DRV_A="$T19/bin/drv-a2" E2E_DRV_B="$T19/bin/drv-b2" \
+  roda_runner "$T19" rodada-teto-mis-2) && RC=0 || RC=$?
+confere "tetos do misskey: livre = teto + reserva roda a rodada inteira" \
+  "$RC" "0"
+
+# (3) a janela de boot orçada em minutos
+BOOT19=$(grep -o 'E2E_TIMEOUT_BOOT:-[0-9]*' \
+  "$RAIZ/servidores/misskey/provisionar.sh" \
+  | head -n 1 | cut -d- -f2)
+confere "janela do misskey: o boot é orçado em 600s" \
+  "$BOOT19" "600"
+if [ "${BOOT19:-0}" -gt 180 ]; then
+  ok "janela do misskey: o orçamento de boot é em minutos, não os 180s genéricos"
+else
+  falha "janela do misskey: orçamento de boot de ${BOOT19:-0}s não é o da classe pesada"
+fi
+rm -rf "$T19"
 
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"

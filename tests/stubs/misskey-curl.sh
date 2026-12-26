@@ -564,6 +564,25 @@ case $CAMINHO in
       printf 'locked=%s\n' "$trancada"
       [ -n "$papel" ] && printf 'papel=%s\n' "$papel"
     } >"$DIR/contas/$handle"
+    # e a conta passa a EXISTIR na rede
+    # compartilhada, na forma canônica dela
+    # (username/domain/locked, sem o papel, que é
+    # deste mundo): é por esse registro que o
+    # outro stub a resolve como conta remota — o
+    # lookup do GoToSocial procura a conta em
+    # $REDE/contas, como o registra_conta dos
+    # outros stubs grava. Sem ele, o mundo local
+    # se enxerga e o par não: a bia existia pro
+    # Misskey e o passo 3 morria ERR_DRIVER_ALVO
+    # no driver do GtS (achado da integração do
+    # #113, configuração 18 — a certificação do
+    # filho A não exercia o par com
+    # provisionamento conjunto)
+    if [ ! -f "$REDE/contas/$handle" ]; then
+      printf 'username=%s\ndomain=%s\nlocked=%s\n' \
+        "$username" "$DOMINIO" "$trancada" \
+        >"$REDE/contas/$handle"
+    fi
     mkdir -p "$DIR/senhas"
     printf '%s\n' "$senha" >"$DIR/senhas/$handle"
     token="token-misskey-$username"
