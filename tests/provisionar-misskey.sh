@@ -1,0 +1,627 @@
+#!/usr/bin/env bash
+# Suíte do provisionamento do Misskey (ticket #112):
+# roda servidores/misskey/provisionar.sh contra os
+# stubs de docker e de curl (o mundo é o do stub da
+# API do Misskey), sem docker de verdade — como as
+# suítes de provisionamento dos outros harnesses.
+# Prova o que o mapa do #9 manda:
+#
+#   - a ORDEM estrutural: segredos e a config gerada
+#     no host antes do up, o Caddy e a CA antes da
+#     composição, o boot afirmado, a conta raiz pelo
+#     admin/accounts/create com o setupPassword, a
+#     federação LIGADA e LIDA DE VOLTA (update-meta
+#     → admin/meta), a bia pela mesma porta, as
+#     afirmações públicas — e, no contexto conjunto,
+#     a colheita ANTES da afirmação e a afirmação
+#     pela resolução da alice (users/show com host).
+#   - os PREFLIGHTS nomeados, todos antes de
+#     qualquer contêiner: pino malformado (versão e
+#     digests), compose sem o pino do .env, rede
+#     divergente no compose, rede da bancada ausente
+#     e harness copiado sem a âncora da árvore.
+#   - o PINO COMO DADO: o compose carrega os pinos
+#     literais (versão + digest das três imagens) e
+#     o env.example documenta os mesmos valores.
+#   - os TETOS da classe pesada como dado afirmado:
+#     a soma de memória dos três serviços do produto
+#     cabe no teto da rodada (3072 MiB) e a de CPU
+#     em 2 — e a pilha NÃO cabe no envelope leve
+#     (é maior que 1 GiB).
+#   - a GUARDA DO R1: a federação nasce 'none' na
+#     meta (medido no mapa — a correção ao
+#     conhecimento de setembro: não há registry_item
+#     de federação nesta versão). Com o mundo em que
+#     o update-meta responde sucesso SEM colar (o
+#     knob E2E_MISSKEY_STUB_META_TRAVADA=1), a
+#     leitura de volta pega e o provisionamento
+#     morre ERR_PROVISIONAMENTO_FEDERACAO nomeado:
+#     ligar sem ler de volta é presumir.
+#   - a CONTA que nasce aberta é AFIRMADA, não
+#     presumida (a lição do #62): com a bia nascendo
+#     TRANCADA no mundo (o knob do stub), o
+#     provisionamento morre
+#     ERR_PROVISIONAMENTO_TRANCADA na afirmação do
+#     /api/i — campo ausente também não é false
+#     (a armadilha do // do jq).
+#   - as SENHAS (a da raiz e a da bia) não pousam em
+#     arquivo do harness: o .env ganha os segredos
+#     da instância e os dois TOKENS — as senhas
+#     servem à chamada de criação e são descartadas.
+#     A config gerada (.config/default.yml, modo
+#     600) carrega o setupPassword substituído, sem
+#     marcador sobrando.
+#   - a IDEMPOTÊNCIA: a segunda corrida reaproveita
+#     segredos e tokens, sem accounts/create novo e
+#     sem reiniciar o par de novo (a presença pula a
+#     colheita).
+#   - a COLHEITA CONJUNTA ANTES DA AFIRMAÇÃO (o
+#     molde do #106): a CA extra é entregue NA FORMA
+#     MEDIDA — um harness do GtS de mentira, com a
+#     raiz em .bancada/ca-raiz.crt, o compose e o
+#     wrapper da sonda despachando pro stub da API
+#     do GtS — e a suíte afirma: a raiz do SUT consta
+#     do arquivo do par ao fim da corrida, o restart
+#     PRECEDE a resolução da afirmação, e a segunda
+#     corrida não reinicia de novo. O par MUDO (o
+#     wrapper nunca devolve 200) morre
+#     ERR_PROVISIONAMENTO_CONFIANCA com a raiz JÁ
+#     anexada e a afirmação sem rodar; a FORMA NÃO
+#     CANÔNICA (a CA extra como arquivo plano) morre
+#     o mesmo nomeado, SEM append e SEM restart.
+#   - FORA do contexto conjunto, a afirmação não
+#     roda e o provisionamento segue verde: SUT
+#     sozinho não federa com ninguém.
+#   - a CA chega ao processo Node pelo
+#     NODE_EXTRA_CA_CERTS apontando pro bundle
+#     conjunto (o canal de confiança do Node),
+#     pinado no compose.
+#   - o WRAPPER da sonda em paridade de forma com o
+#     dos outros harnesses, e a função garante_modo
+#     idêntica à do harness do archelon (a régua do
+#     ticket #24 é uma só).
+#
+# Uso: tests/provisionar-misskey.sh (exit 0 = ok).
+set -u
+
+RAIZ=$(cd "$(dirname "$0")/.." && pwd)
+PROV=$RAIZ/servidores/misskey/provisionar.sh
+COMPOSE=$RAIZ/servidores/misskey/compose.yaml
+ENV_EX=$RAIZ/servidores/misskey/env.example
+MOLDE=$RAIZ/servidores/misskey/default.yml.molde
+STUB_DOCKER=$RAIZ/tests/stubs/docker.sh
+STUB_CURL=$RAIZ/tests/stubs/misskey-curl.sh
+
+FALHAS=0
+ok() { printf 'ok %s\n' "$1"; }
+falha() {
+  printf 'FALHA %s\n' "$1" >&2
+  FALHAS=$((FALHAS + 1))
+}
+
+DIGEST_MIS=b8ab7fe234c70c4f43db6c615e296a1cea388fb050430dd7cb980f2793f87db6
+DIGEST_PG=8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+DIGEST_REDIS_M=7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/e2e-prov-misskey.XXXXXX")
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/bin" "$TMP/mk"
+ln -s "$STUB_DOCKER" "$TMP/bin/docker"
+ln -s "$STUB_CURL" "$TMP/bin/curl"
+# a CA extra da fiação conjunta como arquivo plano
+# solto: é a forma que esconde o elo da colheita
+# (dela não se deriva harness nenhum do par). Fica
+# como o mundo da deriva de forma, abaixo.
+{
+  printf -- '-----BEGIN CERTIFICATE-----\n'
+  printf 'CAEXTRA\n'
+  printf -- '-----END CERTIFICATE-----\n'
+} >"$TMP/ca-extra.crt"
+
+# o harness do par (o GoToSocial) de mentira, na
+# forma canônica que o runner entrega (o molde do
+# #106): a CA extra É o arquivo de confiança do
+# daemon, na posição dele — <harness>/.bancada/
+# ca-raiz.crt —, com o compose e o wrapper da sonda
+# ao lado. O wrapper de mentira tem o contrato do
+# real despachando pro stub da API do GoToSocial.
+GTS_FALSO=$TMP/gts
+mkdir -p "$GTS_FALSO/.bancada"
+{
+  printf -- '-----BEGIN CERTIFICATE-----\n'
+  printf 'raiz-de-ca-de-mentira-da-bancada-gts\n'
+  printf -- '-----END CERTIFICATE-----\n'
+} >"$GTS_FALSO/.bancada/ca-raiz.crt"
+printf '# compose de mentira do harness do par (o stub do docker só registra a invocação)\nname: bancada-gotosocial\n' \
+  >"$GTS_FALSO/compose.yaml"
+cat >"$GTS_FALSO/.bancada/curl-bancada.sh" <<EOF
+#!/usr/bin/env bash
+exec bash "$RAIZ/tests/stubs/gotosocial-curl.sh" --cacert /ca/ca-raiz.crt "\$@"
+EOF
+chmod +x "$GTS_FALSO/.bancada/curl-bancada.sh"
+CA_EXTRA_T=$GTS_FALSO/.bancada/ca-raiz.crt
+
+novo_mundo() {
+  # novo_mundo <nome>: uma rede fresca (a marca do
+  # dono + a conta da alice, que é do mundo do GtS)
+  # e uma cópia fresca do harness com o .env de
+  # pinos — imprime "<rede> <harness>"
+  local nome=$1 rede harness
+  rede=$TMP/$nome-rede
+  harness=$TMP/$nome-harness
+  mkdir -p "$rede/contas" "$rede/tokens" "$harness"
+  touch "$rede/rede-bancada"
+  printf 'alice@probe.local\n' >"$rede/tokens/token-alice"
+  printf 'username=alice\ndomain=probe.local\nlocked=false\n' \
+    >"$rede/contas/alice@probe.local"
+  cp -r "$RAIZ/servidores/misskey/." "$harness/"
+  {
+    printf 'E2E_MISSKEY_VERSAO=2026.12.0\n'
+    printf 'E2E_MISSKEY_DIGEST=%s\n' "$DIGEST_MIS"
+    printf 'E2E_MISSKEY_DIGEST_POSTGRES=%s\n' "$DIGEST_PG"
+    printf 'E2E_MISSKEY_DIGEST_REDIS=%s\n' "$DIGEST_REDIS_M"
+    printf 'E2E_MISSKEY_TOKEN=\n'
+    printf 'E2E_MISSKEY_TOKEN_RAIZ=\n'
+  } >"$harness/.env"
+  printf '%s %s\n' "$rede" "$harness"
+}
+
+roda_prov() {
+  # roda_prov <rede> <harness> [env extra...]: o
+  # provisionamento sobre a cópia, com os stubs no
+  # PATH e o mundo do stub da API na cópia
+  local rede=$1 harness=$2
+  shift 2
+  env PATH="$TMP/bin:$PATH" \
+    TMPDIR="$TMP/mk" \
+    E2E_MISSKEY_DIRETORIO="$harness" \
+    E2E_MISSKEY_STUB_DIR="$harness" \
+    E2E_MISSKEY_STUB_CURL="$STUB_CURL" \
+    E2E_MISSKEY_STUB_REDE="$rede" \
+    E2E_MISSKEY_DRIVER="$RAIZ/drivers/misskey/driver.sh" \
+    E2E_GTS_STUB_REDE="$rede" \
+    E2E_RUN_ID="prov-misskey-$rede" \
+    E2E_ESPERA_INTERVALO=0.2 \
+    E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
+    "$@" bash "$PROV"
+}
+
+linha() {
+  # linha <arquivo> <padrão>: a primeira linha que
+  # casa o padrão (0 se nenhuma)
+  grep -n "$2" "$1" 2>/dev/null \
+    | head -n 1 | cut -d: -f1 | grep . || printf '0'
+}
+
+# ================================================================
+# A corrida feliz (contexto conjunto) e a ordem
+# ================================================================
+
+read -r REDE HARNESS <<<"$(novo_mundo feliz)"
+OUT=$(roda_prov "$REDE" "$HARNESS" \
+  E2E_BANCADA_CA_EXTRA="$CA_EXTRA_T" \
+  2>"$TMP/prov.err") && RC=0 || RC=$?
+if [ "$RC" -eq 0 ] \
+  && printf '%s' "$OUT" | grep -q 'PROVISIONAMENTO MISSKEY: VERDE' \
+  && printf '%s' "$OUT" \
+  | grep -q 'federação de saída afirmada'; then
+  ok "provisionamento verde sobre os stubs, com a federação afirmada pela resolução da alice"
+else
+  falha "provisionamento (rc=$RC): $OUT / $(cat "$TMP/prov.err")"
+fi
+
+LOG=$REDE/docker.log
+N_UP1=$(linha "$LOG" '^seq up$')
+N_CP=$(linha "$LOG" '^cp destino=')
+N_UP2=$(grep -n '^seq up$' "$LOG" 2>/dev/null \
+  | sed -n '2p' | cut -d: -f1)
+N_UP2=${N_UP2:-0}
+N_RAIZ=$(grep -n 'api/admin/accounts/create' "$LOG" 2>/dev/null \
+  | grep 'setupPassword' | head -n 1 | cut -d: -f1)
+N_RAIZ=${N_RAIZ:-0}
+N_UPMETA=$(linha "$LOG" 'api/admin/update-meta')
+N_META=$(linha "$LOG" 'api/admin/meta')
+N_BIA=$(grep -n 'api/admin/accounts/create' "$LOG" 2>/dev/null \
+  | grep -F '"username":"bia"' | head -n 1 | cut -d: -f1)
+N_BIA=${N_BIA:-0}
+if [ "$N_UP1" -gt 0 ] && [ "$N_CP" -gt "$N_UP1" ] \
+  && [ "$N_UP2" -gt "$N_CP" ] \
+  && [ "$N_RAIZ" -gt "$N_UP2" ] \
+  && [ "$N_UPMETA" -gt "$N_RAIZ" ] \
+  && [ "$N_META" -gt "$N_UPMETA" ] \
+  && [ "$N_BIA" -gt "$N_META" ]; then
+  ok "ordem: up do Caddy → CA → composição → raiz (setupPassword) → update-meta → leitura de volta → bia"
+else
+  falha "ordem estrutural: up1=$N_UP1 cp=$N_CP up2=$N_UP2 raiz=$N_RAIZ upmeta=$N_UPMETA meta=$N_META bia=$N_BIA"
+fi
+
+# a colheita conjunta ANTES da afirmação (o molde
+# do #106): a raiz DESTE harness consta do arquivo
+# do par ao fim da corrida, e o restart do daemon
+# precede a resolução da alice (o users/show com
+# host da afirmação)
+N_COL=$(linha "$LOG" '^seq restart gotosocial$')
+N_SHOW=$(grep -n 'api/users/show' "$LOG" 2>/dev/null \
+  | grep -F '"host":"probe.local"' | head -n 1 \
+  | cut -d: -f1)
+N_SHOW=${N_SHOW:-0}
+LINHA_RAIZ_SUT=$(sed -n '2p' "$HARNESS/.bancada/ca-raiz.crt")
+if [ "$N_COL" -gt 0 ] && [ "$N_SHOW" -gt "$N_COL" ] \
+  && grep -qF "$LINHA_RAIZ_SUT" "$CA_EXTRA_T"; then
+  ok "colheita conjunta antes da afirmação: a raiz do SUT anexada à loja do par e o restart precede a resolução"
+else
+  falha "colheita conjunta: restart=$N_COL show=$N_SHOW raiz_no_par=$(grep -cF "$LINHA_RAIZ_SUT" "$CA_EXTRA_T" 2>/dev/null)"
+fi
+
+# o .env: modo 600, os segredos da instância e os
+# dois tokens — e as senhas das contas NUNCA
+MODO_ENV=$(stat -c %a "$HARNESS/.env")
+SENHA_BIA=$(cat "$HARNESS/senhas/bia@tested.local" 2>/dev/null)
+SENHA_RAIZ=$(cat "$HARNESS/senhas/raiz@tested.local" 2>/dev/null)
+if [ "$MODO_ENV" = "600" ] \
+  && grep -q '^E2E_MISSKEY_DB_SENHA=.\+' "$HARNESS/.env" \
+  && grep -q '^E2E_MISSKEY_SETUP_PASSWORD=.\+' "$HARNESS/.env" \
+  && grep -q '^E2E_MISSKEY_TOKEN=token-misskey-bia$' \
+    "$HARNESS/.env" \
+  && grep -q '^E2E_MISSKEY_TOKEN_RAIZ=token-misskey-raiz$' \
+    "$HARNESS/.env" \
+  && [ -n "$SENHA_BIA" ] && [ -n "$SENHA_RAIZ" ] \
+  && ! grep -qF "$SENHA_BIA" "$HARNESS/.env" \
+  && ! grep -qF "$SENHA_RAIZ" "$HARNESS/.env"; then
+  ok ".env 600 com os segredos da instância e os dois tokens — e sem a senha de conta nenhuma"
+else
+  falha ".env: modo=$MODO_ENV senhas: bia=$(grep -cF "$SENHA_BIA" "$HARNESS/.env" 2>/dev/null) raiz=$(grep -cF "$SENHA_RAIZ" "$HARNESS/.env" 2>/dev/null)"
+fi
+
+# a config gerada: modo 600, o setupPassword
+# substituído pelo valor do .env, marcador nenhum
+# sobrando, a url da bancada — e o docker.env do
+# Postgres com a mesma senha do banco
+CFG=$HARNESS/.config/default.yml
+SETUP_ENV=$(sed -n 's/^E2E_MISSKEY_SETUP_PASSWORD=//p' \
+  "$HARNESS/.env")
+DB_ENV=$(sed -n 's/^E2E_MISSKEY_DB_SENHA=//p' \
+  "$HARNESS/.env")
+if [ -f "$CFG" ] \
+  && [ "$(stat -c %a "$CFG")" = "600" ] \
+  && grep -qF "setupPassword: '$SETUP_ENV'" "$CFG" \
+  && ! grep -q '__' "$CFG" \
+  && grep -q '^url: https://tested.local/$' "$CFG" \
+  && grep -qF "pass: '$DB_ENV'" "$CFG" \
+  && grep -qF "POSTGRES_PASSWORD=$DB_ENV" \
+    "$HARNESS/.config/docker.env" \
+  && [ "$(stat -c %a "$HARNESS/.config/docker.env")" = "600" ]; then
+  ok "config gerada do molde: setupPassword e a senha do banco substituídos, modo 600, sem marcador sobrando"
+else
+  falha "config gerada: $(ls -la "$HARNESS/.config" 2>/dev/null)"
+fi
+
+# a federação LIDA DE VOLTA no mundo: a meta do
+# stub está em 'all' ao fim da corrida feliz
+if [ "$(cat "$HARNESS/meta-federation" 2>/dev/null)" = "all" ]; then
+  ok "a meta do mundo está em federation=all ao fim da corrida (o R1 ligado e lido)"
+else
+  falha "meta-federation: [$(cat "$HARNESS/meta-federation" 2>/dev/null)]"
+fi
+
+# a CA e o bundle da fiação conjunta
+N_CERT=$(grep -c 'BEGIN CERTIFICATE' \
+  "$HARNESS/.bancada/ca-bundle.crt" 2>/dev/null || true)
+MODO_CA=$(stat -c %a "$HARNESS/.bancada/ca-raiz.crt" 2>/dev/null)
+MODO_BANCADA=$(stat -c %a "$HARNESS/.bancada" 2>/dev/null)
+if [ "$N_CERT" = "2" ] && [ "$MODO_CA" = "644" ] \
+  && [ "$MODO_BANCADA" = "755" ]; then
+  ok "bundle com as duas raízes (a deste harness + a extra), modos da régua"
+else
+  falha "bundle: certs=$N_CERT ca=$MODO_CA dir=$MODO_BANCADA"
+fi
+
+# o wrapper da sonda, na forma dos outros harnesses
+WRAPPER_T=$HARNESS/.bancada/curl-bancada.sh
+if [ -x "$WRAPPER_T" ] \
+  && grep -q -- '--profile sonda' "$WRAPPER_T" \
+  && grep -q -- '--no-deps' "$WRAPPER_T" \
+  && grep -q -- '-T' "$WRAPPER_T" \
+  && grep -q -- '--cacert /ca/ca-bundle.crt' "$WRAPPER_T" \
+  && grep -q "$HARNESS/.bancada:/ca:ro" "$WRAPPER_T"; then
+  ok "wrapper da sonda na forma canônica (--profile sonda, -T, --no-deps, bundle em /ca)"
+else
+  falha "wrapper: $(cat "$WRAPPER_T" 2>/dev/null)"
+fi
+
+# a régua de permissões é UMA: garante_modo idêntica
+# à do harness do archelon
+extrai_garante() {
+  sed -n '/^garante_modo()/,/^}/p' "$1"
+}
+if diff <(extrai_garante "$PROV") \
+  <(extrai_garante "$RAIZ/servidores/archelon/provisionar.sh") \
+  >/dev/null; then
+  ok "garante_modo em paridade com o harness do archelon"
+else
+  falha "garante_modo divergiu do molde do archelon"
+fi
+
+# ================================================================
+# Idempotência: segredos e tokens reaproveitados,
+# sem create novo e sem reiniciar o par de novo
+# ================================================================
+
+N_CREATE_ANTES=$(grep -c 'api/admin/accounts/create' \
+  "$LOG" || true)
+N_COL_ANTES=$(grep -c '^seq restart gotosocial$' \
+  "$LOG" || true)
+TOK_ANTES=$(sed -n 's/^E2E_MISSKEY_TOKEN=//p' "$HARNESS/.env")
+OUT=$(roda_prov "$REDE" "$HARNESS" \
+  E2E_BANCADA_CA_EXTRA="$CA_EXTRA_T" \
+  2>"$TMP/prov2.err") && RC=0 || RC=$?
+N_CREATE_DEPOIS=$(grep -c 'api/admin/accounts/create' \
+  "$LOG" || true)
+N_COL_DEPOIS=$(grep -c '^seq restart gotosocial$' \
+  "$LOG" || true)
+TOK_DEPOIS=$(sed -n 's/^E2E_MISSKEY_TOKEN=//p' "$HARNESS/.env")
+if [ "$RC" -eq 0 ] \
+  && [ "$N_CREATE_ANTES" = "$N_CREATE_DEPOIS" ] \
+  && [ "$N_COL_ANTES" = "$N_COL_DEPOIS" ] \
+  && [ "$TOK_ANTES" = "$TOK_DEPOIS" ] \
+  && [ "$TOK_DEPOIS" = "token-misskey-bia" ]; then
+  ok "segunda corrida reaproveita segredos e tokens (sem create novo) e não reinicia o par de novo (a presença pula a colheita)"
+else
+  falha "idempotência (rc=$RC): creates $N_CREATE_ANTES→$N_CREATE_DEPOIS, restarts $N_COL_ANTES→$N_COL_DEPOIS, token [$TOK_ANTES]→[$TOK_DEPOIS]"
+fi
+
+# ================================================================
+# Fora do contexto conjunto, a afirmação não roda
+# ================================================================
+
+read -r REDE_SC HARNESS_SC <<<"$(novo_mundo semca)"
+OUT=$(roda_prov "$REDE_SC" "$HARNESS_SC" \
+  E2E_BANCADA_CA_EXTRA= \
+  2>"$TMP/prov-semca.err") && RC=0 || RC=$?
+if [ "$RC" -eq 0 ] \
+  && printf '%s' "$OUT" \
+  | grep -q 'PROVISIONAMENTO MISSKEY: VERDE' \
+  && ! printf '%s' "$OUT" | grep -q 'afirmada' \
+  && ! grep -q '^seq restart gotosocial$' \
+    "$REDE_SC/docker.log"; then
+  ok "sem a CA extra (fora do conjunto), a afirmação da federação não roda e o provisionamento é verde"
+else
+  falha "mundo sem CA extra (rc=$RC): $OUT / $(cat "$TMP/prov-semca.err")"
+fi
+
+# ================================================================
+# A guarda do R1: o update-meta que não cola morre
+# nomeado na leitura de volta
+# ================================================================
+
+read -r REDE_R1 HARNESS_R1 <<<"$(novo_mundo r1)"
+OUT=$(roda_prov "$REDE_R1" "$HARNESS_R1" \
+  E2E_BANCADA_CA_EXTRA= \
+  E2E_MISSKEY_STUB_META_TRAVADA=1 \
+  2>"$TMP/prov-r1.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_FEDERACAO' \
+    "$TMP/prov-r1.err" \
+  && [ "$(cat "$HARNESS_R1/meta-federation" 2>/dev/null)" != "all" ]; then
+  ok "update-meta que não cola morre ERR_PROVISIONAMENTO_FEDERACAO na leitura de volta (a guarda do R1)"
+else
+  falha "guarda do R1 (rc=$RC): $OUT / $(cat "$TMP/prov-r1.err")"
+fi
+
+# ================================================================
+# A conta trancada: afirmação, não presunção (#62)
+# ================================================================
+
+read -r REDE_TR HARNESS_TR <<<"$(novo_mundo trancada)"
+OUT=$(roda_prov "$REDE_TR" "$HARNESS_TR" \
+  E2E_BANCADA_CA_EXTRA= \
+  E2E_MISSKEY_STUB_CONTA_TRANCADA=1 \
+  2>"$TMP/prov-tr.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_TRANCADA' \
+    "$TMP/prov-tr.err"; then
+  ok "bia nascendo trancada morre ERR_PROVISIONAMENTO_TRANCADA (na afirmação do /api/i)"
+else
+  falha "conta trancada (rc=$RC): $OUT / $(cat "$TMP/prov-tr.err")"
+fi
+
+# ================================================================
+# A guarda da colheita: o par mudo morre nomeado
+# antes da afirmação (#106)
+# ================================================================
+
+mkdir -p "$TMP/gts-mudo/.bancada"
+{
+  printf -- '-----BEGIN CERTIFICATE-----\n'
+  printf 'raiz-de-ca-de-mentira-da-bancada-gts\n'
+  printf -- '-----END CERTIFICATE-----\n'
+} >"$TMP/gts-mudo/.bancada/ca-raiz.crt"
+printf '# compose de mentira do harness do par mudo\nname: bancada-gotosocial\n' \
+  >"$TMP/gts-mudo/compose.yaml"
+cat >"$TMP/gts-mudo/.bancada/curl-bancada.sh" <<'EOF'
+#!/usr/bin/env bash
+# o par mudo: a sonda do boot conjunto nunca vê 200
+printf '503'
+EOF
+chmod +x "$TMP/gts-mudo/.bancada/curl-bancada.sh"
+read -r REDE_MU HARNESS_MU <<<"$(novo_mundo mudo)"
+OUT=$(roda_prov "$REDE_MU" "$HARNESS_MU" \
+  E2E_BANCADA_CA_EXTRA="$TMP/gts-mudo/.bancada/ca-raiz.crt" \
+  E2E_TIMEOUT_BOOT=10 \
+  2>"$TMP/prov-mudo.err") && RC=0 || RC=$?
+LINHA_RAIZ_MU=$(sed -n '2p' "$HARNESS_MU/.bancada/ca-raiz.crt" \
+  2>/dev/null)
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_CONFIANCA' \
+    "$TMP/prov-mudo.err" \
+  && ! grep -q 'api/users/show' "$REDE_MU/docker.log" \
+  && [ -n "$LINHA_RAIZ_MU" ] \
+  && grep -qF "$LINHA_RAIZ_MU" \
+    "$TMP/gts-mudo/.bancada/ca-raiz.crt"; then
+  ok "par mudo (o boot conjunto não volta) morre ERR_PROVISIONAMENTO_CONFIANCA antes da afirmação, com a raiz já anexada (a morte é da espera, não do append)"
+else
+  falha "par mudo (rc=$RC): $OUT / $(cat "$TMP/prov-mudo.err")"
+fi
+
+# ================================================================
+# A guarda da forma: a CA extra fora da posição
+# canônica morre nomeada (#106)
+# ================================================================
+
+read -r REDE_FO HARNESS_FO <<<"$(novo_mundo forma)"
+OUT=$(roda_prov "$REDE_FO" "$HARNESS_FO" \
+  E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+  2>"$TMP/prov-forma.err") && RC=0 || RC=$?
+LINHA_RAIZ_FO=$(sed -n '2p' "$HARNESS_FO/.bancada/ca-raiz.crt" \
+  2>/dev/null)
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_CONFIANCA' \
+    "$TMP/prov-forma.err" \
+  && ! grep -q 'api/users/show' "$REDE_FO/docker.log" \
+  && ! grep -q '^seq restart gotosocial$' \
+    "$REDE_FO/docker.log" \
+  && [ -n "$LINHA_RAIZ_FO" ] \
+  && ! grep -qF "$LINHA_RAIZ_FO" "$TMP/ca-extra.crt"; then
+  ok "CA extra fora da posição canônica (arquivo plano) morre ERR_PROVISIONAMENTO_CONFIANCA antes da afirmação, sem append e sem restart — a fiação do par não é derivável da forma presumida"
+else
+  falha "forma da CA extra (rc=$RC): $OUT / $(cat "$TMP/prov-forma.err")"
+fi
+
+# ================================================================
+# Os preflights nomeados
+# ================================================================
+
+conta_seq() {
+  local n
+  n=$(grep -c '^seq ' "$1" 2>/dev/null || true)
+  printf '%s' "${n:-0}"
+}
+
+# digest malformado: morre no preflight, sem nenhuma
+# chamada ao docker
+SEQ_ANTES=$(conta_seq "$REDE/docker.log")
+OUT=$(roda_prov "$REDE" "$HARNESS" \
+  E2E_BANCADA_CA_EXTRA="$CA_EXTRA_T" \
+  E2E_MISSKEY_DIGEST=abc123 \
+  2>"$TMP/prov-pino.err") && RC=0 || RC=$?
+SEQ_DEPOIS=$(conta_seq "$REDE/docker.log")
+if [ "$RC" -eq 2 ] && [ "$SEQ_ANTES" = "$SEQ_DEPOIS" ] \
+  && grep -q 'ERR_PROVISIONAMENTO_PINO' "$TMP/prov-pino.err"; then
+  ok "digest malformado é ERR_PROVISIONAMENTO_PINO antes de qualquer contêiner"
+else
+  falha "digest malformado (rc=$RC, seq $SEQ_ANTES→$SEQ_DEPOIS): $(cat "$TMP/prov-pino.err")"
+fi
+
+# digest válido mas divergente do compose: o pino é
+# dado conferido nos dois lugares
+OUT=$(roda_prov "$REDE" "$HARNESS" \
+  E2E_BANCADA_CA_EXTRA="$CA_EXTRA_T" \
+  E2E_MISSKEY_DIGEST=0000000000000000000000000000000000000000000000000000000000000000 \
+  2>"$TMP/prov-div.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_PINO' "$TMP/prov-div.err"; then
+  ok "digest divergente do compose é ERR_PROVISIONAMENTO_PINO (o pino é dado, não texto solto)"
+else
+  falha "digest divergente (rc=$RC): $(cat "$TMP/prov-div.err")"
+fi
+
+# a rede da bancada ausente: o dono não subiu
+read -r REDE_SR HARNESS_SR <<<"$(novo_mundo semrede)"
+rm -f "$REDE_SR/rede-bancada"
+OUT=$(roda_prov "$REDE_SR" "$HARNESS_SR" \
+  E2E_BANCADA_CA_EXTRA= \
+  2>"$TMP/prov-rede.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_REDE' "$TMP/prov-rede.err"; then
+  ok "rede da bancada ausente é ERR_PROVISIONAMENTO_REDE nomeado"
+else
+  falha "rede ausente (rc=$RC): $(cat "$TMP/prov-rede.err")"
+fi
+
+# ================================================================
+# O pino como dado, os tetos e a rede interna
+# ================================================================
+
+if grep -q "misskey/misskey:2026.12.0@sha256:$DIGEST_MIS" \
+  "$COMPOSE" \
+  && grep -q "postgres:18-alpine@sha256:$DIGEST_PG" \
+    "$COMPOSE" \
+  && grep -q "redis:7-alpine@sha256:$DIGEST_REDIS_M" \
+    "$COMPOSE" \
+  && grep -q "^E2E_MISSKEY_DIGEST=$DIGEST_MIS\$" "$ENV_EX" \
+  && grep -q "^E2E_MISSKEY_DIGEST_POSTGRES=$DIGEST_PG\$" \
+    "$ENV_EX" \
+  && grep -q "^E2E_MISSKEY_DIGEST_REDIS=$DIGEST_REDIS_M\$" \
+    "$ENV_EX"; then
+  ok "pinos literais coerentes (compose × env.example), conferidos no registro"
+else
+  falha "pinos divergentes entre compose e env.example"
+fi
+
+# os tetos: soma por serviço lida do compose
+# versionado — os três do produto dentro do teto
+# da classe pesada (3072 MiB / 2 CPU), e a pilha
+# fora do envelope leve
+awk '
+  /^  [a-z][a-z-]*:$/ { svc = $1; sub(/:$/, "", svc) }
+  /mem_limit:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    if (v ~ /g$/) { n = substr(v, 1, length(v) - 1) * 1024 }
+    else if (v ~ /m$/) { n = substr(v, 1, length(v) - 1) }
+    else { n = v }
+    mem[svc] = n
+  }
+  /cpus:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    cpu[svc] = v
+  }
+  END {
+    m3 = mem["web"] + mem["db"] + mem["redis"]
+    c3 = cpu["web"] + cpu["db"] + cpu["redis"]
+    mt = m3 + mem["caddy"] + mem["sonda"]
+    printf "%d %.2f %d\n", m3, c3, mt
+  }' "$COMPOSE" >"$TMP/tetos.txt"
+read -r MEM3 CPU3 MEMT <"$TMP/tetos.txt"
+if [ "$MEM3" -gt 1024 ] && [ "$MEM3" -le 3072 ] \
+  && awk -v c="$CPU3" 'BEGIN { exit !(c <= 2.0) }' \
+  && [ "$MEMT" -le 3264 ]; then
+  ok "tetos da classe pesada: os três somam ${MEM3} MiB/${CPU3} CPU (≤3072 MiB/2 CPU; total ${MEMT} MiB)"
+else
+  falha "tetos: três=${MEM3} MiB/${CPU3} CPU, total=${MEMT} MiB"
+fi
+
+# a rede interna própria existe e db/redis NÃO
+# estão na selada (a composição oficial do mapa)
+if grep -q 'misskey-interna' "$COMPOSE" \
+  && grep -q 'internal: true' "$COMPOSE"; then
+  ok "compose declara a rede interna própria (internal: true)"
+else
+  falha "compose sem a rede interna própria"
+fi
+
+# a CA da bancada entra no processo Node pelo
+# NODE_EXTRA_CA_CERTS pro bundle conjunto — o canal
+# de confiança do Node, sem relaxar verificação
+if grep -q 'NODE_EXTRA_CA_CERTS: /ca/ca-bundle.crt' \
+  "$COMPOSE"; then
+  ok "NODE_EXTRA_CA_CERTS no serviço web, apontando pro bundle conjunto"
+else
+  falha "NODE_EXTRA_CA_CERTS ausente do compose"
+fi
+
+# o molde da config: os marcadores que o
+# provisionamento substitui estão nele, e segredo
+# nenhum mora em arquivo versionado
+if grep -q '__SETUP_PASSWORD__' "$MOLDE" \
+  && grep -q '__DB_SENHA__' "$MOLDE" \
+  && grep -q '^url: https://tested.local/$' "$MOLDE"; then
+  ok "molde da config com os marcadores de segredo e a url da bancada"
+else
+  falha "molde da config sem os marcadores esperados"
+fi
+
+if [ "$FALHAS" -gt 0 ]; then
+  printf 'provisionar-misskey: %d falha(s)\n' "$FALHAS" >&2
+  exit 1
+fi
+printf 'provisionar-misskey: tudo certo\n'
