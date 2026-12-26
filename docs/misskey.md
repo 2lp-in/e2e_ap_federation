@@ -1,0 +1,406 @@
+# Misskey: o microblog de notas como tested server (tickets #9 e #112)
+
+O Misskey é o quinto software sob teste (SUT) da bancada: o
+microblog federado de notas, escrito em TypeScript sobre
+Node.js, pinado na **2026.12.0** (a versão de calendário do
+produto, publicada em 2026-12-12). Este ticket (#112, filho A
+do #9) entrega o harness (`servidores/misskey/`) e o driver
+(`drivers/misskey/driver.sh`) na interface única do contrato
+do #4, com as provas offline contra stubs que reproduzem a
+superfície **medida** no mapa do #9 (comentário 27127 daquele
+ticket: a leitura da fonte da tag 2026.12.0, arquivo a
+arquivo, conferida de novo na abertura deste ciclo — ver
+«Conferido na fonte da tag» abaixo).
+
+A integração com o runner é o filho B (#113) e a rodada viva
+é a pendência seguinte aos dois filhos: é nela que as
+superfícies medidas na fonte se medem de novo, ao vivo, e que
+os desconhecidos nomeados deste documento (a seção «Riscos»)
+se resolvem. A decisão de papéis está registrada no #9: o
+Misskey entra como **SUT contra o GoToSocial fixo**, no
+padrão consolidado das frentes anteriores — a frase antiga
+do corpo do #9 ("rodada com o Trama como SUT") é da leva
+inicial, anterior ao padrão, e ficou superada.
+
+## O software, como ele é
+
+- **Processo único**: um contêiner Node serve a API, a
+  federação e as filas (BullMQ sobre o Redis) — não há
+  processo separado de worker na composição oficial. A
+  imagem oficial publicada é `misskey/misskey` no Docker
+  Hub (o compose oficial do produto constrói da fonte; o
+  harness usa a publicada, pinada por versão + digest,
+  como nos outros harnesses).
+- **A composição oficial tem três serviços**: o `web`
+  (Node, `:3000`), o **Postgres 18** e o **Redis 7**. A
+  busca é `sqlLike` por padrão — **sem Meilisearch**: o
+  serviço de busca do compose de exemplo é opcional e fica
+  fora, por desenho do produto e deste harness.
+- **Sem TLS próprio**: o produto exige reverse proxy na
+  frente (a `url` da config é a URL final, HTTPS) — o Caddy
+  da bancada termina o TLS de `tested.local`, no molde dos
+  outros harnesses.
+- **Migrações na subida**: o `CMD` da imagem é
+  `node scripts/start.mjs --migrate` — o boot migra o
+  banco sozinho, sem one-off de init (conferido no
+  Dockerfile da tag). Não há passo de migração separado
+  neste harness; o que o provisionamento afirma é o boot
+  servindo, não a migração presumida.
+- **A config é um arquivo**, `.config/default.yml`,
+  montado somente-leitura em `/misskey/.config` (a forma
+  do compose oficial). O provisionamento o **gera** a
+  partir do molde versionado deste harness
+  (`servidores/misskey/default.yml.molde`), com os
+  segredos substituídos na geração — segredo nenhum mora
+  em arquivo versionado.
+- **Registro fechado por desenho da bancada**: as contas
+  nascem pela API de administração, nunca pela tela de
+  registro nem pelo wizard da interface.
+
+## Conferido na fonte da tag (2026.12.0, na abertura deste ciclo)
+
+O mapa do #9 mediu a superfície em setembro sobre a linha
+anterior; na abertura deste ciclo, os pontos que o desenho
+deste filho consome foram conferidos de novo, na fonte da
+tag pinada:
+
+- **`.config/example.yml`**: `setupPassword` é chave de
+  topo da config ("Password to initiate setting up admin
+  account. It will not be used after the initial setup is
+  complete."); `url` é a URL final acessível; `port: 3000`;
+  `db:` com `host`/`port`/`db`/`user`/`pass`; `redis:` com
+  `host`/`port`; `id: 'aidx'` é o padrão declarado;
+  `fulltextSearch.provider: sqlLike` é o padrão declarado.
+- **`trustProxy`**: o padrão do produto confia loopback e
+  faixas privadas. O proxy deste harness (o Caddy) alcança
+  o `web` pela rede interna de apoios, de endereço privado
+  — o padrão cobre o salto. Mesmo assim o molde **declara
+  a lista explicitamente** (as faixas do exemplo da tag):
+  comportamento de bancada não depende de padrão de
+  produto que pode mudar entre versões (o risco R3).
+- **`packages/backend/src/server/api/endpoints/admin/accounts/create.ts`**:
+  parâmetros `{username, password, setupPassword?}`; sem
+  usuária raiz e sem token, o endpoint valida o
+  `setupPassword` contra a config (erro nomeado do
+  produto: `INCORRECT_INITIAL_PASSWORD`); com a raiz
+  existente, exige sessão de administradora **sem token
+  de aplicação** — o token **nativo** da raiz (que é o que
+  este provisionamento usa) popula a sessão sem ser
+  "token externo", e a criação passa. A resposta é o
+  `MeDetailed` da conta **mais o campo `token`** — o
+  token nativo da conta criada, devolvido uma vez, na
+  resposta: é ele que o provisionamento grava, das duas
+  contas (raiz e bia).
+- **`compose_example.yml`**: `web` depende de `db` e
+  `redis` **saudáveis** (`condition: service_healthy`,
+  com `pg_isready` e `redis-cli ping` de healthcheck);
+  volumes `./files:/misskey/files` e
+  `./.config:/misskey/.config:ro`; as credenciais do
+  Postgres vêm de `.config/docker.env`
+  (`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`).
+  Este harness espelha a forma, com volumes nomeados no
+  lugar dos diretórios do exemplo.
+
+## Pinos (versão + digest, conferidos no registro)
+
+| Imagem | Pino |
+| --- | --- |
+| `misskey/misskey` | `2026.12.0@sha256:b8ab7fe234c70c4f43db6c615e296a1cea388fb050430dd7cb980f2793f87db6` |
+| `postgres` | `18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` |
+| `redis` | `7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe` |
+| `caddy` | molde da casa (`caddy:2.11.9-alpine`, digest no compose) |
+| sonda | molde da casa (`curlimages/curl`, digest no compose) |
+
+Os digests foram conferidos no registro (Docker Hub) em
+2026-12-26; o do Misskey bate com o pino medido no mapa do
+#9. O provisionamento confere em preflight que o compose
+carrega exatamente o pino do `.env` (a guarda do #39: pino
+é dado, não texto solto).
+
+## Tetos e janela
+
+O Misskey é **classe pesada** (teto da rodada de 3072 MiB /
+2 CPU): processo Node único com filas no mesmo processo,
+estimativa do mapa de 1,2–1,8 GiB da composição em repouso.
+Tetos declarados por serviço, somando dentro do teto:
+
+| Serviço | Memória | CPU |
+| --- | --- | --- |
+| web | 1792 MiB | 1.00 |
+| db (Postgres 18) | 768 MiB | 0.50 |
+| redis | 256 MiB | 0.25 |
+| **soma** | **2816 MiB** | **1.75** |
+
+Caddy (128 MiB) e sonda (64 MiB) são o molde compartilhado,
+fora da soma — como nos harnesses do Mastodon e do Pixelfed.
+A soma é afirmada na suíte de provisionamento. **Estouro
+medido na rodada viva volta como decisão da Lumen** —
+nenhum teto aqui foi encolhido em silêncio para caber.
+
+## Harness (`servidores/misskey/`)
+
+`compose.yaml`, `Caddyfile`, `env.example`,
+`default.yml.molde` e `provisionar.sh`, no molde dos outros
+harnesses:
+
+- Rede selada da bancada como **externa** (dona: o harness
+  do GoToSocial), subnet canônica `45.148.10.0/24` (a faixa
+  global do #84/#86); rede interna própria
+  (`misskey-interna`, `internal: true`) só para db/redis e
+  o salto Caddy→web. Nenhuma porta publicada.
+- A **CA da bancada entra no processo Node** por
+  `NODE_EXTRA_CA_CERTS` apontando para o bundle conjunto
+  em `.bancada/` — o canal de confiança do Node: é por ele
+  que as entregas e os fetches federados do processo
+  verificam o certificado do par, sem relaxar verificação
+  nenhuma (o padrão das frentes anteriores, no consumidor
+  desta frente).
+- O Caddy termina o TLS de `tested.local` e faz proxy para
+  o web em `:3000` (o Node serve HTTP puro por dentro).
+- Volumes nomeados: `dados-banco` (o Postgres),
+  `dados-redis` e `arquivos` (a mídia do drive, montada em
+  `/misskey/files`).
+- A config gerada (`.config/default.yml`) e o
+  `.config/docker.env` do Postgres nascem do
+  provisionamento, fora de versionamento (o `.gitignore`
+  cobre `.config/` deste harness), com modo 600.
+
+### A config gerada (`default.yml.molde`)
+
+O molde declara, sem segredo nenhum: a `url`
+`https://tested.local/`, a porta 3000, o `setupPassword`
+como **marcador** substituído na geração, o `trustProxy`
+explícito (a lista do exemplo da tag), o banco apontando
+pro serviço `db` com a senha como marcador, o Redis
+apontando pro serviço `redis`, o `id: 'aidx'` e o
+`fulltextSearch.provider: sqlLike` pinados nos padrões que
+o exemplo da tag declara. Molde com marcador por substituir
+é morte nomeada do provisionamento
+(`ERR_PROVISIONAMENTO_CONFIG`): config pela metade não
+sobe em silêncio.
+
+### Provisionamento (`provisionar.sh`)
+
+Determinístico, sem UI, na ordem estrutural que a suíte
+`tests/provisionar-misskey.sh` prova sobre os stubs:
+
+1. **Preflights nomeados**, antes de qualquer contêiner:
+   pino malformado ou divergente entre `.env` e compose,
+   rede da bancada com nome divergente ou ausente, compose
+   sem a rede canônica, harness copiado sem a âncora da
+   árvore, molde da config ausente.
+2. **Segredos gerados no host**, antes do boot: a senha do
+   Postgres e o `setupPassword` entram no `.env` (modo
+   600) se faltarem — idempotente, nunca regenerados por
+   cima. Deles nascem o `.config/docker.env` e o
+   `.config/default.yml` gerados.
+3. Sobe o Caddy, extrai a CA sob espera nomeada
+   (`MISSKEY_CA`), monta o bundle conjunto (a raiz própria
+   + a CA extra do runner, quando presente) e gera o
+   wrapper da sonda na forma canônica dos outros
+   harnesses.
+4. Sobe o resto; **boot afirmado** pela espera nomeada
+   `MISSKEY_BOOT` sobre `GET /` do produto (a página que o
+   processo serve quando está de pé — a mesma superfície
+   do healthcheck da imagem).
+5. **A conta raiz**: `POST /api/admin/accounts/create`
+   com `{username: raiz, password, setupPassword}` — a
+   senha é gerada no host, usada só nesta chamada e **não
+   persistida** (a raiz governa pelo token, não pela
+   senha); o **token nativo** da resposta pousa no `.env`.
+   Token já presente e autenticando (provado por
+   `POST /api/i`) dispensa a criação — a segunda corrida
+   é idempotente.
+6. **A afirmação do R1 — a federação ligada e lida de
+   volta**: instância nova nasce com a federação
+   **desligada** (o `federation` da tabela `meta` tem
+   padrão `'none'` na fonte da tag — medido no mapa; a
+   correção ao conhecimento de setembro é que **não há**
+   `registry_item` de federação nesta versão: o
+   `registry_item` é configuração *por usuária*, e quem
+   manda na instância é a `meta`). O provisionamento
+   chama `POST /api/admin/update-meta`
+   `{federation: 'all'}` com o token da raiz e **lê o
+   modo de volta** por `POST /api/admin/meta`: fora de
+   `'all'`, a morte é `ERR_PROVISIONAMENTO_FEDERACAO`
+   nomeada. Ligar sem ler de volta é presumir — a classe
+   de defeito que esta bancada mais paga.
+7. **A conta da bia**: `POST /api/admin/accounts/create`
+   com o token da raiz no corpo (campo `i`) — a senha é
+   gerada na hora e **não persistida**; o token nativo
+   dela, da resposta, pousa no `.env` como
+   `E2E_MISSKEY_TOKEN`.
+8. **A bia afirmada aberta** por `POST /api/i` com o
+   token dela: `isLocked == false` lido da resposta (sem
+   o `//` do jq — a armadilha do #62: campo ausente não é
+   `false`). Bia trancada é `ERR_PROVISIONAMENTO_TRANCADA`
+   — afirmar, nunca presumir (a lição do GtS).
+9. **Afirmações públicas**: WebFinger, ator (com
+   `publicKey`) e outbox da bia sob esperas nomeadas, com
+   as sondas imprimindo o observado antes de morrer.
+10. **A federação afirmada no contexto conjunto** (quando
+    o runner passa a CA do par): o Misskey **não tem**
+    diagnóstico de federação do produto (o risco R2 —
+    não há equivalente ao `app:federation` do Pixelfed).
+    A afirmação se faz pela superfície comum: **antes**
+    dela, a colheita conjunta entrega a raiz deste
+    harness à loja do par (o molde do #106: derivar o par
+    da posição canônica da CA extra, anexar pela 2ª linha
+    do PEM se ausente, reiniciar o daemon do par e
+    esperar o boot dele — mortes
+    `ERR_PROVISIONAMENTO_CONFIANCA`); **depois**, a
+    resolução da alice pelo caminho do driver
+    (`users/show` com `host: probe.local`, com o token da
+    bia): a alice resolvida é a federação de saída
+    exercitada de ponta a ponta (DNS, TLS com a CA da
+    bancada, WebFinger, ator). Falha — inclusive o erro
+    nomeado do produto, `FAILED_TO_RESOLVE_REMOTE_USER` —
+    imprime o diagnóstico e morre
+    `ERR_PROVISIONAMENTO_FEDERACAO`. Fora do contexto
+    conjunto, a afirmação não roda: o SUT sozinho não
+    federa com ninguém.
+
+Fragilidade nomeada: se um token do `.env` morrer com a
+conta já existente, **não há superfície oficial de
+recuperação** — a raiz não lê o token de outra conta, e o
+`admin/accounts/create` sobre conta existente é erro.
+Nesse caso o provisionamento morre nomeado
+(`ERR_PROVISIONAMENTO_TOKEN`), sem improviso (tinker,
+SQL): a saída é derrubar os volumes e provisionar do zero,
+como em qualquer rodada nova.
+
+## Driver (`drivers/misskey/driver.sh`)
+
+Na interface única do contrato do #4:
+
+**O driver declara as 13 operações** — o mapa mediu
+superfície real para todas, como no archelon e no Mastodon.
+A API do produto é uniforme: `POST /api/<endpoint>` com
+corpo JSON e o **token no corpo** (campo `i`) — sem header
+de autorização, sem dança OAuth: o token nativo do
+provisionamento é o transporte inteiro.
+
+As divergências de forma, medidas no mapa, entram como
+medidas:
+
+- **Curtir é reagir**: não há endpoint de like. `curtir`
+  é `notes/reactions/create` com a reação `❤️`, e a
+  contagem de `curtidas` é a **soma dos valores do mapa
+  `reactions`** do note (`notes/show`) — o produto não
+  tem contador de like; somar o mapa é a leitura que a
+  superfície oferece. A idempotência vem do `myReaction`
+  do próprio note: reagir de novo sobre a mesma reação é
+  no-op afirmado, não erro presumido.
+- **Mídia com o alt no arquivo**: o upload é
+  `drive/files/create` (multipart: o token no campo `i`,
+  o arquivo no campo `file`) e o **alt mora no campo
+  `comment`** do arquivo — gravado por
+  `drive/files/update` quando o create não o carrega. O
+  post referencia por `fileIds`. Para este uso a mídia é
+  síncrona (o arquivo responde com URL no create); espera
+  nenhuma é presumida — se a rodada viva medir
+  assincronia, ela volta nomeada, como no #64.
+- **Resolução remota pelo `users/show` com `host`**: a
+  busca local não é a superfície de resolução desta API.
+  `seguir` resolve a conta do par por
+  `users/show {username, host}` — que dispara a
+  descoberta federada — e segue por `following/create`.
+  O erro de resolução do produto é nomeado:
+  `FAILED_TO_RESOLVE_REMOTE_USER` (no corpo, em
+  `.error.code`).
+- **CW é campo nativo**: `notes/create` aceita `cw`
+  junto do `text` — sem o truque do `sensitive` que o
+  Pixelfed exige. Post de topo em texto puro é pleno
+  (o anti-Pixelfed): P1, P2 e P4 têm superfície de topo;
+  reply é `replyId`; boost é `notes/create` com
+  `renoteId`; apagar é `notes/delete` (apagar de novo
+  responde o erro nomeado `NO_SUCH_NOTE`, que o driver
+  trata como o já-apagado do contrato).
+- **`recebeu?`**: por item de corpus, a timeline home
+  (`notes/timeline`) filtrada pelo autor do par e pelo
+  conteúdo normalizado — com o corte local de bloqueio
+  do molde dos outros drivers; por referência (URL), a
+  resolução do objeto por `ap/show {uri}` e o `notes/show`
+  do id resolvido. A referência que um note local expõe
+  é o seu `uri` quando o produto o traz; sem `uri`, a
+  forma `https://tested.local/notes/<id>` — a URL que o
+  próprio produto serve como endereço da nota.
+- **`seguidoras`/`seguindo`**: das listas
+  (`users/followers`/`users/following`), com os handles
+  montados de `username` + `host` (conta local, sem
+  `host`, ganha o domínio da própria instância).
+- **`reposts`**: o `renoteCount` do note.
+  **`sumiu?`**: `notes/show` respondendo `NO_SUCH_NOTE`
+  é o sumiço. **`bloquear`**: `blocking/create`, com o
+  registro local do molde dos outros drivers.
+
+Os erros do driver leem o **código nomeado do produto**
+(`.error.code` do corpo JSON) além do status HTTP: é ele
+que distingue o `NO_SUCH_NOTE` do erro genérico, e o
+`FAILED_TO_RESOLVE_REMOTE_USER` da falha de rede.
+
+Duas trilhas do #10 ficam **fora** deste driver por
+desenho: quote post (T-QUOTE) e reação com emoji
+customizado (T-REA) — a coreografia usa a reação ❤️ e o
+renote puro; as trilhas têm tickets próprios na matriz.
+
+## Riscos nomeados do mapa (medidos ou a medir na rodada viva)
+
+- **R1 — federação desligada de nascença**: tratada no
+  provisionamento (o passo 6 acima): ligar, ler de volta,
+  morrer nomeado fora de `'all'`.
+- **R2 — sem diagnóstico de federação do produto**: a
+  afirmação do contexto conjunto se faz pela superfície
+  comum (a resolução da alice), não por comando do
+  produto. Se a resolução falhar, o diagnóstico impresso
+  é o erro do `users/show` — menos rico que o
+  `app:federation` do Pixelfed, e é o que a superfície
+  oferece.
+- **R3 — `trustProxy` atrás do Caddy**: o molde declara
+  a lista explicitamente; a rodada viva mede se o salto
+  Caddy→web se comporta (rate limit e IP de origem são os
+  consumidores da chave).
+- **R4 — como o par conta o EmojiReact**: o passo 6 da
+  coreografia manda um Like e a bia responde com
+  curtir=reagir; como o GoToSocial expõe a reação de
+  volta é medição da rodada viva, não deste filho.
+- **R5 — entrega assíncrona em processo único**: filas
+  no mesmo processo do servidor; a latência sob os tetos
+  declarados é desconhecido da rodada viva.
+- **R6 — peso estimado**: os tetos somam 2816 MiB da
+  estimativa do mapa (1,2–1,8 GiB); estouro medido volta
+  como decisão da Lumen.
+- **R7 — a frase antiga do corpo do #9**: decidida no
+  próprio #9 (Misskey como SUT contra o GtS fixo); este
+  documento a registra como superada.
+
+## Provas offline (sem contêiner)
+
+- `tests/misskey.sh` — a certificação do contrato do #4
+  (suíte `drivers/contrato/suite.sh`) nas três combinações
+  do molde: falso×misskey, misskey×falso, misskey×misskey,
+  contra `tests/stubs/misskey-curl.sh`.
+- `tests/misskey-driver.sh` — o driver contra o stub: a
+  declaração exata das 13 operações, a resolução pelo
+  `users/show` com `host`, o curtir como reação ❤️ e a
+  contagem pela soma do mapa, a mídia com o alt no
+  `comment`, o CW nativo, o vocabulário de erros nomeados
+  do produto, o sem-URL nomeado do contrato.
+- `tests/provisionar-misskey.sh` — o provisionamento
+  contra os stubs de docker e de curl: ordem estrutural,
+  preflights nomeados, pinos como dado, tetos somados na
+  classe pesada, a **guarda do R1** (o mundo com o
+  update-meta que não cola: a leitura de volta pega e a
+  morte é nomeada), a conta trancada morrendo nomeada, os
+  segredos fora de arquivo versionado, a idempotência, a
+  colheita conjunta e a afirmação pela resolução no
+  contexto conjunto (e a ausência dela fora dele).
+- O stub `tests/stubs/misskey-curl.sh` reproduz a
+  semântica **medida**: a API POST-JSON com o token no
+  corpo, a federação que nasce `'none'` na `meta`, o
+  token devolvido uma vez no `admin/accounts/create`, o
+  `users/show` que resolve e marca conhecida, o mapa de
+  reações como soma das curtidas, o `NO_SUCH_NOTE`
+  nomeado. O stub do docker ganha o ramo do serviço
+  `web` deste harness (as migrações são do boot da
+  imagem: nenhum one-off é chamado).
