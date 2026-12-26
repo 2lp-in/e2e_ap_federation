@@ -37,6 +37,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   varredura da implementação.
 
 ### Added
+- Misskey como SUT: harness e driver (#112,
+  filho A do #9) — `servidores/misskey/` com a
+  composição da 2026.12.0 (web Node processo
+  único, Postgres 18, Redis 7; pinos por versão
+  + digest conferidos no registro), CA da
+  bancada no processo web via
+  `NODE_EXTRA_CA_CERTS`, rede interna própria
+  selada e tetos somando 2816 MiB / 1,75 CPU
+  nos três serviços (3008 MiB com Caddy e
+  sonda, dentro do envelope pesado);
+  provisionamento determinístico com o bypass
+  oficial do wizard (`setupPassword` +
+  `admin/accounts/create`, que devolve o token
+  nativo), a bia pela mesma porta afirmada
+  aberta pelo `/api/i` e a guarda do R1 do
+  mapa: a federação nasce DESLIGADA no produto
+  (o default `none` da tabela `meta`), o
+  provisionamento liga com `admin/update-meta`,
+  lê de volta com `admin/meta` e morre nomeado
+  (`ERR_PROVISIONAMENTO_FEDERACAO`) fora de
+  `all`; no contexto conjunto, a colheita da
+  raiz precede a afirmação pela resolução da
+  alice (o molde do #106). O driver declara as
+  13 operações do contrato — as 13 com
+  superfície real nesta API POST JSON uniforme
+  (token no corpo, campo `i`): curtir é a
+  reação ❤️ (`notes/reactions/create`) e
+  `curtidas` é a soma do mapa `reactions`; o
+  CW é o campo nativo `cw` do `notes/create`;
+  a mídia sobe por `drive/files/create` com o
+  alt no `comment` do arquivo; a resolução
+  remota é o `users/show` com `host`, com o
+  `FAILED_TO_RESOLVE_REMOTE_USER` nomeado.
+  Provas: certificação verde nas 3 combinações
+  (9/9 passos em cada), suítes do driver e do
+  provisionamento verdes, as outras 19 suítes
+  sem regressão e mutação manual 7/7 nos
+  pontos críticos. A integração com o runner é
+  o filho B (#113); a rodada viva, despacho
+  posterior ao merge.
 - Pixelfed selecionável no runner (#83, filho B
   do #8): `E2E_SUT=pixelfed` no
   `runner/rodada.sh`, no molde dos filhos B do
