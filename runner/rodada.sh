@@ -68,6 +68,31 @@
 # significativa), nunca pela primeira cega, que no
 # stderr de driver é ruído de compose.
 #
+# E o pacote parcial do abort (correção do ticket
+# #104, da investigação do #103): até aqui, quem
+# morria no provisionamento saía pelo trap só com a
+# derrubada — o pacote ficava com o log do
+# provisionamento e um passos.jsonl vazio, e os logs
+# dos dois contêineres morriam com o down -v. Foi
+# assim que a tentativa 8 da rodada do Pixelfed
+# perdeu a linha de erro da autenticação federada no
+# log do GtS (a evidência que discrimina a causa do
+# 401 do fetch assinado: um texto por passo possível
+# da cadeia). Agora o trap de saída é o encerra:
+# antes de derrubar, e só se o fechamento não foi
+# tentado, ele colhe o abort — os logs dos dois
+# lados, os passos sem veredito como "não
+# executado", o corpus e um rodada.json parcial com
+# a marca da abortada e o erro nomeado, passado pela
+# mesma varredura de segredos do fechamento
+# (ofensor removido e registrado, nunca o valor). A
+# colheita nunca mascara o erro original: cada
+# parte é guardada, e o abort segue com o erro e o
+# código de saída dele. A tabela não ganha linha de
+# rodada abortada: ela resume quem rodou a
+# coreografia — a rodada morta é registrada pelo
+# pacote e pelos tickets.
+#
 # Configuração (ambiente):
 #   E2E_RUN_ID          obrigatório, o id da rodada
 #   E2E_SAIDA_DIR       onde os pacotes nascem
@@ -196,7 +221,16 @@ HANDLE_B=bia@tested.local
 # shellcheck source=../lib/esperar.sh
 . "$RAIZ/lib/esperar.sh"
 
+# o erro nomeado que abortou a rodada, quando houve
+# um (ticket #104): é ele que a colheita do abort
+# grava no pacote parcial — no passos.jsonl como
+# evidência dos passos não executados, no rodada.json
+# e no registro do abort. Sem erro nomeado (saída
+# por sinal, por exemplo), fica vazio e a colheita
+# registra a saída pelo código.
+ERRO_ABORTO=""
 erro() {
+  ERRO_ABORTO="$1: $2"
   printf '%s: %s\n' "$1" "$2" >&2
   exit 2
 }
@@ -400,21 +434,24 @@ EOF
   DRV_B=$PACOTE/bin/drv-b
 }
 
-varre_pacote() {
-  # varre_pacote: a segunda tranca do pacote sem
-  # segredo (ticket #37) — procura os valores dos
-  # tokens e das senhas da rodada, lidos dos .env dos
-  # dois harnesses, em TODOS os arquivos do pacote
-  # (logs, transcrição, corpus, rodada.json, wrappers,
-  # estado). Roda no fechamento, depois de todas as
-  # escritas do pacote e antes da linha da tabela — e
-  # lê os .env nos dois modos do runner: com
+pacote_ofensores() {
+  # pacote_ofensores: a busca da segunda tranca do
+  # pacote sem segredo (ticket #37) — procura os
+  # valores dos tokens e das senhas da rodada, lidos
+  # dos .env dos dois harnesses, em TODOS os arquivos
+  # do pacote (logs, transcrição, corpus, rodada.json,
+  # wrappers, estado) e imprime os arquivos
+  # ofensores, um por linha, ordenados e sem
+  # repetir; vazio = pacote limpo. Lê os .env nos
+  # dois modos do runner: com
   # E2E_PULAR_PROVISIONAMENTO o runner não monta
-  # wrapper nenhum, mas a transcrição de um driver que
-  # vaze continua sendo pacote, e o .env continua
-  # existindo. Achou qualquer valor: morre
-  # ERR_PACOTE_SEGREDO listando os arquivos ofensores
-  # — os valores, nunca.
+  # wrapper nenhum, mas a transcrição de um driver
+  # que vaze continua sendo pacote, e o .env continua
+  # existindo. A busca é uma só pros dois usos: o
+  # fechamento (varre_pacote, abaixo) morre nomeado
+  # com a lista; a colheita do abort (colhe_aborto,
+  # ticket #104) remove os arquivos da lista e
+  # registra a remoção.
   local ofensores="" chave valor achados
   for chave in E2E_GTS_TOKEN E2E_GTS_SENHA_ALICE; do
     valor=$(le_env "$GTS_DIR/.env" "$chave")
@@ -452,10 +489,23 @@ varre_pacote() {
     [ -n "$achados" ] && ofensores="$ofensores$achados
 "
   done
+  # a lista dos ofensores, uma vez cada, sem os
+  # valores: um por linha, ordenada
   if [ -n "$ofensores" ]; then
-    # lista os ofensores uma vez cada, sem os valores
-    local lista
-    lista=$(printf '%s' "$ofensores" | sort -u | tr '\n' ' ')
+    printf '%s' "$ofensores" | sort -u
+  fi
+}
+
+varre_pacote() {
+  # varre_pacote: a segunda tranca no fechamento
+  # (ticket #37) — roda depois de todas as escritas
+  # do pacote e antes da linha da tabela; a busca é
+  # a do pacote_ofensores, e achou qualquer valor:
+  # morre ERR_PACOTE_SEGREDO listando os arquivos
+  # ofensores — os valores, nunca.
+  local lista
+  lista=$(pacote_ofensores | tr '\n' ' ')
+  if [ -n "$lista" ]; then
     erro ERR_PACOTE_SEGREDO \
       "o pacote da rodada $RUN_ID contém valor de token/senha da rodada nos arquivos: $lista— pacote com segredo não se anexa nem se referencia: o fechamento foi recusado antes da linha da tabela"
   fi
@@ -799,6 +849,20 @@ passo9() {
 # passo 10 — quem morreu foi a rodada, não a limpeza).
 SUBIU=0
 DERRUBADO=0
+# FECHANDO: o fechamento do pacote foi tentado
+# (fecha_pacote entrou) — é a marca que separa o
+# caminho normal do caminho do abort no trap de
+# saída (encerra, ticket #104): quem entrou em
+# fecha_pacote fecha (ou morre nomeado) por ele, e
+# a colheita do abort não reescreve pacote fechado
+# nem pacote recusado pela varredura.
+FECHANDO=0
+# LOGS_COLETADOS: os logs dos dois lados já foram
+# coletados (coleta_logs) — a colheita do abort não
+# coleta duas vezes: depois da derrubada do passo
+# 10, recoletar escreveria o erro do compose por
+# cima do log bom.
+LOGS_COLETADOS=0
 derruba() {
   [ "$SUBIU" = "1" ] || return 0
   [ "$DERRUBADO" = "0" ] || return 0
@@ -827,6 +891,7 @@ coleta_logs() {
   # tem log, e os logs do pacote da rodada inaugural
   # na main 29887a7 saíram com 0 bytes. A ordem
   # estrutural é coletar → derrubar.
+  LOGS_COLETADOS=1
   docker compose -f "$GTS_DIR/compose.yaml" logs \
     >"$PACOTE/logs/gotosocial.log" 2>&1 || true
   docker compose -f "$SUT_DIR/compose.yaml" logs \
@@ -854,10 +919,146 @@ passo10() {
 }
 
 # ----------------------------------------------------------------
+# A colheita do abort (ticket #104)
+# ----------------------------------------------------------------
+# Quem morre antes do fechamento — o caso medido é o
+# abort do provisionamento — não passava pelo passo
+# 10 nem pelo fecha_pacote: o pacote ficava com o log
+# do provisionamento e um passos.jsonl vazio, e os
+# logs dos dois contêineres morriam com o down -v do
+# trap. A colheita monta o pacote parcial ANTES da
+# derrubada, com o que houver: os logs dos dois
+# lados, os passos sem veredito como "não
+# executado", o corpus renderizado e um rodada.json
+# parcial com a marca da abortada e o erro nomeado —
+# no mesmo formato e no mesmo lugar dos pacotes
+# normais. E passa pela mesma varredura de segredos
+# do fechamento (pacote parcial também se anexa a
+# ticket): ofensor é removido e a remoção
+# registrada. A colheita NUNCA mascara o erro
+# original: cada parte é guardada (|| true) e a
+# função devolve sempre 0 — se ela falhar, o abort
+# segue com o erro e o código de saída dele, e a
+# falha fica no pacote (o log que o compose não
+# serviu carrega o erro dele no lugar do conteúdo).
+colhe_aborto() {
+  local rc=$1
+  local erro_txt=${ERRO_ABORTO:-"saída prematura (código $rc) sem erro nomeado"}
+  # (1) os logs dos dois lados, antes da derrubada —
+  # e uma vez só: quem o passo 10 já coletou não é
+  # coletado de novo (o projeto já desceu, e a
+  # recoleta escreveria o erro do compose por cima
+  # do log bom)
+  if [ "$LOGS_COLETADOS" != "1" ]; then
+    coleta_logs || true
+  fi
+  # (2) os passos sem veredito: não executados, com
+  # a evidência nomeando o erro que abortou — o
+  # passo 10 inclusive: a derrubada estrutural do
+  # trap não é o passo 10 executado, e é o veredito
+  # nomeado que guarda a distinção
+  local i
+  for i in 0 1 2 3 4 5 6 7 8 9 10; do
+    if [ -z "${VEREDITOS[$i]:-}" ]; then
+      registra "$i" "" "" 0 "não executado" \
+        "a rodada abortou antes deste passo: $erro_txt" \
+        || true
+    fi
+  done
+  # (3) o corpus, na mesma renderização do
+  # fechamento
+  local arq nome
+  for arq in "$CORPUS_DIR"/P*.txt; do
+    nome=$(basename "$arq")
+    sed "s/{{run_id}}/$RUN_ID/g" "$arq" \
+      >"$PACOTE/corpus/$nome" || true
+  done
+  # (4) o rodada.json parcial: os campos do formato
+  # do fechamento, mais a marca da abortada, o erro
+  # nomeado e a contagem de não executados
+  local passa=0 falha=0 ns=0 nex=0 v
+  for v in "${VEREDITOS[@]}"; do
+    case $v in
+      passa) passa=$((passa + 1)) ;;
+      falha) falha=$((falha + 1)) ;;
+      "não executado") nex=$((nex + 1)) ;;
+      *) ns=$((ns + 1)) ;;
+    esac
+  done
+  jq -n \
+    --arg run_id "$RUN_ID" \
+    --arg inicio "$INICIO" --arg fim "$(date -Iseconds)" \
+    --arg ts_nome "${E2E_TEST_SERVER_NOME:-GoToSocial}" \
+    --arg ts_versao "${E2E_TEST_SERVER_VERSAO:-$(versao_gts)}" \
+    --arg sut_nome "${E2E_SUT_NOME:-$SUT_NOME_PADRAO}" \
+    --arg sut_versao "${E2E_SUT_VERSAO:-$(versao_sut)}" \
+    --arg erro "$erro_txt" \
+    --argjson passa "$passa" --argjson falha "$falha" \
+    --argjson nao_suportado "$ns" \
+    --argjson nao_executado "$nex" \
+    '{run_id: $run_id, inicio: $inicio, fim: $fim,
+      estagio: "R",
+      test_server: {software: $ts_nome, versao: $ts_versao},
+      sut: {software: $sut_nome, versao: $sut_versao},
+      abortada: true, erro: $erro,
+      passos: {passa: $passa, falha: $falha,
+        nao_suportado: $nao_suportado,
+        nao_executado: $nao_executado}}' \
+    >"$PACOTE/rodada.json" || true
+  # (5) a varredura do pacote parcial: ofensor é
+  # removido e a remoção registrada — os valores,
+  # nunca
+  local ofensores nota="" ofensor
+  ofensores=$(pacote_ofensores || true)
+  if [ -n "$ofensores" ]; then
+    printf '%s\n' "$ofensores" | while IFS= read -r ofensor; do
+      [ -n "$ofensor" ] && rm -f "$ofensor" || true
+    done
+    nota=$(printf '%s' "$ofensores" | tr '\n' ' ')
+  fi
+  # (6) o registro do abort, por último: o erro
+  # nomeado e a nota da varredura. Ele nasce DEPOIS
+  # da varredura e não é varrido — por construção,
+  # como os wrappers do ticket #37: o conteúdo é o
+  # erro nomeado e nomes de arquivo, nunca valores
+  {
+    printf 'rodada %s abortada: %s\n' "$RUN_ID" "$erro_txt"
+    if [ -n "$nota" ]; then
+      printf 'varredura do pacote parcial: arquivos removidos por conter valor de token/senha da rodada: %s\n' \
+        "$nota"
+    fi
+  } >"$PACOTE/logs/aborto.log" || true
+  return 0
+}
+
+encerra() {
+  # encerra: o trap de saída da rodada com subida —
+  # a colheita do abort (colhe_aborto, ticket #104)
+  # ANTES da derrubada estrutural (derruba, ticket
+  # #39), e só quando o fechamento não foi tentado:
+  # quem entrou em fecha_pacote fecha (ou morre
+  # nomeado) por ele, e a colheita não reescreve
+  # pacote fechado nem pacote recusado pela
+  # varredura. Como a derruba, o encerra limpa e
+  # colhe — nunca julga: devolve sempre 0, e o
+  # código de saída original da rodada é o que vale.
+  local rc=$?
+  if [ "$SUBIU" = "1" ] && [ "$FECHANDO" != "1" ]; then
+    colhe_aborto "$rc" || true
+  fi
+  derruba
+  return 0
+}
+
+# ----------------------------------------------------------------
 # O pacote e a tabela
 # ----------------------------------------------------------------
 
 fecha_pacote() {
+  # o fechamento foi tentado: desta linha em diante,
+  # o pacote é dele — a colheita do abort (encerra,
+  # ticket #104) não roda mais nesta saída
+  FECHANDO=1
   local fim=$1
   # os logs do pacote NÃO são coletados aqui: a
   # coleta é do passo 10, antes da derrubada
@@ -985,11 +1186,13 @@ else
   # a subida vai começar: a derrubada vira obrigação
   # estrutural desta saída em diante (ticket #39) —
   # trap de saída, com INT/TERM traduzidos pra saída
-  # pra o trap valer também pra sinal. No modo
-  # E2E_PULAR_PROVISIONAMENTO o runner não sobe nada,
-  # então não arma trap nenhum.
+  # pra o trap valer também pra sinal. O trap é o
+  # encerra: a colheita do abort (ticket #104) antes
+  # da derrubada, quando o fechamento não foi
+  # tentado. No modo E2E_PULAR_PROVISIONAMENTO o
+  # runner não sobe nada, então não arma trap nenhum.
   SUBIU=1
-  trap derruba EXIT
+  trap encerra EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   provisiona

@@ -1872,7 +1872,8 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
   EV10=$(jq -r 'select(.passo == 10) | .evidencia' "$PACOTE/passos.jsonl")
   case $EV10 in
     *ERR_BANCADA_PROVISIONAMENTO*)
-      ok "aborto: a evidência dos passos nomeia o erro que abortou" ;;
+      ok "aborto: a evidência dos passos nomeia o erro que abortou"
+      ;;
     *) falha "aborto: evidência do passo 10: $EV10" ;;
   esac
 else
@@ -1909,7 +1910,8 @@ if [ -f "$PACOTE/rodada.json" ]; then
   ERRO16=$(jq -r .erro "$PACOTE/rodada.json")
   case $ERRO16 in
     *ERR_BANCADA_PROVISIONAMENTO*)
-      ok "aborto: o rodada.json carrega o erro nomeado" ;;
+      ok "aborto: o rodada.json carrega o erro nomeado"
+      ;;
     *) falha "aborto: erro do rodada.json: $ERRO16" ;;
   esac
 else
