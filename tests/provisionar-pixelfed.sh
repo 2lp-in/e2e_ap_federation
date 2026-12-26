@@ -182,8 +182,20 @@
 #     CANÔNICA (a CA extra como arquivo plano solto,
 #     a presunção que esta suíte mesma usava) morre
 #     ERR_PROVISIONAMENTO_CONFIANCA nomeado antes do
-#     diagnóstico: fora da posição canônica, a
-#     fiação do par não é derivável.
+#     diagnóstico, SEM append no arquivo plano e SEM
+#     restart: fora da posição canônica, a fiação do
+#     par não é derivável — e a guarda é a recusa,
+#     não o improviso sobre caminho derivado de
+#     forma errada. Mutação manual nos pontos
+#     críticos: 5/5 mortos (o append removido; o
+#     restart removido; a espera do boot removida; a
+#     guarda de presença invertida; a guarda de
+#     forma removida — esta última só morre pelas
+#     asserções de ausência de efeito colateral do
+#     mundo da forma: sem a guarda, a morte segue
+#     nomeada pelo boot, mas o append no arquivo
+#     plano e o restart já aconteceram); controle
+#     verde.
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
@@ -1290,12 +1302,18 @@ OUT=$(env PATH="$TMP/bin:$PATH" \
   E2E_ESPERA_INTERVALO=0.2 \
   E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
   bash "$PROV" 2>"$TMP/prov-forma.err") && RC=0 || RC=$?
+LINHA_RAIZ_FORMA=$(sed -n '2p' \
+  "$TMP/harness-forma/.bancada/ca-raiz.crt" 2>/dev/null)
 if [ "$RC" -eq 2 ] \
   && grep -q 'ERR_PROVISIONAMENTO_CONFIANCA' \
     "$TMP/prov-forma.err" \
   && ! grep -q 'app:federation' \
-    "$TMP/rede-forma/docker.log"; then
-  ok "CA extra fora da posição canônica (arquivo plano) morre ERR_PROVISIONAMENTO_CONFIANCA antes do diagnóstico — a fiação do par não é derivável da forma presumida"
+    "$TMP/rede-forma/docker.log" \
+  && ! grep -q '^seq restart gotosocial$' \
+    "$TMP/rede-forma/docker.log" \
+  && [ -n "$LINHA_RAIZ_FORMA" ] \
+  && ! grep -qF "$LINHA_RAIZ_FORMA" "$TMP/ca-extra.crt"; then
+  ok "CA extra fora da posição canônica (arquivo plano) morre ERR_PROVISIONAMENTO_CONFIANCA antes do diagnóstico, sem append e sem restart — a fiação do par não é derivável da forma presumida"
 else
   falha "forma da CA extra (rc=$RC): $OUT / $(cat "$TMP/prov-forma.err")"
 fi
