@@ -59,6 +59,22 @@
 #       parcial remove os arquivos ofensores e
 #       registra a remoção, sem o valor).
 #
+# A mutação da ph7 do #104 (manual, sobre o
+# runner/rodada.sh): 5/5 mortos — sem a chamada da
+# colheita no encerra (15 falhas: o pacote parcial
+# some, a família inteira do vermelho da ph4); o
+# encerra saindo 0 por cima do abort (4 falhas: as
+# afirmações da saída 2 original — a colheita não
+# mascara o erro); a derrubada antes da colheita
+# (1: a ordem logs×down da configuração 16); a
+# colheita sem a varredura (3: a rodada do log
+# vazado); e o fecha_pacote sem a marca FECHANDO
+# (1: a afirmação do caminho feliz na configuração
+# 3, que nasceu da análise desta mutação — sem a
+# marca, o trap reescrevia o pacote fechado como
+# pacote de abort). Controle verde: 235
+# verificações, 0 falhas.
+#
 # E as duas configurações do archelon (ticket #50,
 # filho B do #19), o segundo SUT selecionável:
 #   8. gotosocial × archelon sem provisionamento —
@@ -535,6 +551,13 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
   NDOWNS3=$(grep -c 'seq down$' "$T3/rede/docker.log" || true)
   confere "canário: a derrubada rodou uma vez só (down -v ×2)" \
     "$NDOWNS3" "2"
+  # e o pacote fechado NÃO é reescrito pela
+  # colheita do abort (ticket #104): o rodada.json
+  # do caminho feliz não carrega a marca da
+  # abortada — quem entrou em fecha_pacote fecha
+  # por ele, e no trap só resta a derrubada (no-op)
+  confere "canário: o rodada.json do caminho feliz não é pacote de abort" \
+    "$(jq -r .abortada "$PACOTE/rodada.json")" "null"
   # e na ordem do ticket #41: o Trama desce antes do
   # GoToSocial — quem usa a rede externa sai antes
   # de quem a possui, senão a rede fica órfã (a
