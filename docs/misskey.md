@@ -160,6 +160,22 @@ harnesses:
 - Volumes nomeados: `dados-banco` (o Postgres),
   `dados-redis` e `arquivos` (a mídia do drive, montada em
   `/misskey/files`).
+- O **ponto de montagem do volume do Postgres é função
+  da major pinada da imagem**: até a 17, os dados moram
+  em `/var/lib/postgresql/data`; **da 18 em diante, a
+  imagem reorganiza o layout** (o `PGDATA` passa a viver
+  sob `/var/lib/postgresql/<major>/data`) e o volume
+  cobre o pai, `/var/lib/postgresql` — montar no ponto
+  antigo faz o entrypoint da 18 abortar antes de
+  inicializar o banco. Medido na **tentativa 2 da rodada
+  viva (ticket #118)**: o provisionamento inteiro a
+  montante verde (a correção do #116 provada ao vivo) e
+  o serviço `db` saindo com código 1 por esta causa. A
+  suíte de provisionamento **afirma o ponto contra a
+  major lida do próprio compose** — pino e ponto de
+  montagem leem da mesma fonte, pra um bump de major
+  sem o ajuste correspondente nascer vermelho, e não
+  verde silencioso na próxima rodada viva.
 - A config gerada (`.config/default.yml`) e o
   `.config/docker.env` do Postgres nascem do
   provisionamento, fora de versionamento (o `.gitignore`
