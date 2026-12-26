@@ -524,6 +524,114 @@ afirmar pelo silêncio); e remendar o produto (o
 harness configura o ambiente do SUT, nunca o
 código dele — a régua de todos os harnesses).
 
+## A colheita conjunta chega antes da afirmação: a raiz do SUT na loja do GtS (ticket #106)
+
+A tentativa 8 provou a correção do #101 item a
+item — DNS ok, `validateUrl` ok, HTTPS alcançável
+ok (a CA pelo ini funcionou), WebFinger ok — e
+morreu no item seguinte do diagnóstico: **a busca
+do ator, assinada e sem assinatura, HTTP 401 nas
+duas**. A investigação do **#103** confinou a falha
+a três passos da autenticação federada do GtS, cada
+um com um texto de erro próprio no log dele; a
+tentativa 9, com a colheita de logs do abort do
+**#104**, capturou a linha discriminante: é o
+**primeiro passo, a busca da chave pública**. Pra
+verificar a assinatura do Pixelfed, o GtS
+desreferencia `https://tested.local/i/actor#main-key`
+— e a verificação TLS falha:
+`certificate signed by unknown authority`, com
+`ECDSA verification failure` contra a candidata
+`Caddy Local Authority - 2026 ECC Root`. A
+candidata é a raiz do **próprio** harness do GtS:
+toda CA local do Caddy tem o mesmo nome de emissor,
+mas cada harness gera a sua chave — no instante da
+busca, a loja do daemon só contém a raiz dele. O
+401 sem assinatura é o GtS exigindo fetch assinado:
+correto por desenho, não é falha.
+
+A causa é de **ordem na fiação conjunta**. A
+confiança do GtS no certificado de um SUT existe
+nesta bancada por um mecanismo só: a **colheita do
+runner** — depois que o provisionamento do SUT
+volta, o runner anexa a raiz do SUT ao arquivo de
+confiança do daemon (`/ca-bancada/ca-raiz.crt`, o
+`SSL_CERT_FILE` dele, montado como diretório),
+reinicia o GtS e espera o boot conjunto
+(`GTS_REINICIO_CONJUNTO`). Foi assim que archelon
+e Mastodon federaram 11/0/0: a direção GtS→SUT só
+era exercida na coreografia, que roda depois da
+colheita. O Pixelfed é o primeiro SUT cujo
+**provisionamento** afirma a federação contra o
+par (a guarda do #101) — e a afirmação roda *antes*
+da colheita, exercitando a direção GtS→Pixelfed
+que ainda não tem confiança entregue. A afirmação
+morre, o provisionamento aborta, e a colheita
+nunca é alcançada: é a imagem espelhada do #101 —
+lá, a saída do Pixelfed não confiava no lado do
+GtS; aqui, o GtS não confia no lado do Pixelfed, e
+o elo que falta é o mesmo mecanismo, consumido
+mais cedo.
+
+A correção é a **colheita análoga, no ponto em que
+ela é consumida** — o runner não muda (a colheita
+dele segue canônica e vira no-op pro Pixelfed,
+pela guarda de presença que ele já tem). No
+contexto conjunto, **antes** de afirmar a
+federação, o provisionamento do Pixelfed entrega
+a própria raiz à loja do par, na forma medida do
+runner:
+
+1. **A CA extra é o endereço da loja do par**: o
+   runner a passa como
+   `<harness do GtS>/.bancada/ca-raiz.crt` — o
+   próprio arquivo de confiança do daemon. É dessa
+   posição canônica que se derivam o compose e o
+   wrapper da sonda do par. Fora dessa forma, ou
+   com o arquivo ausente, a fiação não é derivável:
+   a morte é `ERR_PROVISIONAMENTO_CONFIANCA`,
+   nomeada, antes de qualquer diagnóstico — nunca
+   tolerância silenciosa. (A suíte usava a CA extra
+   como um arquivo plano solto: é a presunção que
+   escondia este elo inteiro, e ela passa a ser a
+   deriva que a guarda nomeia.)
+2. **Presença antes de append**: se a raiz deste
+   harness já consta do arquivo do par (a mesma
+   guarda do runner, pela 2ª linha do PEM), nada se
+   faz — corrida repetida não anexa nem reinicia de
+   novo. Ausente, ela é anexada.
+3. **Quem reinicia paga a espera**: com append, o
+   daemon é reiniciado pelo compose dele
+   (`docker compose -f <harness do GtS>/compose.yaml
+   restart gotosocial`, a forma do runner) e o boot
+   conjunto é esperado pela mesma sonda
+   (`GTS_REINICIO_CONJUNTO`: `GET /api/v1/instance`
+   pelo wrapper da sonda do harness do GtS) — a
+   lição do #45, de novo: restart sem espera é o
+   passo seguinte batendo num daemon ainda subindo.
+4. **Falha nomeada em qualquer passo** — forma,
+   append, restart ou boot — é
+   `ERR_PROVISIONAMENTO_CONFIANCA`, antes de o
+   diagnóstico rodar: afirmar a federação contra um
+   par cuja confiança não foi entregue é repetir a
+   tentativa 9 com outro nome.
+
+**Alternativas recusadas, nomeadas:** desligar ou
+relaxar a verificação TLS do GtS (a bancada tem CA
+própria justamente pra verificar; e o daemon é a
+contraparte fixa de todas as rodadas — afrouxá-lo
+desenharia errado o test server); tirar a
+afirmação do provisionamento e afirmá-la no runner
+depois da colheita dele (quebra o desenho do #101:
+a afirmação é do provisionamento, e o SUT sozinho
+continua sem afirmar nada — o que muda é a
+confiança estar entregue quando ela roda); fatiar
+o provisionamento do SUT em duas fases no runner
+pra intercalar a colheita (mexe no contrato de
+todos os SUTs por um consumo que é só deste); e
+presumir a entrega sem a sonda de boot (é o silêncio
+que a bancada já pagou no #45).
+
 ## Tetos e janela
 
 O Pixelfed é **classe pesada** (teto da rodada de 3072 MiB /
@@ -926,7 +1034,7 @@ E2E_SUT=pixelfed E2E_RUN_ID=<id-da-rodada> \
   merge do #86, e o veredito offline é a promessa do
   instrumento, não a prova viva.
 
-## Pendência nomeada: a rodada viva (tentativa 8, pós-#101)
+## Pendência nomeada: a rodada viva (tentativa 10, pós-#106)
 
 A tentativa 1 da rodada viva (veículo tulipa-infra#475)
 abortou no provisionamento: a migration do Pulse contra
@@ -978,8 +1086,28 @@ bancada — e o produto engole a exceção em silêncio.
 Corrigido no **#101**: a CA chega ao PHP também pelo
 ini da bancada, e o provisionamento afirma a
 federação de saída pelo diagnóstico oficial do
-produto. A tentativa 8 é a pendência que resta:
-veículo tulipa-infra#475, pós-merge do #101. O
+produto. A **tentativa 8 avançou até a afirmação e
+provou o #101 item a item** — DNS, validação, HTTPS
+e WebFinger verdes no diagnóstico — e morreu no item
+seguinte: a busca do ator, 401 assinada e sem
+assinatura, e a rodada abortou no provisionamento
+sem pacote (a evidência morava no log do GtS, que o
+abort não recolhia). A investigação do **#103**
+confinou a falha a três passos da autenticação
+federada do GtS e nomeou o gap de instrumento; a
+decisão foi colher os logs no abort antes de rodar
+de novo — corrigido no **#104** (o pacote parcial do
+abort). A **tentativa 9**, já com a colheita, trouxe
+a linha discriminante no pacote parcial: a busca da
+chave pública do Pixelfed pelo GtS morre na
+verificação TLS, porque a loja do daemon ainda não
+tem a raiz deste harness quando a afirmação roda — a
+colheita conjunta do runner chega depois do
+provisionamento, e a afirmação a consome durante. O
+achado e a correção são a seção «A colheita conjunta
+chega antes da afirmação», ticket **#106**. A
+tentativa 10 é a pendência que resta: veículo
+tulipa-infra#475, pós-merge do #106. O
 placar e a linha da tabela de interoperabilidade
 nascem do pacote da rodada, nunca desta documentação.
 
