@@ -203,10 +203,14 @@ garante_modo() {
 }
 
 # ----------------------------------------------------------------
-# Preflight: os pinos, a rede, o compose e o molde —
-# tudo nomeado, tudo antes de gerar segredo ou subir
+# Preflight: os pinos, a rede e o molde — tudo
+# nomeado, tudo antes de gerar segredo ou subir
 # qualquer coisa (a árvore incompleta e o pino vazio
-# morrem aqui, não no meio da rodada: tickets #20/#37)
+# morrem aqui, não no meio da rodada: tickets #20/#37).
+# A validação do compose NÃO mora aqui: ela depende
+# do .config/docker.env que a geração da config
+# produz, e roda como passo 2b, logo depois dela
+# (ticket #116).
 # ----------------------------------------------------------------
 
 if [ -z "$VERSAO" ] \
@@ -255,8 +259,6 @@ if ! docker network inspect bancada-gotosocial_bancada \
   >/dev/null 2>&1; then
   erro ERR_PROVISIONAMENTO_REDE "a rede bancada-gotosocial_bancada não existe: o harness do GoToSocial (o dono) ainda não subiu"
 fi
-compose config -q >/dev/null 2>&1 \
-  || erro ERR_PROVISIONAMENTO "compose inválido em $DIR/compose.yaml"
 if [ ! -f "$DIR/default.yml.molde" ]; then
   erro ERR_PROVISIONAMENTO_CONFIG "o molde da config (default.yml.molde) não está em $DIR: harness incompleto"
 fi
@@ -343,6 +345,25 @@ garante_modo "$DIR/.config/default.yml" 600
 } >"$DIR/.config/docker.env"
 garante_modo "$DIR/.config/docker.env" 600
 printf 'config gerada do molde (.config/default.yml e .config/docker.env, modo 600)\n'
+
+# ----------------------------------------------------------------
+# Passo 2b: a validação do compose, com o
+# .config/docker.env já gerado. É o único preflight
+# cuja superfície (o compose real) lê um artefato que
+# o próprio provisionamento gera: o compose declara
+# env_file: .config/docker.env e o compose config
+# resolve o env_file na validação — rodar antes da
+# geração aborta "env file not found" com o compose
+# válido (medido ao vivo na tentativa 1 da rodada
+# viva, ticket #116). Preflight que depende de
+# artefato gerado roda DEPOIS da geração desse
+# artefato; a morte segue nomeada
+# ERR_PROVISIONAMENTO e segue antes de qualquer
+# contêiner.
+# ----------------------------------------------------------------
+
+compose config -q >/dev/null 2>&1 \
+  || erro ERR_PROVISIONAMENTO "compose inválido em $DIR/compose.yaml"
 
 # ----------------------------------------------------------------
 # Caddy e a CA deste harness (a raiz nasce assíncrona
