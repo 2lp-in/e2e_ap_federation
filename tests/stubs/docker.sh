@@ -3,7 +3,11 @@
 # provisionamento (servidores/gotosocial/provisionar.sh).
 # Simula só o que o provisionamento chama:
 #
-#   docker compose up -d | down -v | config   → sucesso seco
+#   docker compose up -d | down -v   → sucesso seco
+#   docker compose config   → sucesso, MAS resolve os
+#       env_file do compose como o binário real: arquivo
+#       referenciado ausente é abort "env file not found"
+#       (a superfície medida do ticket #116)
 #   docker compose cp <servico>:<caminho> <destino>
 #     → escreve no destino uma raiz de CA de mentira (é o
 #       que o provisionamento extrai do Caddy, ticket #20)
@@ -923,7 +927,72 @@ case "${1:-}" in
     fi
     exit 0
     ;;
-  config | ps)
+  ps)
+    exit 0
+    ;;
+  config)
+    # o compose REAL resolve os env_file declarados
+    # no compose na hora da validação: arquivo
+    # referenciado que ainda não existe é abort com
+    # "env file not found", mesmo com o compose
+    # válido (medido ao vivo na tentativa 1 da
+    # rodada viva do Misskey, ticket #116 — o
+    # provisionamento rodava este preflight ANTES de
+    # gerar o .config/docker.env que o compose
+    # declara). Sucesso seco aqui escondia a
+    # dependência; o stub reproduz a superfície
+    # medida: env_file ausente é config recusado.
+    if [ -n "$ARQ_COMPOSE" ] && [ -f "$ARQ_COMPOSE" ]; then
+      DIR_COMPOSE=$(dirname "$ARQ_COMPOSE")
+      ALVOS_ENV=$(awk '
+        function indent(s,   n) {
+          n = match(s, /[^[:space:]]/)
+          return n ? n - 1 : length(s)
+        }
+        {
+          line = $0
+          if (dentro) {
+            if (line ~ /^[[:space:]]*$/) next
+            if (indent(line) <= ind_env) {
+              dentro = 0
+            } else if (line ~ /^[[:space:]]*-[[:space:]]*/) {
+              v = line
+              sub(/^[[:space:]]*-[[:space:]]*/, "", v)
+              sub(/[[:space:]]+$/, "", v)
+              print v
+              next
+            } else {
+              dentro = 0
+            }
+          }
+          if (line ~ /^[[:space:]]*env_file:/) {
+            resto = line
+            sub(/^[[:space:]]*env_file:[[:space:]]*/, "", resto)
+            sub(/[[:space:]]+$/, "", resto)
+            if (resto != "") {
+              print resto
+            } else {
+              dentro = 1
+              ind_env = indent(line)
+            }
+          }
+        }
+      ' "$ARQ_COMPOSE")
+      while IFS= read -r envf; do
+        [ -n "$envf" ] || continue
+        case $envf in
+          /*) alvo=$envf ;;
+          *) alvo=$DIR_COMPOSE/$envf ;;
+        esac
+        if [ ! -f "$alvo" ]; then
+          printf 'env file %s not found: stat %s: no such file or directory\n' \
+            "$alvo" "$alvo" >&2
+          exit 1
+        fi
+      done <<FIM_ENV
+$ALVOS_ENV
+FIM_ENV
+    fi
     exit 0
     ;;
   cp)
