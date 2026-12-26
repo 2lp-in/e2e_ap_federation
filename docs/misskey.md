@@ -188,12 +188,29 @@ Determinístico, sem UI, na ordem estrutural que a suíte
    pino malformado ou divergente entre `.env` e compose,
    rede da bancada com nome divergente ou ausente, compose
    sem a rede canônica, harness copiado sem a âncora da
-   árvore, molde da config ausente.
+   árvore, molde da config ausente. **Uma exceção de
+   ordem, medida na tentativa 1 da rodada viva (ticket
+   #116)**: a validação do compose (`compose config -q`)
+   **não** mora neste bloco — o compose declara
+   `env_file: .config/docker.env`, e o `compose config`
+   resolve o `env_file` na hora: sem o arquivo, aborta
+   com "env file not found" mesmo com o compose válido.
+   Preflight que depende de artefato gerado roda
+   **depois** da geração desse artefato — a validação do
+   compose é o passo 2b abaixo, ainda nomeada
+   (`ERR_PROVISIONAMENTO`), ainda antes de qualquer
+   contêiner.
 2. **Segredos gerados no host**, antes do boot: a senha do
    Postgres e o `setupPassword` entram no `.env` (modo
    600) se faltarem — idempotente, nunca regenerados por
    cima. Deles nascem o `.config/docker.env` e o
    `.config/default.yml` gerados.
+2b. **A validação do compose**, com o `.config/docker.env`
+   já gerado: `compose config -q`, morte
+   `ERR_PROVISIONAMENTO` se o compose não valida. É aqui
+   — e não no bloco dos preflights — porque é o único
+   preflight cuja superfície (o compose real) lê um
+   artefato que o próprio provisionamento gera.
 3. Sobe o Caddy, extrai a CA sob espera nomeada
    (`MISSKEY_CA`), monta o bundle conjunto (a raiz própria
    + a CA extra do runner, quando presente) e gera o

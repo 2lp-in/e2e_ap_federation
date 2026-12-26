@@ -235,6 +235,26 @@ else
   falha "ordem estrutural: up1=$N_UP1 cp=$N_CP up2=$N_UP2 raiz=$N_RAIZ upmeta=$N_UPMETA meta=$N_META bia=$N_BIA"
 fi
 
+# a ordem geração-do-env × preflight-do-compose, no
+# FONTE do provisionamento (a classe do ticket #116,
+# medida na tentativa 1 da rodada viva): o compose
+# declara env_file: .config/docker.env e o compose
+# config RESOLVE o env_file na validação — rodar o
+# preflight antes da geração é abort "env file not
+# found" no mundo real, com o compose válido. O stub
+# do docker agora reproduz a dependência (a corrida
+# feliz acima morre no preflight se a ordem regredir)
+# e esta afirmação nomeia a ordem no fonte: preflight
+# que depende de artefato gerado roda DEPOIS da
+# geração desse artefato.
+N_ENV=$(linha "$PROV" '>"$DIR/.config/docker.env"')
+N_CFG=$(linha "$PROV" 'compose config -q')
+if [ "$N_ENV" -gt 0 ] && [ "$N_CFG" -gt "$N_ENV" ]; then
+  ok "ordem no fonte: a geração do .config/docker.env precede a validação do compose (o preflight que depende do artefato gerado)"
+else
+  falha "ordem geração×preflight: env=$N_ENV config=$N_CFG (o compose config resolve o env_file — ticket #116)"
+fi
+
 # a colheita conjunta ANTES da afirmação (o molde
 # do #106): a raiz DESTE harness consta do arquivo
 # do par ao fim da corrida, e o restart do daemon
