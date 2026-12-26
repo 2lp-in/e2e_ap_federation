@@ -146,6 +146,44 @@
 #     do check trocado no jq; o stub servindo ok
 #     com a deriva ligada; a chamada sem o
 #     --only=remote); controle verde.
+#   - a COLHEITA CONJUNTA ANTES DA AFIRMAÇÃO
+#     (#106): a tentativa 8 provou o #101 e morreu
+#     na busca do ator (401 nas duas formas); a
+#     discriminação do #103, capturada na tentativa
+#     9 pelo pacote parcial do #104, mostrou a busca
+#     da chave pública morrendo na verificação TLS
+#     — a loja do GtS só tinha a raiz dele quando a
+#     afirmação rodou, porque a colheita do runner
+#     (anexar a raiz do SUT + restart + espera do
+#     boot) só acontece DEPOIS do provisionamento, e
+#     a afirmação a consome DURANTE. A correção é a
+#     colheita análoga no ponto do consumo: no
+#     contexto conjunto, antes de afirmar, o
+#     provisionamento anexa a própria raiz ao
+#     arquivo de confiança do par (a CA extra É esse
+#     arquivo, na posição canônica que o runner
+#     passa), reinicia o daemon dele e espera o
+#     boot conjunto pela sonda dele. Esta suíte
+#     entrega a CA extra NA FORMA MEDIDA — um
+#     harness do GtS de mentira, com a raiz em
+#     .bancada/ca-raiz.crt, o compose e o wrapper da
+#     sonda despachando pro stub da API do GtS — e
+#     afirma: a raiz do SUT consta do arquivo do par
+#     ao fim da corrida feliz, o restart da colheita
+#     PRECEDE o app:federation na sequência, e a
+#     segunda corrida não reinicia de novo (a
+#     presença pula a colheita). Dois mundos de
+#     deriva: o par MUDO (o wrapper do GtS nunca
+#     devolve 200 na sonda do boot) morre
+#     ERR_PROVISIONAMENTO_CONFIANCA com o
+#     diagnóstico sem rodar — e a raiz JÁ anexada no
+#     arquivo dele, que é o que discrimina a morte
+#     como da espera, não do append; e a FORMA NÃO
+#     CANÔNICA (a CA extra como arquivo plano solto,
+#     a presunção que esta suíte mesma usava) morre
+#     ERR_PROVISIONAMENTO_CONFIANCA nomeado antes do
+#     diagnóstico: fora da posição canônica, a
+#     fiação do par não é derivável.
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
@@ -178,14 +216,45 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/mk" "$TMP/rede"
 ln -s "$STUB_DOCKER" "$TMP/bin/docker"
 ln -s "$STUB_CURL" "$TMP/bin/curl"
-# a CA extra da fiação conjunta (a raiz do outro
-# lado, na rodada real): um PEM falso basta — o
-# bundle é concatenação
+# a CA extra da fiação conjunta como arquivo plano
+# solto: é a forma que esta suíte usava até o #106 —
+# e é a presunção que escondia o elo da colheita
+# (dela não se deriva harness nenhum do par). Fica
+# como o mundo da deriva de forma, abaixo.
 {
   printf -- '-----BEGIN CERTIFICATE-----\n'
   printf 'CAEXTRA\n'
   printf -- '-----END CERTIFICATE-----\n'
 } >"$TMP/ca-extra.crt"
+
+# o harness do par (o GoToSocial) de mentira, na
+# forma canônica que o runner entrega (#106): a CA
+# extra É o arquivo de confiança do daemon, na
+# posição dele — <harness>/.bancada/ca-raiz.crt —,
+# com o compose e o wrapper da sonda ao lado. É
+# dessa posição que a colheita conjunta do
+# provisionamento deriva o par (o compose do
+# restart e o wrapper da espera do boot). O wrapper
+# de mentira tem o contrato do real — curl com a CA
+# do par — despachando pro stub da API do GtS.
+GTS_FALSO=$TMP/gts
+mkdir -p "$GTS_FALSO/.bancada"
+{
+  printf -- '-----BEGIN CERTIFICATE-----\n'
+  printf 'raiz-de-ca-de-mentira-da-bancada-gts\n'
+  printf -- '-----END CERTIFICATE-----\n'
+} >"$GTS_FALSO/.bancada/ca-raiz.crt"
+printf '# compose de mentira do harness do par (o stub do docker só registra a invocação)\nname: bancada-gotosocial\n' \
+  >"$GTS_FALSO/compose.yaml"
+cat >"$GTS_FALSO/.bancada/curl-bancada.sh" <<EOF
+#!/usr/bin/env bash
+# o wrapper da sonda do par, de mentira: o contrato
+# do real (o curl com a CA dele primeiro) despachando
+# pro stub da API do GoToSocial
+exec bash "$RAIZ/tests/stubs/gotosocial-curl.sh" --cacert /ca/ca-raiz.crt "\$@"
+EOF
+chmod +x "$GTS_FALSO/.bancada/curl-bancada.sh"
+CA_EXTRA_T=$GTS_FALSO/.bancada/ca-raiz.crt
 
 # a rede selada existe porque o dono (o harness do
 # GoToSocial) já subiu: a marca é o arquivo que o
@@ -215,7 +284,7 @@ roda_prov() {
     E2E_PIXELFED_STUB_REDE="$TMP/rede" \
     E2E_PIXELFED_DRIVER="$RAIZ/drivers/pixelfed/driver.sh" \
     E2E_GTS_STUB_REDE="$TMP/rede" \
-    E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+    E2E_BANCADA_CA_EXTRA="$CA_EXTRA_T" \
     E2E_RUN_ID=prov-pixelfed \
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
@@ -321,6 +390,24 @@ else
   falha "afirmação da federação: seq=$N_FED user=$N_USER comandos=$(grep '^run comando=php artisan app:federation' "$TMP/rede/docker.log" 2>/dev/null)"
 fi
 
+# a colheita conjunta ANTES da afirmação (#106): a
+# raiz DESTE harness foi entregue à loja do par —
+# ela consta do arquivo de confiança dele ao fim da
+# corrida — e o restart do daemon precede o
+# app:federation na sequência (nesta suíte não há
+# outro restart do gotosocial: o único é o da
+# colheita). Sem a entrega, a afirmação exercita a
+# desreferência GtS→Pixelfed contra uma loja que só
+# tem a raiz do próprio par — a morte da tentativa 9
+N_COL=$(linha '^seq restart gotosocial$')
+LINHA_RAIZ_SUT=$(sed -n '2p' "$TMP/harness/.bancada/ca-raiz.crt")
+if [ "$N_COL" -gt 0 ] && [ "$N_COL" -lt "$N_FED" ] \
+  && grep -qF "$LINHA_RAIZ_SUT" "$CA_EXTRA_T"; then
+  ok "colheita conjunta antes da afirmação: a raiz do SUT anexada à loja do par e o restart precede o app:federation"
+else
+  falha "colheita conjunta: restart=$N_COL federacao=$N_FED raiz_no_par=$(grep -cF "$LINHA_RAIZ_SUT" "$CA_EXTRA_T" 2>/dev/null)"
+fi
+
 # a dança OAuth na ordem, no log de chamadas da API
 clinha() {
   grep -n "$1" "$TMP/rede/chamadas.log" 2>/dev/null \
@@ -405,6 +492,8 @@ N_USER_ANTES=$(grep -c '^seq run app php artisan user:create$' \
   "$TMP/rede/docker.log")
 N_DANCA_ANTES=$(grep -c 'url https://tested.local/oauth/token' \
   "$TMP/rede/chamadas.log")
+N_COL_ANTES=$(grep -c '^seq restart gotosocial$' \
+  "$TMP/rede/docker.log" || true)
 APP_KEY_ANTES=$(sed -n 's/^E2E_PIXELFED_APP_KEY=//p' \
   "$TMP/harness/.env")
 OUT=$(roda_prov 2>"$TMP/prov2.err") && RC=0 || RC=$?
@@ -412,17 +501,20 @@ N_USER_DEPOIS=$(grep -c '^seq run app php artisan user:create$' \
   "$TMP/rede/docker.log")
 N_DANCA_DEPOIS=$(grep -c 'url https://tested.local/oauth/token' \
   "$TMP/rede/chamadas.log")
+N_COL_DEPOIS=$(grep -c '^seq restart gotosocial$' \
+  "$TMP/rede/docker.log" || true)
 APP_KEY_DEPOIS=$(sed -n 's/^E2E_PIXELFED_APP_KEY=//p' \
   "$TMP/harness/.env")
 if [ "$RC" -eq 0 ] \
   && [ "$N_USER_ANTES" = "$N_USER_DEPOIS" ] \
   && [ "$N_DANCA_ANTES" = "$N_DANCA_DEPOIS" ] \
+  && [ "$N_COL_ANTES" = "$N_COL_DEPOIS" ] \
   && [ "$APP_KEY_ANTES" = "$APP_KEY_DEPOIS" ] \
   && grep -q '^E2E_PIXELFED_TOKEN=token-pixelfed-1$' \
     "$TMP/harness/.env"; then
-  ok "segunda corrida reaproveita segredos e token (sem user:create nem dança novos)"
+  ok "segunda corrida reaproveita segredos e token (sem user:create nem dança novos) e não reinicia o par de novo (a presença pula a colheita)"
 else
-  falha "idempotência (rc=$RC): user:create $N_USER_ANTES→$N_USER_DEPOIS, danças $N_DANCA_ANTES→$N_DANCA_DEPOIS"
+  falha "idempotência (rc=$RC): user:create $N_USER_ANTES→$N_USER_DEPOIS, danças $N_DANCA_ANTES→$N_DANCA_DEPOIS, restarts do par $N_COL_ANTES→$N_COL_DEPOIS"
 fi
 
 # ================================================================
@@ -451,7 +543,7 @@ OUT=$(env PATH="$TMP/bin:$PATH" \
   E2E_PIXELFED_STUB_REDE="$TMP/rede-trancada" \
   E2E_PIXELFED_DRIVER="$RAIZ/drivers/pixelfed/driver.sh" \
   E2E_GTS_STUB_REDE="$TMP/rede-trancada" \
-  E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+  E2E_BANCADA_CA_EXTRA="$CA_EXTRA_T" \
   E2E_RUN_ID=prov-pixelfed-trancada \
   E2E_ESPERA_INTERVALO=0.2 \
   E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
@@ -947,7 +1039,7 @@ OUT=$(env PATH="$TMP/bin:$PATH" \
   E2E_PIXELFED_STUB_APROVA_REDIRECT=1 \
   E2E_PIXELFED_DRIVER="$RAIZ/drivers/pixelfed/driver.sh" \
   E2E_GTS_STUB_REDE="$TMP/rede-deriva" \
-  E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+  E2E_BANCADA_CA_EXTRA="$CA_EXTRA_T" \
   E2E_RUN_ID=prov-pixelfed-deriva \
   E2E_ESPERA_INTERVALO=0.2 \
   E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
@@ -1082,7 +1174,7 @@ OUT=$(env PATH="$TMP/bin:$PATH" \
   E2E_PIXELFED_STUB_FEDERACAO_FALHA=1 \
   E2E_PIXELFED_DRIVER="$RAIZ/drivers/pixelfed/driver.sh" \
   E2E_GTS_STUB_REDE="$TMP/rede-fedfalha" \
-  E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+  E2E_BANCADA_CA_EXTRA="$CA_EXTRA_T" \
   E2E_RUN_ID=prov-pixelfed-fedfalha \
   E2E_ESPERA_INTERVALO=0.2 \
   E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
@@ -1093,6 +1185,119 @@ if [ "$RC" -eq 2 ] \
   ok "diagnóstico com o WebFinger em fail morre ERR_PROVISIONAMENTO_FEDERACAO nomeado (a guarda do #101)"
 else
   falha "guarda da federação (rc=$RC): $OUT / $(cat "$TMP/prov-fedfalha.err")"
+fi
+
+# ================================================================
+# A guarda da colheita: o par mudo morre nomeado
+# antes do diagnóstico (#106)
+# ================================================================
+
+# mundo fresco com um par cujo wrapper da sonda
+# nunca devolve 200: a colheita anexa a raiz e
+# reinicia, mas o boot conjunto não volta — o
+# provisionamento morre ERR_PROVISIONAMENTO_CONFIANCA
+# e o diagnóstico NÃO roda (afirmar contra um par
+# cuja confiança não se provou é a tentativa 9). A
+# raiz JÁ anexada no arquivo do par é o que
+# discrimina a morte: ela é da espera do boot, não
+# do append.
+mkdir -p "$TMP/rede-mudo" "$TMP/gts-mudo/.bancada" \
+  "$TMP/harness-mudo"
+touch "$TMP/rede-mudo/rede-bancada"
+{
+  printf -- '-----BEGIN CERTIFICATE-----\n'
+  printf 'raiz-de-ca-de-mentira-da-bancada-gts\n'
+  printf -- '-----END CERTIFICATE-----\n'
+} >"$TMP/gts-mudo/.bancada/ca-raiz.crt"
+printf '# compose de mentira do harness do par mudo\nname: bancada-gotosocial\n' \
+  >"$TMP/gts-mudo/compose.yaml"
+cat >"$TMP/gts-mudo/.bancada/curl-bancada.sh" <<'EOF'
+#!/usr/bin/env bash
+# o par mudo: a sonda do boot conjunto nunca vê 200
+printf '503'
+EOF
+chmod +x "$TMP/gts-mudo/.bancada/curl-bancada.sh"
+cp -r "$RAIZ/servidores/pixelfed/." "$TMP/harness-mudo/"
+{
+  printf 'E2E_PIXELFED_VERSAO=0.15.2\n'
+  printf 'E2E_PIXELFED_DIGEST=%s\n' "$DIGEST_PIX"
+  printf 'E2E_PIXELFED_DIGEST_MYSQL=%s\n' "$DIGEST_MYSQL"
+  printf 'E2E_PIXELFED_DIGEST_REDIS=%s\n' "$DIGEST_REDIS"
+  printf 'E2E_PIXELFED_TOKEN=\n'
+} >"$TMP/harness-mudo/.env"
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_PIXELFED_DIRETORIO="$TMP/harness-mudo" \
+  E2E_PIXELFED_STUB_DIR="$TMP/harness-mudo" \
+  E2E_PIXELFED_STUB_CURL="$STUB_CURL" \
+  E2E_PIXELFED_STUB_REDE="$TMP/rede-mudo" \
+  E2E_PIXELFED_DRIVER="$RAIZ/drivers/pixelfed/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede-mudo" \
+  E2E_BANCADA_CA_EXTRA="$TMP/gts-mudo/.bancada/ca-raiz.crt" \
+  E2E_RUN_ID=prov-pixelfed-mudo \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=10 E2E_TIMEOUT_PROPAGACAO=30 \
+  bash "$PROV" 2>"$TMP/prov-mudo.err") && RC=0 || RC=$?
+LINHA_RAIZ_MUDO=$(sed -n '2p' \
+  "$TMP/harness-mudo/.bancada/ca-raiz.crt" 2>/dev/null)
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_CONFIANCA' \
+    "$TMP/prov-mudo.err" \
+  && ! grep -q 'app:federation' \
+    "$TMP/rede-mudo/docker.log" \
+  && [ -n "$LINHA_RAIZ_MUDO" ] \
+  && grep -qF "$LINHA_RAIZ_MUDO" \
+    "$TMP/gts-mudo/.bancada/ca-raiz.crt"; then
+  ok "par mudo (o boot conjunto não volta) morre ERR_PROVISIONAMENTO_CONFIANCA antes do diagnóstico, com a raiz já anexada (a morte é da espera, não do append)"
+else
+  falha "par mudo (rc=$RC): $OUT / $(cat "$TMP/prov-mudo.err")"
+fi
+
+# ================================================================
+# A guarda da forma: a CA extra fora da posição
+# canônica morre nomeada (#106)
+# ================================================================
+
+# mundo fresco com a CA extra na forma PLANA (o
+# arquivo solto que esta suíte usava até aqui): dela
+# não se deriva o harness do par — nem o compose do
+# restart, nem o wrapper da espera —, então a
+# colheita não tem como acontecer e a morte é
+# ERR_PROVISIONAMENTO_CONFIANCA nomeada, antes do
+# diagnóstico. Tolerar a forma em silêncio foi o que
+# escondeu o elo inteiro.
+mkdir -p "$TMP/rede-forma"
+touch "$TMP/rede-forma/rede-bancada"
+mkdir -p "$TMP/harness-forma"
+cp -r "$RAIZ/servidores/pixelfed/." "$TMP/harness-forma/"
+{
+  printf 'E2E_PIXELFED_VERSAO=0.15.2\n'
+  printf 'E2E_PIXELFED_DIGEST=%s\n' "$DIGEST_PIX"
+  printf 'E2E_PIXELFED_DIGEST_MYSQL=%s\n' "$DIGEST_MYSQL"
+  printf 'E2E_PIXELFED_DIGEST_REDIS=%s\n' "$DIGEST_REDIS"
+  printf 'E2E_PIXELFED_TOKEN=\n'
+} >"$TMP/harness-forma/.env"
+OUT=$(env PATH="$TMP/bin:$PATH" \
+  TMPDIR="$TMP/mk" \
+  E2E_PIXELFED_DIRETORIO="$TMP/harness-forma" \
+  E2E_PIXELFED_STUB_DIR="$TMP/harness-forma" \
+  E2E_PIXELFED_STUB_CURL="$STUB_CURL" \
+  E2E_PIXELFED_STUB_REDE="$TMP/rede-forma" \
+  E2E_PIXELFED_DRIVER="$RAIZ/drivers/pixelfed/driver.sh" \
+  E2E_GTS_STUB_REDE="$TMP/rede-forma" \
+  E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
+  E2E_RUN_ID=prov-pixelfed-forma \
+  E2E_ESPERA_INTERVALO=0.2 \
+  E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
+  bash "$PROV" 2>"$TMP/prov-forma.err") && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && grep -q 'ERR_PROVISIONAMENTO_CONFIANCA' \
+    "$TMP/prov-forma.err" \
+  && ! grep -q 'app:federation' \
+    "$TMP/rede-forma/docker.log"; then
+  ok "CA extra fora da posição canônica (arquivo plano) morre ERR_PROVISIONAMENTO_CONFIANCA antes do diagnóstico — a fiação do par não é derivável da forma presumida"
+else
+  falha "forma da CA extra (rc=$RC): $OUT / $(cat "$TMP/prov-forma.err")"
 fi
 
 # ================================================================
