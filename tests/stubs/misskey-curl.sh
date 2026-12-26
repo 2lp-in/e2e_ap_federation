@@ -37,12 +37,15 @@
 #   reposts/, bloqueios/, contas/): é ela que faz
 #   os stubs se enxergarem — um post da rede servido
 #   por este stub ganha a forma de note do Misskey,
-#   com `uri` na forma canônica do autor (a do
-#   falso, https://falso.local/posts/<id>, pros
-#   posts dele; https://<domínio>/notes/<id> pros
-#   daqui), o mapa `reactions` somado das curtidas
-#   da rede (curtir é reagir ❤️) e o `renoteCount`
-#   dos reposts da rede.
+#   com `uri` na forma canônica da rede (a do falso,
+#   https://falso.local/posts/<id>, como nos outros
+#   stubs — é ela que o outro lado resolve), o mapa
+#   `reactions` somado das curtidas da rede (curtir
+#   é reagir ❤️) e o `renoteCount` dos reposts da
+#   rede. O corpus do post criado é INFERIDO do
+#   texto publicado (inferir_corpus, o molde dos
+#   outros stubs): é por ele que o lado falso
+#   resolve o post pelo nome do corpus.
 #
 #   users/show com {username, host}: host remoto é
 #   RESOLUÇÃO — a conta precisa existir nas contas
@@ -125,9 +128,8 @@ fi
 DOMINIO=${URL#*://}
 DOMINIO=${DOMINIO%%/*}
 DOMINIO=${DOMINIO%%:*}
-CAMINHO=/${URL#*://}
-CAMINHO=${CAMINHO#*/}
-CAMINHO=/${CAMINHO%%\?*}
+CAMINHO=/${URL#*://*/}
+CAMINHO=${CAMINHO%%\?*}
 
 responde() {
   # responde <codigo> <corpo>
@@ -144,8 +146,11 @@ responde() {
 }
 
 erro_json() {
-  # erro_json <http> <codigo-do-produto> <mensagem>
-  responde "$1" "$(jq -n --arg c "$2" --arg m "$3" \
+  # erro_json <http> <codigo-do-produto> <mensagem>:
+  # o corpo de erro sai COMPACTO (jq -c) — é a forma
+  # em que o código nomeado do produto é lido por
+  # quem consome a API crua, como o produto o serve
+  responde "$1" "$(jq -cn --arg c "$2" --arg m "$3" \
     '{error: {message: $m, code: $c, id: "stub-misskey"}}')"
 }
 
@@ -390,6 +395,43 @@ post_vivo() {
   # post_vivo <id>: existe e não é tombstone
   [ -f "$REDE/posts/$1.meta" ] \
     && [ "$(meta_post "$1" apagado)" != "1" ]
+}
+
+inferir_corpus() {
+  # inferir_corpus <texto> <cw>: casa o texto
+  # publicado com o corpus da rodada (marcador já
+  # substituído) e devolve o corpus_id — é o que a
+  # rede falsa grava na meta, pros dois lados
+  # resolverem pelo mesmo nome (o molde dos outros
+  # stubs da bancada).
+  local texto=$1 cw=$2 dir=${E2E_CORPUS_DIR:-} run=${E2E_RUN_ID:-}
+  [ -n "$dir" ] || return 1
+  local arq id primeira corpo esperado
+  for arq in "$dir"/P*.txt; do
+    [ -f "$arq" ] || continue
+    id=$(basename "$arq" .txt)
+    primeira=$(head -n 1 "$arq")
+    case $primeira in
+      "CW: "*)
+        [ "$cw" = "${primeira#CW: }" ] || continue
+        if [ -z "$(sed -n '2p' "$arq")" ]; then
+          corpo=$(tail -n +3 "$arq")
+        else
+          corpo=$(tail -n +2 "$arq")
+        fi
+        ;;
+      *)
+        [ -z "$cw" ] || continue
+        corpo=$(cat "$arq")
+        ;;
+    esac
+    esperado=$(printf '%s' "$corpo" | sed "s/{{run_id}}/$run/g")
+    if [ "$esperado" = "$texto" ]; then
+      printf '%s\n' "$id"
+      return 0
+    fi
+  done
+  return 1
 }
 
 # ----------------------------------------------------------------
@@ -643,15 +685,15 @@ case $CAMINHO in
       resp_ref=$(ref_de "$reply")
     fi
     arquivo=$(corpo_campo '.fileIds[0] // ""')
+    corpus=$(inferir_corpus "$texto" "$cw" || true)
     {
       printf 'autor=%s\n' "$QUEM"
-      printf 'corpus=\n'
+      printf 'corpus=%s\n' "$corpus"
       printf 'resposta_a=%s\n' "$resp_ref"
       printf 'apagado=0\n'
       printf 'cw=%s\n' "$cw"
       printf 'arquivo=%s\n' "$arquivo"
       printf 'renote=%s\n' "$renote"
-      printf 'ref=https://%s/notes/%s\n' "$DOMINIO" "$id"
     } >"$REDE/posts/$id.meta"
     printf '%s\n' "$texto" >"$REDE/posts/$id.txt"
     if [ -n "$arquivo" ] && [ -f "$DIR/arquivos/$arquivo" ]; then

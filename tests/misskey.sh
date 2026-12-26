@@ -59,7 +59,7 @@ roda() {
   cat >"$tmp/bin/mis-a" <<EOF
 #!/usr/bin/env bash
 export E2E_MISSKEY_URL=https://probe.local
-export E2E_MISSKEY_TOKEN=<redacted>
+export E2E_MISSKEY_TOKEN=token-alice
 export E2E_MISSKEY_ESTADO=$tmp/estado-a
 export E2E_MISSKEY_CURL=$STUB
 export E2E_GTS_STUB_REDE=$tmp/rede
@@ -70,7 +70,7 @@ EOF
   cat >"$tmp/bin/mis-b" <<EOF
 #!/usr/bin/env bash
 export E2E_MISSKEY_URL=https://tested.local
-export E2E_MISSKEY_TOKEN=<redacted>
+export E2E_MISSKEY_TOKEN=token-bia
 export E2E_MISSKEY_ESTADO=$tmp/estado-b
 export E2E_MISSKEY_CURL=$STUB
 export E2E_GTS_STUB_REDE=$tmp/rede
