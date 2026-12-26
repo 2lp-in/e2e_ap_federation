@@ -196,6 +196,43 @@
 #     nomeada pelo boot, mas o append no arquivo
 #     plano e o restart já aconteceram); controle
 #     verde.
+#   - o PARSER DA AFIRMAÇÃO LÊ O OBJETO, NÃO O
+#     STDOUT CRU (#108): a tentativa 10 provou a
+#     federação VERDE ao vivo (healthy: true, 5
+#     checks ok, o ator assinado em 200) e a rodada
+#     abortou no parser do harness: a afirmação
+#     entregava o stdout inteiro do compose run ao
+#     jq, mas o run nasce um contêiner novo do app
+#     e o entrypoint da imagem (AUTORUN_ENABLED=
+#     true) imprime o banner e as etapas de
+#     inicialização (Runtime, storage:link,
+#     config:clear, migrate, optimize) ANTES do
+#     objeto JSON do diagnóstico — o jq morria no
+#     texto pré-JSON e a morte saía com o status
+#     'ausente', o diagnóstico verde impresso logo
+#     acima. O stub servia o JSON puro: a presunção
+#     que escondia o defeito, a classe dos
+#     #95/#97/#101. A correção é o extrator: o
+#     objeto é o último bloco da saída iniciado por
+#     uma linha '{', validado pelo jq contra a
+#     forma do diagnóstico — e o stub passa a
+#     servir a saída REAL medida (o ruído do
+#     entrypoint antes do objeto, nos mundos feliz
+#     e de falha). As guardas: a corrida feliz lê o
+#     diagnóstico verde COM o ruído pré-JSON (e o
+#     mundo da falha pina a forma medida: o ruído
+#     consta da saída que a morte imprime); e os
+#     mundos SEM JSON válido — o knob
+#     E2E_PIXELFED_STUB_FEDERACAO_SEM_JSON=1 (só o
+#     ruído, objeto nenhum) e =2 (um bloco '{' que
+#     não é JSON, com um fragmento de status ok
+#     dentro: quem lê por grep tolerante lê verde)
+#     — morrem ERR_PROVISIONAMENTO_FEDERACAO
+#     nomeados: extrair nunca é tolerar. A forma
+#     recusada (registrada no #108): suprimir o
+#     ruído na origem — entrypoint trocado é
+#     superfície não medida, e desligar só o
+#     AUTORUN deixa o banner e a saída mista.
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
@@ -309,8 +346,10 @@ roda_prov() {
 
 OUT=$(roda_prov 2>"$TMP/prov.err") && RC=0 || RC=$?
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$OUT" | grep -q 'PROVISIONAMENTO PIXELFED: VERDE'; then
-  ok "provisionamento verde sobre os stubs"
+  && printf '%s' "$OUT" | grep -q 'PROVISIONAMENTO PIXELFED: VERDE' \
+  && printf '%s' "$OUT" \
+  | grep -q 'federação de saída afirmada pelo app:federation'; then
+  ok "provisionamento verde sobre os stubs, com a federação afirmada pelo objeto extraído da saída mista (#108)"
 else
   falha "provisionamento (rc=$RC): $OUT / $(cat "$TMP/prov.err")"
 fi
@@ -1193,11 +1232,68 @@ OUT=$(env PATH="$TMP/bin:$PATH" \
   bash "$PROV" 2>"$TMP/prov-fedfalha.err") && RC=0 || RC=$?
 if [ "$RC" -eq 2 ] \
   && grep -q 'ERR_PROVISIONAMENTO_FEDERACAO' \
-    "$TMP/prov-fedfalha.err"; then
-  ok "diagnóstico com o WebFinger em fail morre ERR_PROVISIONAMENTO_FEDERACAO nomeado (a guarda do #101)"
+    "$TMP/prov-fedfalha.err" \
+  && grep -q 'storage:link' "$TMP/prov-fedfalha.err" \
+  && grep -q '"healthy":false' "$TMP/prov-fedfalha.err"; then
+  ok "diagnóstico com o WebFinger em fail morre ERR_PROVISIONAMENTO_FEDERACAO nomeado, com a saída medida inteira no log — o ruído do entrypoint e o objeto (a guarda do #101 sobre a forma do #108)"
 else
   falha "guarda da federação (rc=$RC): $OUT / $(cat "$TMP/prov-fedfalha.err")"
 fi
+
+# ================================================================
+# A guarda do extrator: a saída sem JSON válido
+# morre nomeada — extrair nunca é tolerar (#108)
+# ================================================================
+
+# dois mundos frescos com o stub servindo a saída
+# do diagnóstico SEM o objeto válido: =1 é só o
+# ruído do entrypoint (o artisan morreu antes de
+# imprimir o diagnóstico); =2 é o ruído e um bloco
+# iniciado por '{' que não é JSON, com um fragmento
+# de status ok dentro (o diagnóstico truncado no
+# meio — quem lê por grep tolerante lê verde dos
+# dois). Nos dois, a afirmação não tem objeto pra
+# julgar: a morte é ERR_PROVISIONAMENTO_FEDERACAO
+# nomeada, com a saída inteira impressa — o mesmo
+# desfecho de pacote do #101.
+for SEM_JSON in 1 2; do
+  mkdir -p "$TMP/rede-semjson$SEM_JSON"
+  touch "$TMP/rede-semjson$SEM_JSON/rede-bancada"
+  mkdir -p "$TMP/harness-semjson$SEM_JSON"
+  cp -r "$RAIZ/servidores/pixelfed/." \
+    "$TMP/harness-semjson$SEM_JSON/"
+  {
+    printf 'E2E_PIXELFED_VERSAO=0.15.2\n'
+    printf 'E2E_PIXELFED_DIGEST=%s\n' "$DIGEST_PIX"
+    printf 'E2E_PIXELFED_DIGEST_MYSQL=%s\n' "$DIGEST_MYSQL"
+    printf 'E2E_PIXELFED_DIGEST_REDIS=%s\n' "$DIGEST_REDIS"
+    printf 'E2E_PIXELFED_TOKEN=\n'
+  } >"$TMP/harness-semjson$SEM_JSON/.env"
+  OUT=$(env PATH="$TMP/bin:$PATH" \
+    TMPDIR="$TMP/mk" \
+    E2E_PIXELFED_DIRETORIO="$TMP/harness-semjson$SEM_JSON" \
+    E2E_PIXELFED_STUB_DIR="$TMP/harness-semjson$SEM_JSON" \
+    E2E_PIXELFED_STUB_CURL="$STUB_CURL" \
+    E2E_PIXELFED_STUB_REDE="$TMP/rede-semjson$SEM_JSON" \
+    E2E_PIXELFED_STUB_FEDERACAO_SEM_JSON="$SEM_JSON" \
+    E2E_PIXELFED_DRIVER="$RAIZ/drivers/pixelfed/driver.sh" \
+    E2E_GTS_STUB_REDE="$TMP/rede-semjson$SEM_JSON" \
+    E2E_BANCADA_CA_EXTRA="$CA_EXTRA_T" \
+    E2E_RUN_ID="prov-pixelfed-semjson$SEM_JSON" \
+    E2E_ESPERA_INTERVALO=0.2 \
+    E2E_TIMEOUT_BOOT=30 E2E_TIMEOUT_PROPAGACAO=30 \
+    bash "$PROV" 2>"$TMP/prov-semjson$SEM_JSON.err") \
+    && RC=0 || RC=$?
+  if [ "$RC" -eq 2 ] \
+    && grep -q 'ERR_PROVISIONAMENTO_FEDERACAO' \
+      "$TMP/prov-semjson$SEM_JSON.err" \
+    && grep -q 'storage:link' \
+      "$TMP/prov-semjson$SEM_JSON.err"; then
+    ok "diagnóstico sem JSON válido (SEM_JSON=$SEM_JSON: a saída medida sem o objeto íntegro) morre ERR_PROVISIONAMENTO_FEDERACAO nomeado, com a saída impressa — extrair nunca é tolerar (#108)"
+  else
+    falha "guarda do extrator SEM_JSON=$SEM_JSON (rc=$RC): $OUT / $(cat "$TMP/prov-semjson$SEM_JSON.err")"
+  fi
+done
 
 # ================================================================
 # A guarda da colheita: o par mudo morre nomeado
