@@ -15,7 +15,11 @@
 # authorization code (Laravel/Passport), verifica
 # as superfícies públicas (WebFinger, ator, outbox)
 # e o estado da conta e — no contexto conjunto, com
-# a CA do par presente — AFIRMA a federação de
+# a CA do par presente — ENTREGA a própria raiz à
+# loja de confiança do par (a colheita conjunta do
+# ticket #106: é ela que a afirmação consome, e a
+# colheita do runner só chegaria depois deste
+# provisionamento) e AFIRMA a federação de
 # saída pelo diagnóstico oficial do produto
 # (app:federation, a guarda do ticket #101) — tudo
 # com esperas nomeadas, sem passo manual. O desenho
@@ -77,6 +81,21 @@
 #                          afirmação da federação de
 #                          saída (#101): sem par, não
 #                          há federação pra afirmar.
+#                          E o arquivo É a loja de
+#                          confiança do daemon do par,
+#                          na posição canônica
+#                          (<harness do par>/.bancada/
+#                          ca-raiz.crt): é dessa
+#                          posição que a colheita
+#                          conjunta (#106) deriva o
+#                          par — o compose do restart
+#                          e o wrapper da sonda dele —
+#                          pra entregar a raiz DESTE
+#                          harness à loja dele antes
+#                          da afirmação. Fora da
+#                          posição, a fiação não é
+#                          derivável e a morte é
+#                          ERR_PROVISIONAMENTO_CONFIANCA.
 #   E2E_PIXELFED_DRIVER   caminho do driver do
 #                          Pixelfed no checkout: a
 #                          âncora da árvore quando
@@ -995,6 +1014,103 @@ if [ "$TRANCADA" != "false" ]; then
 fi
 
 # ----------------------------------------------------------------
+# A colheita conjunta, no ponto do consumo (ticket
+# #106) — só no contexto conjunto, e ANTES da
+# afirmação abaixo: é ela que a afirmação consome.
+# A confiança do GtS no certificado de um SUT
+# existe nesta bancada pela colheita do runner
+# (anexar a raiz do SUT à loja do daemon, reiniciar
+# e esperar o boot conjunto) — mas ela roda DEPOIS
+# que este provisionamento volta, e a afirmação de
+# federação roda DENTRO dele: a tentativa 8 provou
+# o #101 item a item e morreu na busca do ator
+# (401), e a discriminação do #103, capturada na
+# tentativa 9 pelo pacote parcial do #104, mostrou
+# o porquê — pra verificar a assinatura daqui, o
+# GtS desreferencia a chave em tested.local e a
+# verificação TLS morre contra a candidata de mesmo
+# nome e outra chave (a raiz do próprio harness
+# dele): a loja do daemon ainda não tem a raiz
+# DESTE harness. Os SUTs anteriores nunca pagaram
+# este elo porque a direção GtS→SUT só era
+# exercida na coreografia, depois da colheita do
+# runner; o Pixelfed é o primeiro cujo
+# provisionamento afirma a federação contra o par.
+# A correção é a colheita ANÁLOGA, na mesma forma
+# medida do runner, feita por quem consome: a CA
+# extra É o arquivo de confiança do par na posição
+# canônica — dela se derivam o compose e o wrapper
+# do par; a raiz deste harness é anexada se ainda
+# não consta (a guarda de presença do runner, pela
+# 2ª linha do PEM — presente, nada se faz, e a
+# colheita do runner vira no-op pra este SUT); com
+# append, o daemon reinicia pelo compose dele e o
+# boot conjunto é esperado pela sonda dele
+# (GTS_REINICIO_CONJUNTO, a espera do runner —
+# quem reinicia paga a espera, a lição do #45).
+# Forma inderivável, append, restart ou boot
+# falhando: ERR_PROVISIONAMENTO_CONFIANCA nomeado,
+# ANTES de o diagnóstico rodar — afirmar contra um
+# par cuja confiança não foi entregue é repetir a
+# tentativa 9. Nenhuma verificação é relaxada em
+# lado nenhum: a confiança se estabelece nomeando
+# a CA certa, como no #101.
+# ----------------------------------------------------------------
+
+GTS_PAR_DIR=""
+GTS_PAR_WRAPPER=""
+
+sonda_boot_par() {
+  # sonda_boot_par: o boot do daemon do par depois
+  # do restart conjunto — GET /api/v1/instance pelo
+  # wrapper da sonda do harness dele, a sonda do
+  # runner (sonda_boot_conjunto) na mesma forma.
+  [ "$("$GTS_PAR_WRAPPER" -s -o /dev/null \
+    -w '%{http_code}' --max-time 10 \
+    https://probe.local/api/v1/instance)" = "200" ]
+}
+
+entrega_confianca_ao_par() {
+  # entrega_confianca_ao_par: a colheita análoga
+  # (o cabeçalho desta seção): deriva o par da
+  # posição canônica da CA extra, anexa a raiz
+  # deste harness à loja dele se ela ainda não
+  # consta, reinicia o daemon e espera o boot
+  # conjunto. Cada passo que falha é a morte
+  # nomeada da entrega — a afirmação abaixo não
+  # roda sobre confiança não entregue.
+  local loja=$CA_EXTRA
+  GTS_PAR_DIR=$(dirname "$(dirname "$loja")")
+  GTS_PAR_WRAPPER=$GTS_PAR_DIR/.bancada/curl-bancada.sh
+  if [ "$(basename "$loja")" != "ca-raiz.crt" ] \
+    || [ "$(basename "$(dirname "$loja")")" != ".bancada" ] \
+    || [ ! -f "$loja" ] \
+    || [ ! -f "$GTS_PAR_DIR/compose.yaml" ] \
+    || [ ! -x "$GTS_PAR_WRAPPER" ]; then
+    erro ERR_PROVISIONAMENTO_CONFIANCA "a CA extra ($loja) não está na posição canônica da fiação conjunta (<harness do par>/.bancada/ca-raiz.crt, com o compose e o wrapper da sonda do par ao lado): sem a posição, nem o restart nem a espera do boot do par são deriváveis, e a confiança deste harness não tem como ser entregue antes da afirmação (o runner passa a CA do par nessa posição — ticket #106)"
+  fi
+  # a presença, na guarda do runner: a raiz já
+  # consta pela 2ª linha do PEM dela — quem já
+  # entregou (a colheita do runner, uma corrida
+  # anterior) não é refeito: sem append, sem
+  # restart, sem espera
+  if grep -qF "$(sed -n '2p' "$DIR/.bancada/ca-raiz.crt")" \
+    "$loja" 2>/dev/null; then
+    printf 'a raiz deste harness já consta da loja de confiança do par: a colheita conjunta já a entregou, nada a fazer\n'
+    return 0
+  fi
+  cat "$DIR/.bancada/ca-raiz.crt" >>"$loja" \
+    || erro ERR_PROVISIONAMENTO_CONFIANCA "não anexei a raiz deste harness à loja de confiança do par ($loja)"
+  docker compose -f "$GTS_PAR_DIR/compose.yaml" \
+    restart gotosocial >/dev/null \
+    || erro ERR_PROVISIONAMENTO_CONFIANCA "o restart do daemon do par (gotosocial, pelo compose em $GTS_PAR_DIR) falhou depois do append da raiz deste harness"
+  esperar GTS_REINICIO_CONJUNTO sonda_boot_par \
+    "$ESPERA_TIMEOUT_BOOT" >/dev/null \
+    || erro ERR_PROVISIONAMENTO_CONFIANCA "o par não voltou do restart conjunto em ${ESPERA_TIMEOUT_BOOT}s: a raiz foi anexada à loja dele, mas o daemon não respondeu pra relê-la (a afirmação não roda sobre um par que não voltou)"
+  printf 'confiança conjunta entregue: a raiz deste harness anexada à loja do par e o daemon reiniciado (boot GTS_REINICIO_CONJUNTO confirmado)\n'
+}
+
+# ----------------------------------------------------------------
 # A federação de saída, AFIRMADA (a guarda do
 # ticket #101) — só no contexto conjunto: é quando
 # o runner passa a CA do par (E2E_BANCADA_CA_EXTRA)
@@ -1052,6 +1168,11 @@ afirma_federacao() {
 }
 
 if [ -n "$CA_EXTRA" ]; then
+  # a colheita primeiro (#106): a afirmação exercita
+  # a desreferência do par pra cá, e é a entrega da
+  # confiança que a torna possível — afirmar antes
+  # dela é a tentativa 9
+  entrega_confianca_ao_par
   afirma_federacao
 fi
 
