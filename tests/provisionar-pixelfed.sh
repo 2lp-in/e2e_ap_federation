@@ -233,6 +233,17 @@
 #     ruído na origem — entrypoint trocado é
 #     superfície não medida, e desligar só o
 #     AUTORUN deixa o banner e a saída mista.
+#     Mutação manual nos pontos críticos: 5/5
+#     mortos (o jq de volta ao stdout cru — a
+#     corrida feliz morre como na tentativa 10; o
+#     status vazio virando ok — os mundos sem-JSON
+#     leem verde; a leitura por grep tolerante na
+#     saída crua — o mundo da falha e o SEM_JSON=2
+#     leem verde; o stub de volta ao JSON puro —
+#     as guardas de forma perdem o ruído pinado; o
+#     rótulo do check trocado no jq — o mundo da
+#     falha lê o DNS ok como verde); controle
+#     verde.
 #
 # Uso: tests/provisionar-pixelfed.sh (exit 0 = ok).
 set -u
