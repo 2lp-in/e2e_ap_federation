@@ -59,7 +59,16 @@
 #     → registra `seq logs projeto=` na sequência (é
 #       ela que a prova usa pra conferir a ORDEM da
 #       coleta — antes da derrubada, ticket #45) e
-#       imprime o log falso do projeto.
+#       imprime o log falso do projeto. Dois knobs do
+#       ticket #104: com E2E_STUB_LOGS_FALHA=1, o logs
+#       imprime a falha no stderr e sai 1 (a colheita
+#       quebrada: o abort tem que seguir com o erro
+#       dele, com a falha registrada no pacote); e o
+#       texto impresso é o de E2E_STUB_LOGS_CONTEUDO,
+#       quando dado (o padrão é a linha falsa de
+#       sempre) — é por ele que a prova planta um
+#       segredo da rodada no log colhido e afirma a
+#       varredura do pacote parcial.
 #   A sequência das chamadas estruturais (up, exec create,
 #   restart, down) é registrada em
 #   E2E_GTS_STUB_REDE/docker.log como linhas `seq ...`:
@@ -806,7 +815,11 @@ case "${1:-}" in
     printf 'seq logs projeto=%s\n' \
       "$(basename "$(dirname "${ARQ_COMPOSE:-desconhecido}")")" \
       >>"$REDE/docker.log"
-    printf 'stub: log falso do projeto\n'
+    if [ "${E2E_STUB_LOGS_FALHA:-}" = "1" ]; then
+      printf 'stub: logs falhou (E2E_STUB_LOGS_FALHA)\n' >&2
+      exit 1
+    fi
+    printf '%s\n' "${E2E_STUB_LOGS_CONTEUDO:-stub: log falso do projeto}"
     exit 0
     ;;
   down)

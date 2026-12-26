@@ -462,6 +462,27 @@ rodada-<run_id>/
   corpus/          # o que foi postado, já normalizado pra comparação
 ```
 
+Rodada que aborta no provisionamento — ou morre por qualquer
+saída prematura depois da subida e antes do fechamento — também
+gera pacote, **parcial**, no mesmo formato e no mesmo lugar
+(ticket #104): os logs dos contêineres dos dois lados são
+colhidos **antes** da derrubada (é neles que mora a causa de
+uma recusa da contraparte — a tentativa 8 do Pixelfed perdeu a
+linha de erro da autenticação federada do GtS porque o abort
+não gerava pacote); cada passo sem veredito é registrado no
+`passos.jsonl` como **não executado**, com a evidência nomeando
+o erro que abortou (a derrubada estrutural do trap não é o
+passo 10 executado); o `rodada.json` carrega os campos do
+formato normal mais a marca da rodada abortada, o erro nomeado
+e a contagem de não executados; e o pacote parcial passa pela
+mesma varredura de segredos do fechamento (arquivo ofensor é
+removido e a remoção registrada — os valores, nunca). A
+colheita nunca mascara o erro original: se ela falhar, o abort
+segue com o erro e o código de saída dele. A tabela **não**
+ganha linha de rodada abortada no provisionamento: ela resume
+rodadas que rodaram a coreografia; a rodada morta é registrada
+pelo pacote e pelos tickets.
+
 A saída resumida vira **uma linha** na tabela permanente em
 **`docs/INTEROPERABILIDADE.md`**: data, estágio, test server
 (software + versão), SUT (software + versão), um veredito por

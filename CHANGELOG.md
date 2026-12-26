@@ -235,6 +235,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- O abort do provisionamento não gerava pacote
+  (#104, da investigação do #103): o runner
+  morria nomeado pelo trap de saída só com a
+  derrubada, e os logs dos contêineres dos dois
+  lados — onde mora a causa de uma recusa da
+  contraparte — morriam com o `down -v` (foi
+  assim que a tentativa 8 da rodada do
+  Pixelfed perdeu a linha de erro da
+  autenticação federada no log do GtS). Agora
+  o trap é o `encerra`: antes de derrubar, e só
+  quando o fechamento não foi tentado, a
+  colheita do abort monta o **pacote parcial**
+  no mesmo formato e lugar dos pacotes normais
+  — logs dos dois lados colhidos uma única
+  vez, passos sem veredito como "não
+  executado" com a evidência do erro que
+  abortou, corpus renderizado, `rodada.json`
+  com a marca da abortada, o erro nomeado e a
+  contagem de não executados, e a mesma
+  varredura de segredos do fechamento (ofensor
+  removido e registrado, nunca o valor). A
+  colheita nunca mascara o erro original: o
+  abort segue com o erro e o código de saída
+  dele mesmo com a colheita quebrada. A tabela
+  não ganha linha de rodada abortada.
+  Provas: a suíte do runner com a configuração
+  16 (três rodadas: abort limpo, colheita
+  quebrada, log vazado), 235 verificações
+  verdes sem regressão e mutação manual 5/5.
 - Correção pós-rodada viva do Pixelfed (#101, da
   tentativa 7 do tulipa-infra#475 — o
   provisionamento fechou, a coreografia rodou,

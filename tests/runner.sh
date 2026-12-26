@@ -42,6 +42,38 @@
 #      #41): o down do Trama antes do do GoToSocial,
 #      afirmada aqui e na configuração 3 — quem usa a
 #      rede externa sai antes de quem a possui.
+#   16. o pacote parcial do abort (ticket #104) — o
+#       mesmo mundo da configuração 5, três rodadas:
+#       a do abort limpo (o trap colhe os logs dos
+#       dois lados ANTES da derrubada e monta o pacote
+#       parcial: passos como "não executado",
+#       rodada.json com a marca da abortada e o erro
+#       nomeado, corpus renderizado, tabela sem
+#       linha, nenhum segredo da rodada no pacote);
+#       a da colheita quebrada (o logs do stub falha:
+#       a rodada segue morrendo com o erro e a saída
+#       originais, e a falha da colheita fica
+#       registrada no pacote); e a do log vazado (o
+#       conteúdo plantado do log carrega a senha
+#       canário da rodada: a varredura do pacote
+#       parcial remove os arquivos ofensores e
+#       registra a remoção, sem o valor).
+#
+# A mutação da ph7 do #104 (manual, sobre o
+# runner/rodada.sh): 5/5 mortos — sem a chamada da
+# colheita no encerra (15 falhas: o pacote parcial
+# some, a família inteira do vermelho da ph4); o
+# encerra saindo 0 por cima do abort (4 falhas: as
+# afirmações da saída 2 original — a colheita não
+# mascara o erro); a derrubada antes da colheita
+# (1: a ordem logs×down da configuração 16); a
+# colheita sem a varredura (3: a rodada do log
+# vazado); e o fecha_pacote sem a marca FECHANDO
+# (1: a afirmação do caminho feliz na configuração
+# 3, que nasceu da análise desta mutação — sem a
+# marca, o trap reescrevia o pacote fechado como
+# pacote de abort). Controle verde: 235
+# verificações, 0 falhas.
 #
 # E as duas configurações do archelon (ticket #50,
 # filho B do #19), o segundo SUT selecionável:
@@ -519,6 +551,13 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
   NDOWNS3=$(grep -c 'seq down$' "$T3/rede/docker.log" || true)
   confere "canário: a derrubada rodou uma vez só (down -v ×2)" \
     "$NDOWNS3" "2"
+  # e o pacote fechado NÃO é reescrito pela
+  # colheita do abort (ticket #104): o rodada.json
+  # do caminho feliz não carrega a marca da
+  # abortada — quem entrou em fecha_pacote fecha
+  # por ele, e no trap só resta a derrubada (no-op)
+  confere "canário: o rodada.json do caminho feliz não é pacote de abort" \
+    "$(jq -r .abortada "$PACOTE/rodada.json")" "null"
   # e na ordem do ticket #41: o Trama desce antes do
   # GoToSocial — quem usa a rede externa sai antes
   # de quem a possui, senão a rede fica órfã (a
@@ -721,9 +760,15 @@ confere "falha de provisionamento: o trap derrubou os dois projetos (down -v ×2
 # GtS, e quem a usa sai antes de quem a possui
 confere "falha de provisionamento: a ordem da derrubada é Trama antes de GtS" \
   "$(ordem_down "$T5/rede/docker.log")" "h-trama h-gts "
+# o passo 10 NÃO executou — a derrubada foi do trap.
+# Com a colheita do ticket #104, o passos.jsonl do
+# abort registra os passos sem veredito como "não
+# executado": é esse veredito nomeado, e não a
+# ausência de linha, que guarda a distinção (a
+# configuração 16 confere o pacote parcial inteiro)
 if [ -f "$PACOTE/passos.jsonl" ] \
-  && [ -z "$(veredito "$PACOTE" 10)" ]; then
-  ok "falha de provisionamento: não há veredito de passo 10 (a derrubada foi do trap)"
+  && [ "$(veredito "$PACOTE" 10)" = "não executado" ]; then
+  ok "falha de provisionamento: o passo 10 é \"não executado\" (a derrubada foi do trap)"
 else
   falha "falha de provisionamento: passos.jsonl inesperado: $(cat "$PACOTE/passos.jsonl" 2>/dev/null)"
 fi
@@ -1785,6 +1830,211 @@ else
   falha "janela do pixelfed: orçamento de boot de ${BOOT15:-0}s não é o da classe pesada"
 fi
 rm -rf "$T15"
+
+# ================================================================
+# Configuração 16: o pacote parcial do abort do
+# provisionamento (ticket #104)
+# ================================================================
+# O mundo é o da configuração 5 (a falha plantada no
+# pino do Trama, com o GtS provisionando verde sobre
+# os stubs) — mas o que se afirma aqui é o PACOTE que
+# o abort deixa: até o #104, a rodada morta no
+# provisionamento deixava só o provisionamento.log e
+# um passos.jsonl vazio, e os logs dos dois lados
+# morriam com o down -v do trap (foi assim que a
+# tentativa 8 do Pixelfed perdeu a linha de erro da
+# autenticação federada no log do GtS — a evidência
+# que a investigação do #103 precisava). Três
+# rodadas: o abort limpo, a colheita quebrada e o
+# log vazado.
+
+mundo_aborto() {
+  local tmp=$1
+  mundo "$tmp"
+  mkdir -p "$tmp/host-tmp" "$tmp/trama-fake"
+  touch "$tmp/rede/rede-bancada"
+  git -C "$tmp/trama-fake" init -q
+  printf 'trama de mentira\n' >"$tmp/trama-fake/README.md"
+  git -C "$tmp/trama-fake" add README.md
+  git -C "$tmp/trama-fake" -c user.email=t@t -c user.name=t \
+    commit -qm 'commit pinado'
+  printf 'E2E_GTS_SENHA_ALICE=canario-104-senha-alice\nE2E_GTS_TOKEN=\n' \
+    >"$tmp/h-gts/.env"
+  {
+    printf 'E2E_TRAMA_REPO=%s\n' "$tmp/trama-fake"
+    # a falha plantada: o pino não é o HEAD do checkout
+    printf 'E2E_TRAMA_COMMIT=0000000000000000000000000000000000000000\n'
+    printf 'E2E_TRAMA_SENHA_BIA=canario-104-senha-bia\n'
+    printf 'E2E_TRAMA_TOKEN=\n'
+  } >"$tmp/h-trama/.env"
+}
+
+# --- rodada 1: o abort limpo ---
+T16=$(mktemp -d)
+mundo_aborto "$T16"
+ANTES16=$(linhas_tabela "$T16/tabela.md")
+
+OUT=$(roda_runner_real "$T16" rodada-aborto-1) && RC=0 || RC=$?
+PACOTE=$T16/saida/rodada-rodada-aborto-1
+
+confere "aborto: a rodada morre com a saída 2 original" "$RC" "2"
+if grep -q 'ERR_BANCADA_PROVISIONAMENTO' "$T16/runner.err"; then
+  ok "aborto: a morte é nomeada ERR_BANCADA_PROVISIONAMENTO"
+else
+  falha "aborto: stderr sem o erro nomeado: $(cat "$T16/runner.err")"
+fi
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "aborto: o pacote parcial existe com passos.jsonl"
+  confere "aborto: 11 passos registrados" \
+    "$(wc -l <"$PACOTE/passos.jsonl" | tr -d ' ')" "11"
+  confere "aborto: os 11 passos são \"não executado\"" \
+    "$(jq -r .veredito "$PACOTE/passos.jsonl" | grep -c '^não executado$' || true)" \
+    "11"
+  confere "aborto: o passo 10 é \"não executado\" (a derrubada foi do trap)" \
+    "$(veredito "$PACOTE" 10)" "não executado"
+  EV10=$(jq -r 'select(.passo == 10) | .evidencia' "$PACOTE/passos.jsonl")
+  case $EV10 in
+    *ERR_BANCADA_PROVISIONAMENTO*)
+      ok "aborto: a evidência dos passos nomeia o erro que abortou"
+      ;;
+    *) falha "aborto: evidência do passo 10: $EV10" ;;
+  esac
+else
+  falha "aborto: pacote parcial não foi gerado: $OUT / $(cat "$T16/runner.err")"
+fi
+if grep -q 'stub: log falso do projeto' "$PACOTE/logs/gotosocial.log" 2>/dev/null \
+  && grep -q 'stub: log falso do projeto' "$PACOTE/logs/trama.log" 2>/dev/null; then
+  ok "aborto: os logs dos dois lados foram colhidos pro pacote"
+else
+  falha "aborto: logs dos dois lados no pacote parcial"
+fi
+NLOGS16=$(grep -c 'seq logs projeto=' "$T16/rede/docker.log" || true)
+confere "aborto: a colheita chamou o logs dos dois projetos" "$NLOGS16" "2"
+LINHA_LOG16=$(grep -n 'seq logs projeto=' "$T16/rede/docker.log" \
+  | head -n 1 | cut -d: -f1)
+LINHA_DOWN16=$(grep -n 'seq down projeto=' "$T16/rede/docker.log" \
+  | head -n 1 | cut -d: -f1)
+if [ -n "$LINHA_LOG16" ] && [ -n "$LINHA_DOWN16" ] \
+  && [ "$LINHA_LOG16" -lt "$LINHA_DOWN16" ]; then
+  ok "aborto: a colheita é ANTES da derrubada (logs na linha $LINHA_LOG16, down na $LINHA_DOWN16)"
+else
+  falha "aborto: ordem logs×down (logs na linha ${LINHA_LOG16:-nenhuma}, down na ${LINHA_DOWN16:-nenhuma})"
+fi
+confere "aborto: o trap derrubou os dois projetos, Trama antes de GtS" \
+  "$(ordem_down "$T16/rede/docker.log")" "h-trama h-gts "
+if [ -f "$PACOTE/rodada.json" ]; then
+  ok "aborto: o pacote parcial tem rodada.json"
+  confere "aborto: o rodada.json marca a rodada abortada" \
+    "$(jq -r .abortada "$PACOTE/rodada.json")" "true"
+  confere "aborto: o rodada.json conta 11 não executados" \
+    "$(jq -r .passos.nao_executado "$PACOTE/rodada.json")" "11"
+  confere "aborto: o rodada.json conta 0 passos que passam" \
+    "$(jq -r .passos.passa "$PACOTE/rodada.json")" "0"
+  ERRO16=$(jq -r .erro "$PACOTE/rodada.json")
+  case $ERRO16 in
+    *ERR_BANCADA_PROVISIONAMENTO*)
+      ok "aborto: o rodada.json carrega o erro nomeado"
+      ;;
+    *) falha "aborto: erro do rodada.json: $ERRO16" ;;
+  esac
+else
+  falha "aborto: rodada.json do pacote parcial"
+fi
+if grep -q 'ERR_BANCADA_PROVISIONAMENTO' "$PACOTE/logs/aborto.log" 2>/dev/null; then
+  ok "aborto: o registro do abort nomeia o erro (logs/aborto.log)"
+else
+  falha "aborto: logs/aborto.log sem o erro nomeado"
+fi
+if [ -f "$PACOTE/corpus/P1.txt" ] \
+  && grep -q "rodada-aborto-1" "$PACOTE/corpus/P1.txt"; then
+  ok "aborto: o corpus do pacote parcial vem renderizado com o run_id"
+else
+  falha "aborto: corpus do pacote parcial"
+fi
+if grep -rqF 'canario-104' "$PACOTE" 2>/dev/null; then
+  falha "aborto: o pacote parcial contém um segredo da rodada (canario-104)"
+else
+  ok "aborto: o pacote parcial não contém segredo da rodada"
+fi
+confere "aborto: a tabela NÃO ganhou linha de rodada abortada" \
+  "$(linhas_tabela "$T16/tabela.md")" "$ANTES16"
+rm -rf "$T16"
+
+# --- rodada 2: a colheita quebrada ---
+# O logs do stub falha: a colheita não pode mascarar
+# o erro original — a rodada segue morrendo com a
+# saída 2 e o ERR_BANCADA_PROVISIONAMENTO dele, a
+# derrubada acontece, o pacote parcial sai com o que
+# houver e a falha da colheita fica registrada nele
+# (o texto do logs que falhou é o conteúdo do log
+# colhido: é a falha, registrada).
+T16B=$(mktemp -d)
+mundo_aborto "$T16B"
+
+export E2E_STUB_LOGS_FALHA=1
+OUT=$(roda_runner_real "$T16B" rodada-aborto-2) && RC=0 || RC=$?
+unset E2E_STUB_LOGS_FALHA
+PACOTE=$T16B/saida/rodada-rodada-aborto-2
+
+confere "colheita quebrada: a rodada morre com a saída 2 original" "$RC" "2"
+if grep -q 'ERR_BANCADA_PROVISIONAMENTO' "$T16B/runner.err"; then
+  ok "colheita quebrada: a morte segue nomeada pelo erro original"
+else
+  falha "colheita quebrada: stderr sem o erro nomeado: $(cat "$T16B/runner.err")"
+fi
+confere "colheita quebrada: o trap derrubou os dois projetos" \
+  "$(grep -c 'seq down$' "$T16B/rede/docker.log" || true)" "2"
+if [ -f "$PACOTE/rodada.json" ] \
+  && [ "$(jq -r .abortada "$PACOTE/rodada.json")" = "true" ]; then
+  ok "colheita quebrada: o pacote parcial saiu mesmo com a colheita quebrada"
+else
+  falha "colheita quebrada: pacote parcial: $OUT / $(cat "$T16B/runner.err")"
+fi
+if grep -q 'stub: logs falhou' "$PACOTE/logs/gotosocial.log" 2>/dev/null; then
+  ok "colheita quebrada: a falha da colheita está registrada no pacote"
+else
+  falha "colheita quebrada: sem o registro da falha da colheita no pacote"
+fi
+rm -rf "$T16B"
+
+# --- rodada 3: o log vazado ---
+# O conteúdo plantado do log carrega a senha canário
+# da alice: a varredura do pacote parcial (a mesma do
+# fechamento) remove os arquivos ofensores e registra
+# a remoção — o pacote sai sem o valor, e o abort
+# segue com o erro e a saída originais.
+T16C=$(mktemp -d)
+mundo_aborto "$T16C"
+
+export E2E_STUB_LOGS_CONTEUDO='eco vazado: canario-104-senha-alice'
+OUT=$(roda_runner_real "$T16C" rodada-aborto-3) && RC=0 || RC=$?
+unset E2E_STUB_LOGS_CONTEUDO
+PACOTE=$T16C/saida/rodada-rodada-aborto-3
+
+confere "log vazado: a rodada morre com a saída 2 original" "$RC" "2"
+if grep -rqF 'canario-104' "$PACOTE" 2>/dev/null; then
+  falha "log vazado: o pacote parcial contém o segredo vazado (canario-104)"
+else
+  ok "log vazado: o pacote parcial não contém o segredo vazado"
+fi
+if [ ! -e "$PACOTE/logs/gotosocial.log" ] \
+  && [ ! -e "$PACOTE/logs/trama.log" ]; then
+  ok "log vazado: a varredura removeu os logs ofensores do pacote parcial"
+else
+  falha "log vazado: os logs ofensores seguiram no pacote parcial"
+fi
+if grep -q 'gotosocial.log' "$PACOTE/logs/aborto.log" 2>/dev/null; then
+  ok "log vazado: a remoção está registrada no pacote (logs/aborto.log)"
+else
+  falha "log vazado: sem o registro da remoção no pacote parcial"
+fi
+if [ -f "$PACOTE/rodada.json" ] \
+  && [ "$(jq -r .abortada "$PACOTE/rodada.json")" = "true" ]; then
+  ok "log vazado: o pacote parcial saiu, sem o segredo"
+else
+  falha "log vazado: pacote parcial: $OUT / $(cat "$T16C/runner.err")"
+fi
+rm -rf "$T16C"
 
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"
