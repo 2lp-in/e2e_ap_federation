@@ -235,6 +235,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Pixelfed (#108, da
+  tentativa 10 — a primeira com a federação verde
+  ao vivo): o diagnóstico `app:federation`
+  devolveu `"healthy": true`, 5 checks ok, e a
+  busca do ator assinada respondeu HTTP 200 (a
+  correção do #106 ao vivo), mas a rodada abortou
+  no PARSER do harness: a afirmação de federação
+  entregava o stdout inteiro do `compose run` ao
+  `jq`, e o entrypoint da imagem (serversideup/php,
+  `AUTORUN_ENABLED=true`) imprime o banner e as
+  etapas de inicialização (Runtime, storage:link,
+  config:clear, migrate, optimize) ANTES do objeto
+  JSON — o `jq` morria no texto pré-JSON e a morte
+  saía `ERR_PROVISIONAMENTO_FEDERACAO` com o
+  status 'ausente', o diagnóstico verde impresso
+  logo acima. A correção é o extrator: o objeto é
+  o último bloco da saída iniciado por uma linha
+  `{`, validado pelo `jq` contra a forma do
+  diagnóstico (o check nomeado em `.results`);
+  sem objeto válido, a mesma morte nomeada, com a
+  saída inteira impressa — extrair nunca é
+  tolerar. A forma recusada está registrada no
+  ticket e em `docs/pixelfed.md`: suprimir o
+  ruído na origem (entrypoint trocado é
+  superfície não medida; desligar só o AUTORUN
+  deixa o banner e a saída mista). O stub do
+  docker se alinha à saída real medida (ruído +
+  objeto, nos mundos feliz e de falha — servir o
+  JSON puro era a presunção que escondia o
+  defeito), com os mundos sem JSON válido
+  (SEM_JSON=1/2) morrendo nomeados. Provas: a
+  suíte do provisionamento (48 verificações), as
+  19 suítes verdes sem regressão, `cargo test`
+  verde e mutação manual 5/5.
 - Correção pós-rodada viva do Pixelfed (#106, da
   discriminação do #103 capturada na tentativa 9
   pelo pacote parcial do #104 — a tentativa 8
