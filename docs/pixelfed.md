@@ -632,6 +632,95 @@ todos os SUTs por um consumo que é só deste); e
 presumir a entrega sem a sonda de boot (é o silêncio
 que a bancada já pagou no #45).
 
+## O diagnóstico se lê pelo objeto, não pelo stdout cru: o ruído do entrypoint precede o JSON (ticket #108)
+
+A tentativa 10 da rodada viva provou a correção do
+#106 ao vivo — o diagnóstico devolveu
+`"healthy": true`, 5 checks ok, a busca do ator
+assinada em HTTP 200 — e a rodada abortou **no
+parser do harness**, com o diagnóstico verde
+impresso no próprio log do abort. A afirmação de
+federação capturava o stdout inteiro do
+`compose run --rm -T app php artisan
+app:federation …` e o entregava cru ao `jq`. Mas o
+`compose run` nasce um contêiner **novo** do
+serviço `app`, e o entrypoint da imagem
+(serversideup/php, com o `AUTORUN_ENABLED=true`
+que o compose declara) imprime o **banner e as
+etapas de inicialização** (Runtime, storage:link,
+config:clear, migrate, optimize) antes de executar
+o comando: o objeto JSON do diagnóstico vem
+**depois** do ruído. O `jq` falhava no texto
+pré-JSON, o `2>/dev/null || status=""` silenciava a
+falha, e o provisionamento morria
+`ERR_PROVISIONAMENTO_FEDERACAO` com o status lido
+como "ausente" — a forma exata de silêncio que a
+guarda do #101 nasceu pra matar, agora produzida
+pelo próprio parser dela.
+
+Os outros one-offs deste harness convivem com o
+mesmo entrypoint e nunca pagaram: nenhum parseia o
+stdout como JSON (o `migrate:status` é lido por
+grep de `Pending`; os demais têm a saída ignorada).
+O `app:federation` é o único consumidor de saída
+estruturada do harness — é só nele que o ruído é
+defeito.
+
+**A forma escolhida é extrair o objeto da saída
+mista** — o objeto medido chega íntegro no fim da
+saída (o laudo da tentativa 10 leu `healthy: true`
+e os 5 checks dele); o defeito é só do parser, que
+presumia stdout puro. A extração é estrita, pra
+nunca aceitar lixo:
+
+1. **O objeto é o último bloco iniciado por uma
+   linha `{`**, dele até o fim da saída — o ruído
+   medido é prefixo (banner e etapas vêm antes;
+   depois do objeto, nada).
+2. **O bloco é validado pelo `jq`** contra a forma
+   do diagnóstico: o status lido é o do check
+   nomeado em `.results`. Bloco ausente, JSON
+   inválido ou check ausente → status vazio → a
+   mesma morte nomeada de sempre,
+   `ERR_PROVISIONAMENTO_FEDERACAO`, com a saída
+   inteira impressa antes — o comportamento de
+   pacote do #101 está preservado.
+3. **A extração mora no consumidor de saída
+   estruturada** (hoje, só a afirmação); um one-off
+   futuro que parseie saída estruturada usa o mesmo
+   extrator. Os demais one-offs não mudam de forma
+   nem de parser.
+
+E o **stub se alinha à superfície medida**: o
+`app:federation` do stub do docker passa a servir
+banner + etapas + objeto, nos mundos feliz e de
+falha (o entrypoint roda antes do artisan nos
+dois). Até aqui o stub servia o JSON puro — a
+presunção que escondia o defeito, a mesma classe de
+stub dos #95/#97/#101. As guardas novas pegam a
+classe nos dois sentidos: o diagnóstico verde **com**
+o ruído pré-JSON é lido como verde; e o diagnóstico
+**sem** JSON válido (saída só de ruído; bloco `{`
+que não é JSON) continua morrendo nomeado —
+extrair nunca é tolerar.
+
+**Alternativas recusadas, nomeadas:** suprimir o
+ruído na origem trocando o entrypoint do run
+(`--entrypoint`, env de entrypoint) — o entrypoint
+do serversideup/php não é só ruído: é ele que
+resolve o usuário de execução e a inicialização do
+contêiner, e rodar o artisan fora dele é superfície
+**não medida** nesta bancada (o stub modelaria uma
+presunção, a classe dos #95/#97); suprimir só o
+AUTORUN (`AUTORUN_ENABLED=false` no run) — apaga as
+etapas do Laravel, mas o banner continua, a saída
+segue mista e o parser deve a mesma tolerância: a
+supressão parcial não elimina a classe, só a
+encolhe sem medir o que sobra; e aplicar qualquer
+das supressões aos one-offs todos — mexer na
+execução de superfícies que nunca pagaram por causa
+de um único consumidor de JSON é escopo sem causa.
+
 ## Tetos e janela
 
 O Pixelfed é **classe pesada** (teto da rodada de 3072 MiB /

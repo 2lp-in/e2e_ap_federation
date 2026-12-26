@@ -1131,6 +1131,34 @@ entrega_confianca_ao_par() {
 # nomeado — nunca presumir do boot.
 # ----------------------------------------------------------------
 
+extrai_json() {
+  # extrai_json <saída>: imprime o objeto JSON de
+  # uma saída MISTA de one-off — o ÚLTIMO bloco
+  # iniciado por uma linha '{', dele até o fim da
+  # saída. É o extrator dos consumidores de saída
+  # estruturada deste harness (hoje, só a
+  # afirmação abaixo): o compose run nasce um
+  # contêiner novo do app, e o entrypoint da
+  # imagem (serversideup/php, AUTORUN_ENABLED=
+  # true) imprime o banner e as etapas de
+  # inicialização (Runtime, storage:link,
+  # config:clear, migrate, optimize) ANTES de
+  # executar o comando — a saída medida da
+  # tentativa 10 (ticket #108) é ruído + objeto,
+  # nunca o objeto sozinho, e presumir o stdout
+  # puro foi o defeito que matou aquela rodada
+  # com o diagnóstico verde. O ruído medido é
+  # prefixo: depois do objeto, nada — um bloco
+  # que não fecha como JSON é recusado pelo jq
+  # de quem chama, nunca tolerado aqui. Sem bloco
+  # nenhum, imprime nada: quem chama julga a
+  # ausência como a forma fora da medida.
+  printf '%s\n' "$1" | awk '
+    /^\{/ { bloco = $0; dentro = 1; next }
+    dentro { bloco = bloco "\n" $0 }
+    END { if (dentro) print bloco }'
+}
+
 afirma_federacao() {
   # afirma_federacao: roda o diagnóstico oficial
   # (app:federation, grupo remote, --json) e
@@ -1143,13 +1171,19 @@ afirma_federacao() {
   # a federação de saída que não se provou. O
   # comando sai 1 quando qualquer check é fail
   # (a forma medida da tag); quem julga é o check
-  # nomeado no JSON, não o código de saída. Fora
-  # da forma afirmada (comando morto, JSON
-  # ilegível, check ausente ou não-ok), a saída do
-  # diagnóstico é impressa ANTES da morte: é ela
-  # que o pacote da rodada carrega — o erro
-  # medido, não o silêncio da tentativa 7.
-  local saida status
+  # nomeado no JSON, não o código de saída. O JSON
+  # é lido do OBJETO EXTRAÍDO da saída mista (o
+  # extrai_json acima, a correção do #108): a
+  # saída crua carrega o ruído do entrypoint antes
+  # do objeto, e o jq sobre ela morre no texto
+  # pré-JSON mesmo com o diagnóstico verde. Fora
+  # da forma afirmada (comando morto, objeto
+  # ausente ou ilegível, check ausente ou
+  # não-ok), a saída do diagnóstico é impressa
+  # ANTES da morte: é ela que o pacote da rodada
+  # carrega — o erro medido, não o silêncio da
+  # tentativa 7.
+  local saida objeto status
   # sem set -e, a saída fica capturada mesmo com o
   # comando saindo 1 (a forma com check em fail):
   # é o JSON dele que a afirmação julga
@@ -1157,9 +1191,13 @@ afirma_federacao() {
     app:federation --remote=@alice@probe.local \
     --only=remote --json --no-interaction \
     </dev/null)
-  status=$(printf '%s' "$saida" | jq -r \
-    '[.results[]? | select(.label == "WebFinger acct:alice@probe.local") | .status] | first // ""' \
-    2>/dev/null) || status=""
+  objeto=$(extrai_json "$saida")
+  status=""
+  if [ -n "$objeto" ]; then
+    status=$(printf '%s' "$objeto" | jq -r \
+      '[.results[]? | select(.label == "WebFinger acct:alice@probe.local") | .status] | first // ""' \
+      2>/dev/null) || status=""
+  fi
   if [ "$status" != "ok" ]; then
     printf '%s\n' "$saida" >&2
     erro ERR_PROVISIONAMENTO_FEDERACAO "o diagnóstico de federação do produto não afirmou o WebFinger de alice@probe.local (status lido: '${status:-ausente}'; a saída do app:federation está impressa acima): a federação de saída do PHP não se provou contra o par"

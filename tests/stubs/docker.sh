@@ -249,6 +249,25 @@
 #         #101 como detail) e o comando sai 1: é a
 #         deriva da guarda da afirmação do
 #         provisionamento.
+#         A SAÍDA É A MEDIDA INTEIRA (ticket #108,
+#         a tentativa 10 da rodada viva): o compose
+#         run nasce um contêiner novo do app e o
+#         entrypoint da imagem (serversideup/php,
+#         AUTORUN_ENABLED=true) imprime o banner e
+#         as etapas de inicialização (Runtime,
+#         storage:link, config:clear, migrate,
+#         optimize) ANTES de executar o comando —
+#         o objeto JSON vem DEPOIS do ruído, nunca
+#         sozinho no stdout. Servir o JSON puro foi
+#         a presunção que escondeu o defeito do
+#         parser da afirmação. Com o knob
+#         E2E_PIXELFED_STUB_FEDERACAO_SEM_JSON=1, a
+#         saída é SÓ o ruído (o artisan morreu antes
+#         do diagnóstico); com =2, o ruído e um
+#         bloco iniciado por '{' que NÃO é JSON (o
+#         diagnóstico truncado no meio): as derivas
+#         da guarda do extrator — extrair nunca é
+#         tolerar.
 #
 # Qualquer outra chamada é erro nomeado no stderr: o stub
 # não finge o que o provisionamento não usa.
@@ -640,6 +659,38 @@ case "${1:-}" in
         app:federation)
           printf 'seq run app php artisan app:federation\n' \
             >>"$REDE/docker.log"
+          # a saída REAL medida (ticket #108): o
+          # entrypoint da imagem imprime o banner e
+          # as etapas de inicialização do AUTORUN
+          # ANTES do objeto — o compose run nasce um
+          # contêiner novo do app, e a inicialização
+          # é parte da execução dele. O ruído é
+          # prefixo nos mundos todos (feliz, falha e
+          # derivas): é a superfície que o parser da
+          # afirmação lê.
+          printf '%s\n' '=== banner da imagem (serversideup/php): o entrypoint se apresenta ==='
+          printf '%s\n' 'Runtime: apache + php (a etapa Runtime da inicialização)'
+          printf '%s\n' 'storage:link (etapa do AUTORUN): a ligação de storage criada'
+          printf '%s\n' 'config:clear (etapa do AUTORUN): o cache de configuração limpo'
+          printf '%s\n' 'migrate (etapa do AUTORUN): as migrações executadas'
+          printf '%s\n' 'optimize (etapa do AUTORUN): a otimização executada'
+          if [ "${E2E_PIXELFED_STUB_FEDERACAO_SEM_JSON:-}" = "1" ]; then
+            # a deriva do #108: a saída sem objeto
+            # nenhum — só o ruído acima (o artisan
+            # morreu antes de imprimir o diagnóstico)
+            exit 1
+          fi
+          if [ "${E2E_PIXELFED_STUB_FEDERACAO_SEM_JSON:-}" = "2" ]; then
+            # a deriva irmã do #108: um bloco
+            # iniciado por '{' que NÃO é JSON — o
+            # diagnóstico truncado no meio da
+            # impressão, com um fragmento de status
+            # ok dentro: quem lê por grep tolerante
+            # lê verde; o extrator estrito morre
+            # nomeado
+            printf '%s\n' '{"domain":"tested.local","results":[{"group":"remote","status":"ok","label":"WebFinger acct:alice@probe.local"'
+            exit 1
+          fi
           # o diagnóstico oficial na forma medida da
           # tag (AppFederation::finish com --json):
           # results de {group, status, label, detail,
