@@ -1,0 +1,45 @@
+# default.yml.molde — o molde da config do Misskey
+# (tickets #9/#112): o provisionamento o copia pra
+# .config/default.yml substituindo os marcadores de
+# segredo (__SETUP_PASSWORD__ e __DB_SENHA__) pelos
+# valores gerados no host — segredo nenhum mora em
+# arquivo versionado, e marcador por substituir é
+# morte nomeada do provisionamento
+# (ERR_PROVISIONAMENTO_CONFIG). A forma é a do
+# .config/example.yml da tag 2026.12.0, conferida na
+# fonte na abertura do ciclo (docs/misskey.md).
+url: https://tested.local/
+port: 3000
+# a senha de setup: valida a criação da PRIMEIRA
+# conta (a raiz) pelo admin/accounts/create, sem
+# wizard e sem UI; depois da conta criada, não é
+# mais usada (a nota do exemplo da tag)
+setupPassword: '__SETUP_PASSWORD__'
+db:
+  host: db
+  port: 5432
+  db: misskey
+  user: misskey
+  pass: '__DB_SENHA__'
+redis:
+  host: redis
+  port: 6379
+# o formato de id declarado no exemplo da tag
+id: 'aidx'
+# a busca sqlLike é o padrão declarado: sem
+# Meilisearch neste harness, por desenho
+fulltextSearch:
+  provider: sqlLike
+# o proxy deste harness (o Caddy) alcança o web
+# pela rede interna, de endereço privado: o padrão
+# do produto já confia loopback e faixas privadas,
+# mas o molde DECLARA a lista — comportamento de
+# bancada não depende de padrão de produto que
+# pode mudar entre versões (o risco R3 do mapa)
+trustProxy:
+  - '127.0.0.1/32'
+  - '10.0.0.0/8'
+  - '172.16.0.0/12'
+  - '192.168.0.0/16'
+  - '::1/128'
+  - 'fc00::/7'

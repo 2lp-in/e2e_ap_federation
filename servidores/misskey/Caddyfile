@@ -1,0 +1,19 @@
+# Caddy do harness do Misskey (ticket #112): serve o
+# domínio do SUT, tested.local, com o certificado da CA
+# interna dele — a raiz é extraída pelo provisionamento
+# e distribuída aos contêineres da bancada que precisam
+# validar este lado (docs/misskey.md). Tudo vai pro web
+# (o processo Node serve HTTP puro na :3000 por dentro;
+# o produto exige reverse proxy na frente — a `url` da
+# config é a URL final, HTTPS). O resto do mundo não
+# existe: a rede é selada e nenhum outro site é servido.
+
+{
+	admin off
+	auto_https disable_redirects
+}
+
+tested.local {
+	tls internal
+	reverse_proxy web:3000
+}

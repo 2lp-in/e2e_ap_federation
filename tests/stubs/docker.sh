@@ -821,6 +821,16 @@ case "${1:-}" in
         "$E2E_PIXELFED_STUB_DIR"/*) CURL_STUB=$E2E_PIXELFED_STUB_CURL ;;
       esac
     fi
+    # e o do misskey (ticket #112), pelo mesmo molde —
+    # o harness dele não tem one-off nenhum (as
+    # migrações são do boot da imagem, pelo CMD com
+    # --migrate): o único despacho novo é o da sonda
+    if [ -n "${E2E_MISSKEY_STUB_CURL:-}" ] \
+      && [ -n "${E2E_MISSKEY_STUB_DIR:-}" ]; then
+      case $ARQ_COMPOSE in
+        "$E2E_MISSKEY_STUB_DIR"/*) CURL_STUB=$E2E_MISSKEY_STUB_CURL ;;
+      esac
+    fi
     if [ -z "$CURL_STUB" ]; then
       printf 'stub docker: run sem E2E_GTS_STUB_CURL/E2E_CURL\n' >&2
       exit 1
