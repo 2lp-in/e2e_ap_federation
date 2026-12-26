@@ -340,6 +340,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Misskey (#116, da
+  tentativa 1 — a rodada abortou no
+  provisionamento, antes do passo 0): o
+  preflight do provisionamento rodava
+  `compose config -q` ANTES da etapa que gera
+  o `.config/docker.env`, e o compose declara
+  esse arquivo como `env_file` — o compose
+  real resolve o env_file na validação e
+  aborta "env file not found" com o compose
+  válido; o Misskey não subiu nenhum contêiner
+  (o GoToSocial provisionou verde). A correção
+  é a ordem: a validação do compose vira o
+  passo 2b do provisionamento, depois da
+  geração do env, ainda nomeada
+  `ERR_PROVISIONAMENTO` e ainda antes de
+  qualquer contêiner — e a regra geral fica
+  registrada no desenho: preflight que depende
+  de artefato gerado roda depois da geração
+  desse artefato. O stub do docker se alinha
+  à superfície medida (o caso `config` resolve
+  os `env_file` declarados e aborta como o
+  binário real — sucesso seco era a presunção
+  que escondia o defeito) e a suíte afirma a
+  ordem no fonte. Provas: a suíte do
+  provisionamento verde, o runner com 284
+  verificações e 0 falhas (a configuração 18
+  verde), as 22 suítes verdes sem regressão e
+  mutação manual 1/2 (a ordem revertida morre;
+  o stub seco sobrevive, com a leitura
+  registrada no commit da ph7). A varredura
+  da mesma classe nos outros harnesses: só o
+  compose do Misskey declara `env_file` —
+  negativa fundamentada no laudo do ticket. A
+  tentativa 2 da rodada viva é pendência
+  pós-merge, no mesmo veículo.
 - Correção pós-rodada viva do Pixelfed (#108, da
   tentativa 10 — a primeira com a federação verde
   ao vivo): o diagnóstico `app:federation`
