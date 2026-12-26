@@ -97,6 +97,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   combinações, suíte do driver e suíte do
   provisionamento verdes, mutação 6/6 nos pontos
   críticos, sem regressão nas demais suítes.
+- Linha da rodada completa do Pixelfed na
+  tabela de interoperabilidade (#110, no molde
+  dos #47/#66/#79), gravada dos dados do pacote
+  de auditoria arquivado no #8 (asset 56,
+  SHA-256 conferido, varredura de segredos
+  limpa): 11ª tentativa do tulipa-infra#475,
+  **RODADA: SEM FALHAS** — GoToSocial 0.22.6 ×
+  Pixelfed 0.15.2, 5 passam / 0 falham / 6 não
+  suportados (o passo 4 nomeado: `postar` não
+  declarada — o post de topo sem mídia não tem
+  superfície no produto; os passos 5–9
+  dependentes), 5m57s; o registro das onze
+  tentativas (a escalada #89 → #91 → #93 → #95
+  → #97 → #99 → #101 → #103/#106 → #108 →
+  placar na régua) entrou no `docs/pixelfed.md`
+  no mesmo ciclo. Sem código.
 - Linha da rodada completa do Mastodon na
   tabela de interoperabilidade (#79, no molde
   dos #47/#66), gravada dos dados do pacote de
