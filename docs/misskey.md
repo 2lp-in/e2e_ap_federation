@@ -404,3 +404,100 @@ renote puro; as trilhas têm tickets próprios na matriz.
   nomeado. O stub do docker ganha o ramo do serviço
   `web` deste harness (as migrações são do boot da
   imagem: nenhum one-off é chamado).
+- `tests/runner.sh` (configurações 17–19, ticket
+  #113) — a seleção do SUT no executor: a coreografia
+  inteira sobre os stubs com o placar declarado
+  11/0/0, o provisionamento real conjunto (a fiação
+  da CA, os logs antes da derrubada, o pacote sem o
+  token nem os segredos da instância) e os tetos da
+  classe pesada afirmados no orçamento do runner,
+  com os pinos dos dois lados da fronteira de RAM.
+
+## Executor (`runner/rodada.sh`, ticket #113)
+
+A rodada GoToSocial × Misskey é a mesma coreografia
+das outras, com o SUT selecionado pelo ambiente — a
+forma integrada é:
+
+```sh
+E2E_SUT=misskey E2E_RUN_ID=<id-da-rodada> \
+  runner/rodada.sh
+```
+
+- `E2E_SUT=misskey` escolhe o SUT; sem a variável, o
+  padrão é `trama` e o comportamento é **idêntico**
+  ao da rodada inaugural — a seleção não muda nada
+  dos caminhos do Trama, do archelon, do Mastodon e
+  do Pixelfed (as configurações antigas da suíte do
+  runner provam). Valor desconhecido morre nomeado
+  (`ERR_BANCADA_CONFIG`) nas pré-checagens, antes de
+  subir qualquer contêiner.
+- O que a seleção troca, e só isso: o diretório do
+  harness do SUT (`E2E_MISSKEY_DIRETORIO`), o
+  provisionamento chamado (o deste harness, com a
+  âncora `E2E_MISSKEY_DRIVER` e a CA do GoToSocial
+  como extra do bundle), o wrapper `drv-b` do pacote
+  (prefixo `E2E_MISSKEY_*`, token resolvido do `.env`
+  do harness na invocação — a tranca do #37), as
+  chaves da varredura de segredo do pacote (o token
+  da bia, o token da raiz e os segredos da instância
+  que o provisionamento gera no `.env` — a senha do
+  Postgres e o `setupPassword`; as senhas das contas
+  nunca pousam em arquivo, então não há o que varrer
+  delas), o nome do log do SUT no pacote
+  (`misskey.log`), a ordem da derrubada (o SUT antes
+  do GoToSocial, a régua do #41) e o nome/versão do
+  SUT em `rodada.json` e na linha da tabela (padrão:
+  `Misskey` e a linha pinada lida do
+  `.env`/`env.example` do harness — a 2026.12.0;
+  `E2E_SUT_NOME`/`E2E_SUT_VERSAO` continuam vencendo
+  quando passados).
+- **Os tetos da classe pesada entram no orçamento
+  do runner pra esta configuração**: o teto do
+  conjunto que a pré-checagem afirma
+  (`ERR_BANCADA_SEM_JANELA` abaixo de teto + 1 GiB
+  de reserva) é **3072 MiB** com o Misskey
+  selecionado — não os 1024 MiB dos SUTs leves. A
+  soma dos três serviços do produto (2816 MiB /
+  1,75 CPU, a tabela da seção «Tetos e janela») cabe
+  nesse teto e não cabe no envelope antigo, e a
+  suíte do runner o afirma como dado: a soma lida do
+  compose versionado, o teto que o runner aplica a
+  esta configuração e a janela de boot do
+  provisionamento (600s, em minutos — não os 180s
+  da lib) são verificações nomeadas, não folga
+  silenciosa. `E2E_TETO_CONJUNTO_MB` continua
+  vencendo quando passado.
+- A fiação conjunta tem a forma deste SUT: a
+  entrega da confiança ao par acontece **dentro** do
+  provisionamento do Misskey, antes da afirmação de
+  federação (a `entrega_confianca_ao_par` do filho
+  A, molde do #106: a raiz deste harness anexada à
+  loja do GoToSocial, com o restart e a espera do
+  boot do par pagos por quem reinicia) — a colheita
+  do runner, que roda depois, encontra a raiz já no
+  bundle e é no-op pra este SUT, como pro Pixelfed.
+- **A régua declarada da rodada é o placar cheio**:
+  o driver do Misskey declara as 13 operações do
+  contrato (o mapa do #9 mediu superfície real pra
+  todas, como no archelon e no Mastodon), então a
+  coreografia inteira é executável e o veredito
+  honesto esperado da configuração offline (drivers
+  reais sobre os stubs) é **11 passam / 0 falham /
+  0 não suportados** — nenhum passo nasce «não
+  suportado» nesta configuração, e nenhum é forçado
+  por fora do portão do contrato. Quem decide é a
+  suíte (`tests/runner.sh`, configurações do
+  Misskey), e a rodada viva é quem confirma contra
+  os softwares de verdade — nela, os desconhecidos
+  nomeados da seção «Riscos» (como o GtS conta o
+  EmojiReact do passo 6, R4) se medem.
+
+## Pendência nomeada: a rodada viva (pós-merge, em veículo próprio)
+
+A rodada viva GoToSocial × Misskey é pendência
+seguinte a este merge: despacho em veículo próprio
+no tulipa-infra, contra a régua declarada acima
+(11/0/0). O pacote dela pousa neste ticket-pai
+(e2e#9) e a linha da tabela nasce em ticket de
+registro próprio, no molde das frentes anteriores.
