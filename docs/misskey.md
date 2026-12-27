@@ -180,6 +180,35 @@ harnesses:
   `.config/docker.env` do Postgres nascem do
   provisionamento, fora de versionamento (o `.gitignore`
   cobre `.config/` deste harness), com modo 600.
+- O **modo de um artefato gerado que é MONTADO dentro
+  de um contêiner é função de quem lê lá dentro**: o
+  processo do contêiner roda com outro dono (não-root),
+  e arquivo 600 do dono do host é ilegível pra ele —
+  a régua é **nascer legível por outro dono** (bit de
+  leitura pra outros, 644) ou com o dono casado com o
+  usuário do contêiner. O que **não** é montado fica
+  fechado: o `.env` do harness e o `.config/docker.env`
+  (que o compose lê no host, via `env_file` — não é
+  montagem) seguem 600, sem afrouxamento além da
+  necessidade. Medido na **tentativa 3 da rodada viva
+  (ticket #120)**: a montante inteira verde (as
+  correções dos #116 e #118 provadas ao vivo, `db` e
+  `redis` Healthy) e o `web` morrendo na migration com
+  `EACCES` ao abrir `/misskey/.config/default.yml` —
+  o `default.yml` nascia 600 montado `:ro` em
+  `/misskey/.config`, a porta 3000 nunca abria e o
+  boot morria no timeout (`ERR_ESPERA_MISSKEY_BOOT`).
+  A correção: o `default.yml` nasce **644** pela régua
+  do `garante_modo` (ele não carrega segredo que o
+  próprio contêiner não receba — a senha do banco já
+  vai ao `db` pelo env do compose) e o diretório
+  `.config`, que é a própria montagem, fica pinado em
+  755. A suíte de provisionamento **afirma a classe**:
+  ao fim da corrida feliz, o modo de cada artefato
+  gerado montado em contêiner é legível por outro
+  dono — e o do `docker.env`, que não é montado,
+  segue afirmado 600: a assimetria é o desenho, não
+  descuido.
 
 ### A config gerada (`default.yml.molde`)
 
