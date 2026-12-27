@@ -340,6 +340,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Misskey (#118, da
+  tentativa 2 — a rodada abortou no
+  provisionamento, uma camada abaixo da
+  tentativa 1): o compose do harness montava o
+  volume do banco em
+  `/var/lib/postgresql/data`, o ponto antigo —
+  nas imagens Postgres 18+ o ponto de montagem
+  dos dados mudou pra `/var/lib/postgresql` (o
+  `PGDATA` vive sob
+  `/var/lib/postgresql/<major>/data`) e o
+  entrypoint da 18 aborta antes de inicializar
+  o banco; o serviço `db` saiu com código 1 com
+  todo o provisionamento a montante verde. O
+  volume passa a montar em
+  `/var/lib/postgresql` e a suíte de
+  provisionamento ganha a guarda da classe:
+  major pinada e ponto de montagem lidos da
+  mesma fonte (o compose) e afirmados coerentes
+  — um bump de major sem o ajuste
+  correspondente nasce vermelho. Provas: a
+  suíte do provisionamento verde, o runner com
+  284 verificações e 0 falhas, as 22 suítes
+  verdes sem regressão e mutação manual 2/2 (o
+  ponto revertido morre na falha única nomeada;
+  a major trocada sem ajuste morre nomeada pela
+  guarda). A varredura da mesma classe nos
+  outros harnesses: o Mastodon (Postgres 14)
+  está coerente com o ponto antigo; os demais
+  não usam Postgres — negativa fundamentada no
+  laudo do ticket. A tentativa 3 da rodada viva
+  é pendência pós-merge, no mesmo veículo.
 - Correção pós-rodada viva do Misskey (#116, da
   tentativa 1 — a rodada abortou no
   provisionamento, antes do passo 0): o
