@@ -28,6 +28,16 @@
 #     cabe no teto da rodada (3072 MiB) e a de CPU
 #     em 2 — e a pilha NÃO cabe no envelope leve
 #     (é maior que 1 GiB).
+#   - o PONTO DE MONTAGEM do volume do banco contra
+#     a MAJOR pinada do Postgres (a classe do ticket
+#     #118, medida na tentativa 2 da rodada viva):
+#     até a 17 os dados moram em
+#     /var/lib/postgresql/data; da 18 em diante a
+#     imagem reorganiza o layout e o volume cobre
+#     /var/lib/postgresql — no ponto antigo o
+#     entrypoint da 18 aborta e o db sai código 1.
+#     Pino e ponto leem da MESMA fonte (o compose):
+#     um bump de major sem o ajuste nasce vermelho.
 #   - a GUARDA DO R1: a federação nasce 'none' na
 #     meta (medido no mapa — a correção ao
 #     conhecimento de setembro: não há registry_item
@@ -576,6 +586,26 @@ if grep -q "misskey/misskey:2026.12.0@sha256:$DIGEST_MIS" \
   ok "pinos literais coerentes (compose × env.example), conferidos no registro"
 else
   falha "pinos divergentes entre compose e env.example"
+fi
+
+# o ponto de montagem do volume do banco, afirmado
+# contra a major pinada da imagem do Postgres — os
+# dois lidos do compose (a mesma fonte): até a 17,
+# /var/lib/postgresql/data; da 18 em diante,
+# /var/lib/postgresql (a classe do ticket #118)
+PG_MAJOR=$(sed -n 's/.*image: postgres:\([0-9][0-9]*\)-.*/\1/p' \
+  "$COMPOSE" | head -n 1)
+PG_PONTO=$(grep -o 'dados-banco:/[^ ]*' "$COMPOSE" \
+  | head -n 1 | cut -d: -f2)
+if [ -n "$PG_MAJOR" ] && [ "$PG_MAJOR" -ge 18 ]; then
+  PG_ESPERADO=/var/lib/postgresql
+else
+  PG_ESPERADO=/var/lib/postgresql/data
+fi
+if [ -n "$PG_MAJOR" ] && [ "$PG_PONTO" = "$PG_ESPERADO" ]; then
+  ok "ponto de montagem do volume do banco coerente com a major pinada (postgres $PG_MAJOR → $PG_PONTO)"
+else
+  falha "ponto de montagem do banco: major=[$PG_MAJOR] monta em [$PG_PONTO], o esperado pra major é [$PG_ESPERADO] (ticket #118)"
 fi
 
 # os tetos: soma por serviço lida do compose
