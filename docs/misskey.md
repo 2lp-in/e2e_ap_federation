@@ -599,11 +599,147 @@ E2E_SUT=misskey E2E_RUN_ID=<id-da-rodada> \
   nomeados da seção «Riscos» (como o GtS conta o
   EmojiReact do passo 6, R4) se medem.
 
-## Pendência nomeada: a rodada viva (pós-merge, em veículo próprio)
+## A rodada viva (fechada na tentativa 6)
 
-A rodada viva GoToSocial × Misskey é pendência
-seguinte a este merge: despacho em veículo próprio
-no tulipa-infra, contra a régua declarada acima
-(11/0/0). O pacote dela pousa neste ticket-pai
-(e2e#9) e a linha da tabela nasce em ticket de
-registro próprio, no molde das frentes anteriores.
+A rodada viva GoToSocial × Misskey rodou no
+veículo tulipa-infra#524, contra a régua
+declarada acima (11/0/0), em seis tentativas:
+quatro abortos de provisionamento em camadas
+sucessivas — cada um virou correção do
+instrumento com guarda, nunca defeito do
+Misskey —, um aborto por falha transitória de
+rede e uma rodada em 10/1/0, até o placar
+cheio. Os registros de cada tentativa moram
+no ticket-pai (e2e#9), e os pacotes estão
+arquivados nele.
+
+A **tentativa 1** (main `b006dba`, run
+`misskey-2026120-gts-inaugural`, 49,6s, placar
+0/0/0) abortou no provisionamento sem subir
+nenhum contêiner do Misskey: o preflight
+rodava `compose config -q` **antes** da etapa
+que gera o `.config/docker.env`, e o compose
+referencia esse arquivo como `env_file` —
+"env file not found". Defeito de ordenação do
+script de provisionamento do harness; a suíte
+do filho A não o pegou porque o mundo do stub
+não reproduzia a dependência real do
+`compose config` no arquivo de env ainda não
+gerado. A correção é o ticket **#116** (a
+validação do compose virou o passo 2b do
+provisionamento, depois da geração — a seção
+«Provisionamento» acima). Pacote parcial do
+abort (a instrumentação do #104) no #9,
+asset 58.
+
+A **tentativa 2** (main `e61c4a0`, run
+`misskey-2026120-gts-t2`, 76s, placar 0/0/0)
+provou a correção do #116 inteira —
+preflight, compose validado, `.config/docker.env`
+e `default.yml` gerados, Caddy de pé e CA
+extraída, o GtS verde — e abortou uma camada
+abaixo: o serviço `db` (`postgres:18-alpine`)
+saiu com código 1, porque o compose montava o
+volume do banco em `/var/lib/postgresql/data`
+e nas imagens Postgres 18+ o ponto de
+montagem dos dados mudou pra
+`/var/lib/postgresql` — o entrypoint aborta
+antes de inicializar o banco. Defeito do
+compose do harness (o mapa pinou o Postgres
+18 sem registrar a mudança do ponto). A
+correção é o ticket **#118** (o volume montado
+no ponto novo e a classe guardada na suíte: o
+ponto afirmado contra a major pinada da
+imagem). Pacote do abort no #9, asset 60.
+
+A **tentativa 3** (main `099687b`, run
+`misskey-2026120-gts-t3`, 834,5s, placar
+0/0/0) provou a correção do #118 ao vivo —
+`db` e `redis` Healthy com o volume em
+`/var/lib/postgresql`, o GtS inteiro — e
+abortou no boot do `web`: `EACCES: permission
+denied, open '/misskey/.config/default.yml'`
+na migration. O provisionamento criava o
+`default.yml` com **modo 600** (dono
+`lumen:lumen`), montado `:ro` em
+`/misskey/.config`, e o processo não-root do
+contêiner não o lia: a porta 3000 nunca abriu
+e o boot morreu no timeout de 600s
+(`ERR_ESPERA_MISSKEY_BOOT`). Defeito do
+provisionador (a permissão do artefato
+gerado). A correção é o ticket **#120** (o
+arquivo gerado nasce legível pelo usuário do
+contêiner e a classe fica guardada na suíte:
+o modo dos artefatos gerados montados em
+contêiner). Pacote do abort no #9, asset 62.
+
+A **tentativa 4** (main `9704400`, run
+`misskey-2026120-gts-t4`, 13s, placar 0/0/0)
+nem chegou ao SUT: o provisionamento da
+contraparte fixa morreu no `docker compose
+up`, com o pull da imagem do GoToSocial
+falhando em `net/http: TLS handshake timeout`
+baixando blob de
+`production.cloudfront.docker.com` — **erro
+transiente de rede**, sem defeito do harness
+nem da correção do #120 (que seguiu provada
+por suíte, ainda não exercitada ao vivo). A
+rodada foi redespachada sem mudança nenhuma.
+Pacote do abort no #9, asset 64.
+
+A **tentativa 5** (main `9704400`, run
+`misskey-2026120-gts-t5`, 5m7s) **rodou**:
+**10 passam / 1 falha / 0 não suportados** —
+os passos 0–8 e 10, com a federação de
+conteúdo inteira provada ao vivo (a rede
+selada, o P1 dos dois lados, os follows nos
+dois sentidos, a curtida-reação, a reply, o
+boost contando, o delete sumindo dos dois
+lados, a derrubada limpa) e as correções dos
+#116, #118 e #120 exercitadas na mesma
+corrida. A única falha foi o **passo 9 na
+pré-condição**: o upload da mídia
+(`/api/drive/files/create`) devolveu HTTP 500
+com `EACCES: permission denied, copyfile …
+-> '/misskey/files/…'` dentro do contêiner
+`web` (`InternalStorageService.saveFromPath`)
+— o volume `/misskey/files` não era gravável
+pelo processo do contêiner, a mesma família
+do #120 agora no volume de arquivos: o P3 nem
+pôde ser postado, e o passo mediu a
+permissão, não o bloqueio. A correção é o
+ticket **#122** (o dono/modo do volume de
+arquivos acertado no provisionamento, com o
+passo `prepara`, e a guarda da classe).
+Pacote da rodada no #9, asset 66.
+
+A **tentativa 6** (main `0af1ab1`, run
+`misskey-2026120-gts-t6`, 3m12s,
+09:48:53–09:52:05 -03:00) fechou a rodada:
+**RODADA: SEM FALHAS** — exit 0, **11 passam /
+0 falham / 0 não suportados**, o placar cheio
+da régua declarada, sem nenhum desvio. A
+conversa fluiu rápida (a bia consta das
+seguidoras da alice em 2s; a alice, das da
+bia, em 4s — os tempos do `passos.jsonl` do
+pacote) e o passo 9 valeu inteiro: o upload
+funcionou com o passo `prepara` do #122 e o
+P3 da conta bloqueada não chegou ao test
+server dentro do timeout curto (30s) — o
+bloqueio vale ao vivo. As quatro correções da
+saga (#116, #118, #120, #122) foram
+exercitadas e provadas na mesma corrida. O
+pacote da rodada está arquivado no #9
+(asset 68, SHA-256
+`24c937fbd3727f3723ebc9bc95936caf29954d685147a82517312d119f5841db`),
+conferido na baixa, com a varredura de
+segredos limpa — a varredura do fechamento
+morre nomeada (`ERR_PACOTE_SEGREDO`) se acha
+segredo no pacote, e a rodada saiu com
+exit 0. A linha desta rodada na tabela de
+interoperabilidade foi gravada dos dados do
+pacote no ciclo do ticket #124, no molde dos
+#47/#66/#79/#110. Com ela, a rodada viva
+GtS × Misskey 2026.12.0 está executada,
+medida e registrada — e o ticket-pai (e2e#9)
+fecha com o merge deste registro.
