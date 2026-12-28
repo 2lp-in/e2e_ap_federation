@@ -340,6 +340,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Misskey (#122, da
+  tentativa 5 — a rodada RODOU, 10/1/0): a
+  federação de conteúdo inteira verde ao vivo,
+  com as correções dos #116, #118 e #120
+  exercitadas na mesma corrida; o passo 9
+  morreu na pré-condição — o upload da foto
+  (`/api/drive/files/create`) devolveu HTTP
+  500 com `EACCES: permission denied, copyfile
+  … -> '/misskey/files/…'` no
+  `InternalStorageService.saveFromPath`: o
+  volume nomeado `arquivos`, montado em
+  `/misskey/files`, nasce do daemon como
+  root:root, e o processo do `web` é o
+  não-root da imagem pinada (uid 991, o `USER
+  misskey` do Dockerfile da tag), sem passo de
+  entrypoint como root que acerte o volume —
+  o P3 nem pôde ser postado; o passo mediu a
+  permissão, não o bloqueio. A correção é a
+  forma que a bancada já usa pra esta classe
+  (o one-off `prepara` do archelon, ticket
+  #49): um serviço fora do `up` (profile
+  próprio), com a imagem utilitária pinada da
+  bancada, que acerta o DONO do volume pro uid
+  do processo (`chown 991:991
+  /misskey/files`), rodado pelo
+  provisionamento via `compose run` antes de
+  a composição subir, com morte
+  `ERR_PROVISIONAMENTO` nomeada se falhar —
+  só o dono se acerta; o modo e os demais
+  caminhos ficam intocados. A suíte de
+  provisionamento estende a guarda da classe
+  da leitura (#120) pra gravação: todo caminho
+  montado sem `:ro` no serviço do produto é
+  afirmado com a preparação correspondente
+  declarada no compose (mesmo volume, mesmo
+  destino, `chown` pro uid do processo, fora
+  do `up` por profile) e com a corrida do
+  preparo registrada antes do `up` da
+  composição — declaração sem corrida, ou
+  corrida sem declaração, nasce vermelha.
+  Provas: a suíte do provisionamento verde na
+  íntegra, o runner com 284 verificações e 0
+  falhas, as 22 suítes verdes sem regressão e
+  mutação manual 2/2 (o `prepara` removido do
+  compose — a corrida sem declaração — e a
+  corrida removida do provisionamento — a
+  declaração sem corrida —, cada um de volta
+  à falha única nomeada). A varredura da
+  mesma classe: o `arquivos` do Misskey era o
+  único volume nomeado gravável de processo
+  de produto não-root sem preparo declarado e
+  sem prova viva — negativa fundamentada no
+  laudo do ticket. A tentativa 6 da rodada
+  viva é pendência pós-merge, no mesmo
+  veículo.
 - Correção pós-rodada viva do Misskey (#120, da
   tentativa 3 — a rodada abortou no
   provisionamento, outra camada abaixo das
