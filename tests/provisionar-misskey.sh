@@ -53,6 +53,27 @@
 #     docker.env (lido pelo compose no host, via
 #     env_file, não montado) afirmados fechados na
 #     mesma suíte. A assimetria é o desenho.
+#   - a GRAVAÇÃO EM VOLUME NOMEADO MONTADO (a
+#     classe do ticket #122, medida na tentativa 5
+#     da rodada viva — a irmã de gravação da régua
+#     de leitura do #120): o volume nomeado nasce do
+#     daemon como root:root, e o processo do web é o
+#     não-root da imagem pinada (uid 991, o USER
+#     misskey do Dockerfile da tag) — a primeira
+#     escrita em /misskey/files (o upload do passo
+#     9, no InternalStorageService.saveFromPath)
+#     morreu EACCES com HTTP 500, com a rodada em
+#     10/1/0. A régua: todo caminho montado SEM :ro
+#     no serviço do produto (o que o processo
+#     precisa GRAVAR) tem a preparação
+#     correspondente declarada no compose — o
+#     serviço prepara (o molde do archelon, ticket
+#     #49) montando o mesmo volume no mesmo
+#     destino, com o chown pro uid do processo, e
+#     fora do up por profile — E a corrida do
+#     preparo registrada ANTES do up da composição
+#     na corrida feliz: declaração sem corrida, ou
+#     corrida sem declaração, é vermelho.
 #   - a GUARDA DO R1: a federação nasce 'none' na
 #     meta (medido no mapa — a correção ao
 #     conhecimento de setembro: não há registry_item
@@ -359,6 +380,61 @@ if [ "$MODO_CFG" = "644" ] \
   ok "modos dos artefatos gerados: o montado (default.yml) legível por outro dono (644, dir 755); o não montado (docker.env) segue 600 (ticket #120)"
 else
   falha "modo de artefato gerado montado: default.yml=[$MODO_CFG] (esperado 644 — montado :ro no web, processo de outro dono), .config=[$MODO_CFGDIR] (esperado 755), docker.env=[$MODO_DENV] (esperado 600 — env_file lido no host, não montado) (ticket #120)"
+fi
+
+# a gravação em volume nomeado, pela classe do
+# ticket #122: todo caminho montado SEM :ro no
+# serviço web (o que o processo precisa GRAVAR —
+# os :ro são a classe de leitura do #120) tem a
+# preparação correspondente declarada no compose:
+# o serviço prepara montando o MESMO volume no
+# MESMO destino, com o chown pro uid do processo
+# (991, o USER misskey da imagem pinada — o
+# Dockerfile da tag), e fora do up por profile. E
+# a corrida do preparo, na corrida feliz acima,
+# está registrada ANTES do up da composição (o
+# segundo `seq up` do log): declaração sem corrida,
+# ou corrida sem declaração, é vermelho — o volume
+# nasce root:root do daemon e o processo não grava
+# em diretório de outro dono.
+awk '
+  /^  web:$/ { svc = 1; next }
+  svc && /^  [a-z]/ { svc = 0 }
+  svc && /^    volumes:$/ { vol = 1; next }
+  svc && vol && /^    [a-z_]+:/ { vol = 0 }
+  vol && /^      - / {
+    montagem = $0
+    sub(/^      - /, "", montagem)
+    if (montagem !~ /:ro$/) print montagem
+  }
+' "$COMPOSE" >"$TMP/montagens-gravaveis.txt"
+BLOCO_PREPARA=$(awk '
+  /^  prepara:$/ { dentro = 1 }
+  dentro && /^[^ ]/ { exit }
+  dentro && /^  [a-z]/ && !/^  prepara:$/ { exit }
+  dentro { print }
+' "$COMPOSE")
+GRAV_FALTA=""
+while IFS= read -r montagem; do
+  [ -n "$montagem" ] || continue
+  vol=${montagem%%:*}
+  resto=${montagem#*:}
+  dst=${resto%%:*}
+  if ! printf '%s' "$BLOCO_PREPARA" \
+    | grep -qF -- "- $vol:$dst" \
+    || ! printf '%s' "$BLOCO_PREPARA" \
+    | grep -qF "chown 991:991 $dst"; then
+    GRAV_FALTA="$GRAV_FALTA $montagem"
+  fi
+done <"$TMP/montagens-gravaveis.txt"
+N_PREPARA=$(linha "$LOG" '^seq run prepara$')
+if [ -z "$GRAV_FALTA" ] && [ "$N_PREPARA" -gt 0 ] \
+  && [ "$N_UP2" -gt "$N_PREPARA" ] \
+  && printf '%s' "$BLOCO_PREPARA" \
+  | grep -qF -- '- prepara'; then
+  ok "gravação em volume nomeado: todo caminho gravável do web tem o prepara declarado (mesmo volume, mesmo destino, chown pro uid 991, fora do up por profile) e a corrida do preparo precede o up da composição (ticket #122)"
+else
+  falha "gravação em volume nomeado: sem o preparo declarado pra [${GRAV_FALTA:-nenhum}], corrida do preparo na linha [$N_PREPARA] do log (o up da composição é a linha [$N_UP2]) — o volume nasce root:root do daemon e o processo do web (uid 991, o USER misskey da imagem) não grava nele (ticket #122)"
 fi
 
 # a federação LIDA DE VOLTA no mundo: a meta do

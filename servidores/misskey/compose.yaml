@@ -15,13 +15,16 @@
 # em runtime — compilar o SUT na rodada quebraria
 # a hermeticidade da bancada), como nos outros
 # harnesses. As migrações são do boot da imagem (o
-# CMD é `node scripts/start.mjs --migrate`): não
-# há one-off de init neste harness.
+# CMD é `node scripts/start.mjs --migrate`).
 #
 # A busca é sqlLike (o padrão declarado no exemplo
 # da tag): o Meilisearch do compose de exemplo é
 # opcional e fica fora, por desenho do produto e
 # deste harness — são três serviços, não quatro.
+# One-off, um só: o prepara, o acerto do dono do
+# volume de arquivos antes da subida (a classe do
+# ticket #122) — init de produto ele não é: as
+# migrações seguem sendo do boot da imagem.
 #
 # A rede selada NÃO é deste harness: quem a cria é
 # o harness do GoToSocial (projeto
@@ -135,6 +138,36 @@ services:
         aliases:
           - tested.local
       misskey-interna:
+  prepara:
+    # One-off de preparo do volume de arquivos (a
+    # classe do ticket #122 — a irmã de gravação da
+    # régua de leitura do #120): o volume nomeado
+    # nasce do daemon como root:root, e o processo
+    # do web é o não-root da imagem pinada (uid
+    # 991, o USER misskey do Dockerfile da tag),
+    # sem passo de entrypoint como root — a
+    # primeira escrita em /misskey/files (o upload
+    # de mídia, no InternalStorageService) morreria
+    # EACCES, como mediu a tentativa 5 da rodada
+    # viva (HTTP 500 no passo 9). O preparo acerta
+    # o DONO do volume pro uid do processo ANTES
+    # da subida; o modo e os demais caminhos ficam
+    # intocados. A imagem é a utilitária pinada da
+    # bancada (a mesma do Caddy, a do prepara do
+    # archelon). Roda só pelo `compose run` do
+    # provisionamento, fora do up pelo profile
+    # próprio: nenhum `up` o nomeia.
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles:
+      - prepara
+    entrypoint:
+      - /bin/sh
+      - -c
+      - chown 991:991 /misskey/files
+    volumes:
+      - arquivos:/misskey/files
+    networks:
+      - misskey-interna
   sonda:
     image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     profiles:

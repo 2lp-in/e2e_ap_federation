@@ -209,6 +209,50 @@ harnesses:
   dono — e o do `docker.env`, que não é montado,
   segue afirmado 600: a assimetria é o desenho, não
   descuido.
+- A régua do #120 é de **leitura**; a de **gravação**
+  é a irmã dela: **o volume nomeado que o processo
+  do contêiner precisa GRAVAR nasce do daemon como
+  root:root**, e processo não-root não grava em
+  diretório de outro dono — a preparação é do
+  harness, nomeada, **antes** de o serviço subir.
+  No Misskey é o volume `arquivos`, montado em
+  `/misskey/files` (a mídia do drive): o processo do
+  `web` é o `USER misskey` da imagem pinada
+  (**uid 991**, do `Dockerfile` da tag — `ARG
+  UID="991"`, `USER misskey`), sem passo de
+  entrypoint como root que acerte o volume. Medido
+  na **tentativa 5 da rodada viva (ticket #122)**:
+  a rodada inteira a montante verde (10/1/0, as
+  correções dos #116, #118 e #120 exercitadas na
+  mesma corrida) e o passo 9 morrendo na
+  pré-condição — o upload (`/api/drive/files/create`)
+  devolveu HTTP 500 com `EACCES: permission denied,
+  copyfile … -> '/misskey/files/…'` no
+  `InternalStorageService.saveFromPath`: o P3 nem
+  pôde ser postado, o passo mediu a permissão, não
+  o bloqueio. A preparação é a forma que a bancada
+  já usa pra esta classe — o one-off **`prepara`**
+  do harness do archelon (ticket #49): um serviço
+  fora do `up` (profile próprio), com a imagem
+  utilitária pinada da bancada, que acerta o dono
+  do volume pro uid do processo (`chown 991:991
+  /misskey/files`), rodado pelo provisionamento via
+  `compose run` **antes** de a composição subir;
+  falha dele é morte nomeada do provisionamento.
+  Não se afrouxa caminho nenhum: o que se acerta é
+  o **dono**, não o modo — e só deste volume. A
+  suíte de provisionamento **estende a guarda da
+  classe**: todo caminho montado **sem `:ro`** no
+  serviço do produto (o que o processo precisa
+  gravar, por exclusão do que é só leitura) é
+  afirmado com a preparação correspondente
+  declarada no compose (o serviço `prepara`
+  montando o mesmo volume no mesmo destino, com o
+  `chown` pro uid do processo) **e** com a corrida
+  do preparo registrada **antes** do `up` da
+  composição na corrida feliz — preparação
+  declarada sem corrida, ou corrida sem declaração,
+  nasce vermelha.
 
 ### A config gerada (`default.yml.molde`)
 
