@@ -1,0 +1,563 @@
+# Lemmy: a federação de comunidades como tested server (tickets #126 e #130)
+
+O Lemmy é o sexto software sob teste (SUT) da bancada: o
+agregador de links e fórum federado, escrito em Rust, pinado
+na **0.19.22** (a estável corrente da linha 0.19.x, publicada
+em 2026-12-08; a 1.0.0 está em beta, com API nova — o pino é
+decisão da Lumen, registrada no #126: a bancada mede a versão
+que o mundo roda). Este ticket (#130, filho A do #126) entrega
+o harness (`servidores/lemmy/`) e o driver
+(`drivers/lemmy/driver.sh`) na interface única do contrato do
+#4, com as provas offline contra stubs que reproduzem a
+superfície **medida** no mapa do #126 (comentário 30361
+daquele ticket: documentação oficial, fonte da linha pinada,
+compose oficial e registro das imagens — conferida de novo na
+abertura deste ciclo, com duas correções ao mapa registradas
+em «Conferido na fonte da tag» abaixo).
+
+A integração com o runner e o cenário específico do Lemmy
+são o filho B (#131), e a rodada viva é a pendência seguinte
+aos dois filhos. A decisão de régua da Lumen está registrada
+no #126: a coreografia **padrão** roda como ela é — e trava
+nomeado onde o desenho do produto não a modela —, e o cenário
+**específico** deste SUT (a trilha T-LEMMY do filho B, na
+gramática das trilhas do #10) é desenhado sobre a superfície
+que ele tem, pra passar inteiro. Este filho entrega a
+superfície e a declaração honestas das duas linhas: o driver
+declara 8 das 13 operações, e as 5 fora respondem nomeadas.
+
+## O software, como ele é
+
+- **A comunidade é o centro**: no Lemmy quase nada acontece
+  fora de uma **comunidade** (ator `Group`, federação de grupo
+  na forma da FEP-1b12). Post é `Page` com **título
+  obrigatório**, comentário é `Note`, voto é `Like`/`Dislike`,
+  e quem distribui tudo pros seguidores é a comunidade, via
+  `Announce`. Não existe post avulso de usuária, seguir
+  usuária, nem boost de usuária — o mapa inteiro é a
+  consequência disso, e a declaração do driver também.
+- **Processo único de API e federação**: o backend Rust
+  (`dessalines/lemmy`, porta **8536**) serve a API, o
+  WebFinger, os atores e a federação, e roda as tarefas de
+  entrega em fila no mesmo processo. O **pictrs**
+  (`asonix/pictrs`) hospeda as imagens, atrás do próprio
+  backend (a rota `/pictrs/` é dele). O **Postgres** guarda o
+  estado.
+- **A composição oficial tem seis serviços** (proxy nginx,
+  backend, UI, pictrs, Postgres, postfix). Na bancada o
+  conjunto encolhe por desenho, como nos outros SUTs:
+  **backend + Postgres + pictrs** são o SUT de fato (toda a
+  superfície do driver é API do backend); a UI é peso morto
+  pra rodada (nenhum driver desta bancada usa UI — e a UI do
+  Lemmy **não** faz proxy da API); o postfix não tem função
+  aqui; o papel do proxy é do Caddy do harness.
+- **A config é um arquivo**: `config.hjson` (hjson), montado
+  em `/config/config.hjson` — a forma do compose oficial. O
+  bloco `setup` dele é lido **só na primeira subida**, com o
+  banco vazio, e cria o site e a conta admin: sem wizard, sem
+  formulário — o anti-caso do wizard do Misskey, resolvido
+  por arquivo.
+- **Migrações na subida**: o backend migra o banco no boot,
+  antes de servir — não há one-off de init neste harness; o
+  que o provisionamento afirma é o boot servindo (o
+  `GET /api/v3/site` respondendo), não a migração presumida.
+- **Conta "aberta" não é um conceito deste produto**: a
+  `Person` do Lemmy nem publica coleção de seguidores (o
+  documento do ator não tem o campo), e não há
+  seguir-com-aprovação pra usuárias. Quem segue a
+  **comunidade** é aceito automaticamente por desenho
+  (Accept/Follow automático). A afirmação análoga à "conta
+  aberta" dos outros SUTs é a do registro aberto (§
+  Provisionamento) mais os atores servidos.
+
+## Conferido na fonte da tag (0.19.22, na abertura deste ciclo)
+
+O mapa do #126 mediu a superfície sobre a documentação
+oficial e a fonte; na abertura deste ciclo, os pontos que o
+desenho deste filho consome foram conferidos de novo, na
+fonte da tag pinada — e **dois pontos do mapa não
+conferiram**. A fonte manda, e as correções ficam nomeadas
+aqui e no desenho que as consome:
+
+- **`config/defaults.hjson` e `crates/utils/src/settings/structs.rs`**:
+  o bloco `setup` tem **só quatro campos**
+  (`admin_username`, `admin_password` — 10 a 60 caracteres —,
+  `site_name` — até 20 caracteres — e `admin_email`
+  opcional), com `deny_unknown_fields` na struct. O mapa
+  falava em declarar `open_registration: true` no bloco
+  `setup`: **esse campo não existe na 0.19.22** — declará-lo
+  quebraria a config na leitura. A correção do modo de
+  registro é pela **API de administração** (o `EditSite`
+  abaixo), com leitura de volta — a alternativa que o próprio
+  mapa registrava ("ou, equivalentemente, corrige depois via
+  admin"). É a forma que o provisionamento usa.
+- **`structs.rs`, de novo**: a config **não tem chave de
+  federação** — o bloco `federation` do arquivo é só o do
+  worker (`concurrent_sends_per_instance`). O liga/desliga da
+  federação é **estado do site**: `LocalSite.federation_enabled`
+  (`crates/db_schema/src/source/local_site.rs`), editável
+  pelo admin. As listas de instâncias permitidas/bloqueadas
+  também são do site, não do arquivo. Segunda correção ao
+  mapa — a chave nasce contra a bancada do mesmo jeito (o
+  R1), mas a alavanca é a API de admin, não o `config.hjson`.
+- **`local_site.rs`**: o `LocalSite` carrega, legíveis de uma
+  vez, `registration_mode` (enum `Open`/`Closed`/
+  `RequireApplication`), `federation_enabled`,
+  `captcha_enabled`, `require_email_verification`,
+  `private_instance` e `community_creation_admin_only` — e o
+  `GET /api/v3/site` os devolve em `site_view.local_site`. É
+  a superfície única de afirmação das chaves do R1: o
+  provisionamento corrige pelo `POST /api/v3/site`
+  (`EditSite`, que tem `federation_enabled`,
+  `registration_mode` e `captcha_enabled`) e **lê de volta**
+  pelo GET.
+- **`crates/api_common/src/person.rs`**: `Register`
+  `{username, password, password_verify, email?, captcha_uuid?,
+  captcha_answer?, honeypot?, answer?}` devolve
+  `LoginResponse` — com o modo em `RequireApplication`, o
+  `jwt` volta **nulo** e `registration_created: true`: o
+  registro em si denuncia o modo errado, sem ambiguidade.
+  `Login` `{username_or_email, password}` devolve o JWT, que
+  vai nas chamadas como `Authorization: Bearer` (a forma que
+  a linha 0.19.22 aceita). `BlockPerson` é `{person_id, block}`.
+- **`community.rs`, `post.rs`, `comment.rs`, `site.rs`** (as
+  formas que o driver fala): `CreateCommunity {name, title, …}`
+  e `GetCommunity {name}` (a leitura por nome, com
+  `community_view.community.posting_restricted_to_mods`);
+  `CreatePost {name, community_id, url?, body?, alt_text?,
+  nsfw?, …}` — o `alt_text` **existe** na struct, "an optional
+  alt_text, usable for image posts"; `CreateComment {content,
+  post_id, parent_id?}`; os votos são `CreatePostLike
+  {post_id, score}` e `CreateCommentLike {comment_id, score}`,
+  com score em −1/0/1; as deleções são `DeletePost
+  {post_id, deleted}` e `DeleteComment {comment_id, deleted}`;
+  as listagens `GetPosts`/`GetComments` aceitam
+  `community_id`; e a resolução de objeto é
+  `ResolveObject {q}` → `{post?, comment?, community?,
+  person?}`. As contagens moram nos `counts` das views:
+  `PostView.counts` e `CommentView.counts` trazem `upvotes`,
+  `downvotes` e `score` como campos distintos.
+- **O compose oficial** (`lemmy-docs/assets/docker-compose.yml`):
+  o pictrs é `asonix/pictrs:0.5.25`, com `user: 991:991`,
+  volume em `/mnt` e a chave em `PICTRS__SERVER__API_KEY`;
+  o Postgres é `pgautoupgrade/pgautoupgrade:19-alpine`, com o
+  volume em **`/var/lib/postgresql`** (a forma nova medida no
+  ticket #118) e `shm_size: 1g` (teto de memória
+  compartilhada, não consumo); o backend monta
+  `./lemmy.hjson:/config/config.hjson`.
+- **`crates/routes/src/images.rs`**: o upload de imagem
+  (`POST /api/v3/image/upload`, multipart) é um proxy pro
+  pictrs que exige login e devolve a resposta dele —
+  `{files: [{file, delete_token}], msg}`; a URL pública da
+  imagem é a rota `/pictrs/image/<file>`, servida pelo
+  próprio backend. A chave do pictrs (a `api_key` da config)
+  é exigida pras deleções de imagem e casa com a do serviço.
+- **Os erros da API são nomeados na string `error`** do corpo
+  (`{"error": "couldnt_find_person"}` e família): são os
+  nomes que o driver carrega nas mensagens dele —
+  `couldnt_find_person`, `couldnt_find_object`,
+  `couldnt_find_community`, `couldnt_find_post`.
+
+## Pinos (versão + digest, conferidos no registro)
+
+| Imagem | Pino |
+| --- | --- |
+| `dessalines/lemmy` | `0.19.22@sha256:313babf09eff312200e5e21db77a80e090adacb9a34cbb478b53fff558f95716` |
+| `asonix/pictrs` | `0.5.25@sha256:6c64d7d282b67931716861b92bce48392791b57b571f5b7bbe132a10b4f0c39e` |
+| `pgautoupgrade/pgautoupgrade` | `19-alpine@sha256:830a3a68b44ea68ed62cf4410a1dfee3f52e24367e57ca5cfe089a0dcfe5e3bf` |
+| `caddy` | molde da casa (`caddy:2.11.9-alpine`, digest no compose) |
+| sonda | molde da casa (`curlimages/curl`, digest no compose) |
+
+Os digests foram conferidos no registro (Docker Hub) em
+2026-12-28; o do backend bate com o pino medido no mapa do
+#126. A tag do Postgres é a linha do compose oficial
+(`19-alpine` — tag móvel por natureza; quem pina é o digest,
+como em todo harness da bancada). O provisionamento confere
+em preflight que o compose carrega exatamente o pino do
+`.env` (a guarda do #39: pino é dado, não texto solto).
+
+## Tetos e janela
+
+O Lemmy é o **mais leve dos SUTs pesados até aqui** (o mapa
+estima ~0,5–1,0 GiB da composição em repouso, com ~150 MB
+citados pela documentação oficial pro backend): fica na
+fronteira do envelope leve e cabe no pesado com folga. Os
+tetos declarados são da **classe pesada** (teto da rodada de
+3072 MiB / 2 CPU) — teto é teto, não consumo, e encolher
+teto pra caber em envelope menor seria otimização sem
+medição (o risco R6: os tetos saem da literatura; a primeira
+subida viva mede, e estouro medido volta como decisão):
+
+| Serviço | Memória | CPU |
+| --- | --- | --- |
+| lemmy (backend) | 1024 MiB | 1.00 |
+| db (Postgres 19) | 512 MiB | 0.50 |
+| pictrs | 256 MiB | 0.25 |
+| **soma** | **1792 MiB** | **1.75** |
+
+Caddy (128 MiB) e sonda (64 MiB) são o molde compartilhado,
+fora da soma — como nos outros harnesses. A soma é afirmada
+na suíte de provisionamento. A janela de boot é a dos SUTs
+pesados (`E2E_TIMEOUT_BOOT` com padrão 600 neste harness):
+a primeira subida roda as migrações do banco, e a espera
+nomeada é quem diz.
+
+## Harness (`servidores/lemmy/`)
+
+`compose.yaml`, `Caddyfile`, `env.example`,
+`config.hjson.molde` e `provisionar.sh`, no molde dos outros
+harnesses:
+
+- Rede selada da bancada como **externa** (dona: o harness
+  do GoToSocial), subnet canônica `45.148.10.0/24` (a faixa
+  global do #84/#86 — aqui ela é inócua, ver a nota da guarda
+  abaixo); rede interna própria (`lemmy-interna`,
+  `internal: true`) só para db/pictrs e o salto Caddy→backend.
+  Nenhuma porta publicada.
+- **A guarda de federação deste produto julga o NOME, não o
+  IP resolvido** (medida na fonte pelo mapa, a guarda
+  `check_is_apub_id_valid` do crate `apub`): recusa host
+  `localhost`/IP literal e casa esquema+domínio com a config.
+  Como a bancada federa por **nomes** sobre HTTPS, a guarda
+  passa por construção — a renumeração é inócua aqui, e
+  nenhuma lista de instâncias é declarada: listas vazias =
+  federação aberta entre os dois lados da rede selada, que é
+  o que a rodada quer.
+- A **CA da bancada entra no backend** pelo `SSL_CERT_FILE`
+  apontando pro bundle conjunto em `.bancada/` — o canal da
+  loja do sistema, que é a forma que a pilha TLS em Rust lê
+  (o mapa mediu o backend como reqwest sobre a loja do
+  sistema). Nenhuma verificação é relaxada em lado nenhum: a
+  confiança se estabelece nomeando a CA certa. Se a pilha da
+  imagem pinada não ler a loja por esse canal, a rodada viva
+  mede e o desenho volta nomeado — é o risco R9 deste filho.
+- O Caddy termina o TLS de `tested.local` e faz proxy pro
+  backend em `:8536` (o backend serve HTTP puro por dentro;
+  o esquema e o domínio que ele anuncia vêm da **config** —
+  `hostname: tested.local` + `tls_enabled: true` —, não de
+  cabeçalho de proxy: config divergente do domínio servido
+  recusa tudo, dos dois lados — o risco R8 do mapa, casado
+  por construção).
+- Volumes nomeados: `dados-banco` (o Postgres) e
+  `arquivos-pictrs` (o pictrs, em `/mnt`).
+- O **ponto de montagem do volume do Postgres é função da
+  major pinada da imagem** (a classe do ticket #118): o
+  `pgautoupgrade` é a imagem do Postgres na forma nova — da
+  18 em diante os dados moram sob `/var/lib/postgresql`
+  (o `PGDATA` em `/var/lib/postgresql/<major>/data`), e o
+  compose oficial monta o pai. A suíte de provisionamento
+  afirma o ponto contra a major lida do próprio compose —
+  pino e ponto leem da mesma fonte.
+- A **gravação em volume nomeado** é a classe do ticket
+  #122, e aqui ela mora no **pictrs**: o volume
+  `arquivos-pictrs` nasce do daemon como root:root, e o
+  processo do pictrs é o `991:991` da forma oficial, sem
+  entrypoint como root que acerte o volume — a primeira
+  escrita em `/mnt` morreria EACCES. A preparação é a forma
+  da bancada pra esta classe — o one-off **`prepara`** (o
+  molde do archelon, ticket #49): serviço fora do `up`
+  (profile próprio), imagem utilitária pinada da casa,
+  `chown 991:991 /mnt`, rodado pelo provisionamento via
+  `compose run` **antes** de a composição subir. O backend
+  não tem montagem gravável (as dele são `:ro`), e o volume
+  do banco é de imagem cujo entrypoint roda como root e
+  prepara o próprio diretório — a varredura da classe está
+  no desenho da suíte: todo caminho montado sem `:ro` nos
+  serviços do produto tem o preparo correspondente
+  declarado, e a corrida do preparo precede o `up`.
+- A config gerada (`.config/config.hjson`) e os env_files
+  (`.config/docker.env` do Postgres, `.config/pictrs.env`
+  do pictrs) nascem do provisionamento, fora de
+  versionamento, dos moldes versionados. O **modo segue a
+  régua do ticket #120**: o `config.hjson` é **montado**
+  `:ro` no backend e lido pelo processo dele, de outro dono
+  (uid 1000) — nasce **644**, legível por outro dono (ele
+  carrega os segredos do próprio contêiner: a senha do banco
+  já vai ao `db` pelo env, e a senha do admin é o segredo de
+  setup do próprio backend); o diretório `.config` fica em
+  755. Os env_files **não** são montados (o compose os lê no
+  host) — seguem **600**, como o `.env` do harness. A
+  assimetria é o desenho.
+
+## Provisionamento (`servidores/lemmy/provisionar.sh`)
+
+Determinístico, sem UI e sem passo manual, na ordem do
+molde — cada passo que depende de artefato gerado roda
+depois da geração dele (a classe do ticket #116), e cada
+fato que o produto deixa ler é **lido de volta**, nunca
+presumido:
+
+1. **Preflight nomeado, antes de qualquer contêiner**: os
+   pinos (a versão em forma X.Y.Z e os três digests em 64
+   hex) e a presença deles, literais, no compose (a guarda
+   do #39); a rede declarada no compose é a canônica da
+   bancada e ela existe (o dono já subiu — sem o outro lado,
+   SUT não federa com ninguém); o molde da config está no
+   diretório.
+2. **Os segredos da instância, gerados no host**: a senha do
+   Postgres, a senha do admin (24 hex — dentro da faixa de
+   10–60 do produto) e a chave do pictrs, gravados no `.env`
+   (600) e reaproveitados entre corridas (segredo regenerado
+   invalidaria a instância viva). As senhas das **contas**
+   não se persistem: a do admin mora no `.env` como segredo
+   da instância (é ela que o login de cada corrida usa — o
+   produto não tem token de admin separável da conta); a da
+   bia é gerada na corrida do registro, serve à chamada e é
+   **descartada** — a conta governa pelo JWT, que pousa no
+   `.env`.
+3. **A config gerada** do molde, com os três marcadores
+   substituídos (marcador sobrando é morte nomeada —
+   config pela metade não sobe), nos modos da régua do
+   #120 (acima); e o **passo 2b**: a validação do compose,
+   que resolve os env_files gerados neste passo — depois da
+   geração, nunca antes (ticket #116).
+4. **Caddy, CA e o wrapper da sonda**, no molde da casa: a
+   raiz extraída sob a espera nomeada `LEMMY_CA`, o bundle
+   conjunto com a raiz do par quando o runner a passa, e o
+   wrapper em paridade de forma com os outros harnesses.
+5. **O preparo do volume do pictrs** (a classe do #122,
+   acima): a corrida do `prepara` antes do `up`.
+6. **A composição inteira e o boot afirmado**: o boot é o
+   `GET /api/v3/site` respondendo 200 pela sonda (a espera
+   `LEMMY_BOOT`) — servir é ter migrado e ter lido a config,
+   incluindo o bloco `setup` da primeira subida.
+7. **O admin, pelo login**: `POST /api/v3/user/login` com a
+   senha do `.env` devolve o JWT do admin (por corrida, não
+   persistido). Login recusado é morte nomeada: o admin não
+   nasceu do setup.
+8. **As duas chaves do R1 — corrigidas e LIDAS DE VOLTA**
+   (a guarda central deste harness, na forma corrigida da
+   fonte): o site nasce com `federation_enabled == false` e
+   `registration_mode == RequireApplication` — esquecer
+   qualquer uma nasce como rodada muda ou bia presa em fila
+   de aprovação, sem erro óbvio. O provisionamento corrige
+   as duas pelo `POST /api/v3/site` do admin
+   (`federation_enabled: true`, `registration_mode: "Open"`)
+   e **lê de volta** pelo `GET /api/v3/site`: federação fora
+   de `true` é `ERR_PROVISIONAMENTO_FEDERACAO`; modo fora de
+   `Open`, verificação de e-mail ligada ou captcha ligado
+   (os outros dois muros do registro sem UI) é
+   `ERR_PROVISIONAMENTO_REGISTRO`. Corrigir sem ler de volta
+   é presumir — a classe de defeito que esta bancada mais
+   paga.
+9. **A comunidade fixa da rodada**: `bancada@tested.local`,
+   criada pelo admin (`POST /api/v3/community`) se a leitura
+   por nome a não achar, e **lida de volta**: ela tem que
+   existir com `posting_restricted_to_mods == false` (a bia
+   posta nela como membro comum; comunidade restrita a
+   moderadores é `ERR_PROVISIONAMENTO_COMUNIDADE`). A
+   comunidade é configuração fixa do harness — como uma sala
+   fixa —, não uma segunda usuária: as ações do driver
+   seguem sendo da bia; é a comunidade que assina a
+   distribuição do que ela faz.
+10. **A bia, pelo registro público**: `POST /api/v3/user/register`
+    devolve o JWT dela **na resposta** (o token sem dança
+    deste produto — a forma mais simples das frentes até
+    aqui). JWT nulo na resposta é o modo errado denunciado
+    pelo próprio registro (`registration_created`) — morte
+    `ERR_PROVISIONAMENTO_REGISTRO`, nunca um improviso. E a
+    fragilidade é a do molde: **não há superfície oficial de
+    recuperação** — JWT do `.env` morto com a conta já
+    existente é `ERR_PROVISIONAMENTO_TOKEN` nomeado (a senha
+    foi descartada por desenho); a saída é derrubar os
+    volumes e provisionar do zero, como em qualquer rodada
+    nova. Token válido no `.env` dispensa o registro (a
+    segunda corrida é idempotente — a validade é afirmada
+    pelo `my_user` do `/api/v3/site` com o próprio token).
+11. **As superfícies públicas dos DOIS atores**: o WebFinger,
+    o ator (com `publicKey`) e a outbox da **bia** (`Person`),
+    e o WebFinger e o ator da **comunidade** (`Group`, com
+    `publicKey`) — esperas nomeadas sobre a sonda, com o
+    observado impresso (a régua do ticket #77).
+12. **No contexto conjunto** (a CA do par presente): a
+    **colheita conjunta antes da afirmação** (o molde do
+    ticket #106 — a raiz deste harness entregue à loja do
+    par, com restart e boot conjunto esperados, na posição
+    canônica da fiação; forma inderivável é
+    `ERR_PROVISIONAMENTO_CONFIANCA` antes de afirmar), e a
+    **afirmação da federação de saída**: a resolução da
+    alice pelo caminho do driver (o `resolve_object` com a
+    URL do ator dela, com o JWT da bia), que exercita DNS,
+    TLS com a CA da bancada, a busca do ator e a resposta —
+    falha imprime o observado e morre
+    `ERR_PROVISIONAMENTO_FEDERACAO`. Fora do conjunto, a
+    afirmação não roda: SUT sozinho não federa com ninguém.
+
+## Driver (`drivers/lemmy/driver.sh`)
+
+O driver fala **REST JSON em `/api/v3/…`**, com o JWT da
+usuária padrão em `Authorization: Bearer` — sempre pela API,
+nunca por clique em UI. Configuração própria (do chamador,
+nunca valor em arquivo versionado — ver o `env.example` ao
+lado do driver): `E2E_LEMMY_URL` (sem padrão: sem ela, toda
+operação que fala com o software é `ERR_DRIVER_INTERFACE`
+nomeado — presumir o domínio esconderia a fiação errada),
+`E2E_LEMMY_TOKEN` (o JWT da bia, do `.env` do harness),
+`E2E_LEMMY_CURL` (a costura dos testes offline),
+`E2E_LEMMY_ESTADO` (o estado local: os posts e comentários
+conhecidos, com o tipo de cada um, e os bloqueios feitos —
+é a memória que `deletar` idempotente e `sumiu?` sobre item
+conhecido exigem; quem confirma o fato é sempre a API) e
+`E2E_LEMMY_COMUNIDADE` (o nome da comunidade fixa da rodada,
+padrão `bancada` — configuração do harness, resolvida por
+nome a cada processo e cacheada no estado).
+
+### A declaração: 8 das 13 operações
+
+| Operação | Superfície | Nota |
+| --- | --- | --- |
+| `postar` | `POST /api/v3/post {name, body, community_id, url?, alt_text?}` | sempre **dentro da comunidade**; o título é composto (R4, abaixo) |
+| `responder` | `POST /api/v3/comment {content, post_id, parent_id?}` | pleno sobre post/comentário conhecido deste lado |
+| `curtir` | `POST /api/v3/post/like {post_id, score: 1}` / `comment/like` | **curtir é voto** (abaixo) |
+| `bloquear` | `POST /api/v3/user/block {person_id, block: true}` | existe, mas é **só local** (abaixo) |
+| `deletar` | `POST /api/v3/post/delete` / `comment/delete` | pleno; deletar o já deletado é sucesso |
+| `recebeu?` | `post/list` + `comment/list` da comunidade; `resolve_object` por referência | observa o que a comunidade distribui e o que responde nela |
+| `curtidas` | `GET /api/v3/post` / `comment` → `counts.upvotes` | **upvotes, nunca o score** (abaixo) |
+| `sumiu?` | `GET /api/v3/post` / `comment` → `deleted` (ou 404) | a view direta é a superfície: listagem filtrada não prova sumiço |
+
+**As 5 fora da declaração, todas nomeadas** — invocadas, respondem
+`ERR_DRIVER_NAO_SUPORTADO` com o motivo, nunca silêncio nem fingimento:
+
+- `seguir` — seguir `Person` **não é modelado**: o único
+  Follow do produto é o de comunidade (`POST /api/v3/community/follow`).
+  A usuária do Lemmy não assina pessoas.
+- `repostar` — a usuária não anuncia nada: `Announce` é ato
+  **da comunidade** sobre o conteúdo dela, não ação de usuária
+  sobre post alheio.
+- `seguidoras` — a `Person` não publica coleção de
+  seguidores (o ator nem tem o campo) e a API não lista quem
+  segue uma usuária; a comunidade publica só a **contagem**.
+- `seguindo` — a API lista as **comunidades** que a usuária
+  assina (`followed_communities`), nunca um handle `Person`;
+  o par da coreografia jamais consta dessa lista.
+- `reposts` — não há contagem de anúncios por post: o
+  `Announce` da comunidade é distribuição, não métrica.
+
+As 5 nascem da mesma raiz, medida no mapa: **o Lemmy não
+modela a usuária como nó social; modela a comunidade**. É a
+declaração mais curta da bancada — e é uma declaração de
+desenho do produto, não de quebra.
+
+### Divergências nomeadas
+
+- **Curtir é voto.** O Lemmy federa `Like` como upvote (e tem
+  o irmão `Dislike`, `score: -1`, que o contrato não usa). A
+  contagem de `curtidas` é o campo **`upvotes`** dos counts —
+  **nunca o `score`**, que é up − down: com downvote no site,
+  ler o score é ler outra coisa. A suíte do driver pina a
+  distinção com um downvote plantado.
+- **Postar exige título (R4).** Todo post é `Page` com
+  `name` obrigatório; o corpus P1–P4 é texto corrido, sem
+  título. **A forma deste filho**: o título é a **primeira
+  linha do corpo** do item (espaços colapsados, corte em 200
+  caracteres — o teto do campo no produto), e o corpo
+  comparável mora no `body`. O que o par faz com o `name` ao
+  ingerir a `Page` é medição da rodada viva (parte do R2).
+- **Bloquear é só local.** O `user/block` esconde o conteúdo
+  pra bia e **não federa** — o `Block` do documento de
+  federação do produto é ato de **moderação** (ban de
+  comunidade/instância), não o bloqueio pessoal. O driver
+  declara a operação com a divergência nomeada e mantém o
+  corte local de observação (o molde dos outros drivers):
+  `recebeu?` não enxerga conteúdo de quem este lado bloqueou.
+  Nenhum passo da coreografia padrão exercita o bloqueio do
+  lado do SUT (o do passo 9 é do test server) — e o passo 9
+  adaptado mede o caminho inverso (o R3 do mapa).
+- **P3 tem o campo certo.** O upload é `POST /api/v3/image/upload`
+  (multipart, com o JWT) e o post nasce com `url` = a URL da
+  imagem (`/pictrs/image/<file>`) e **`alt_text`** — o campo
+  existe na struct de criação. Se o alt **federa** (e como o
+  par o enxerga) é medição da rodada viva; a superfície local
+  é plena.
+- **P4 não tem CW — e o driver nomeia por item.** Não há
+  texto de aviso/spoiler no post do Lemmy; o vizinho `nsfw`
+  é booleano sem texto, e usá-lo seria **perder o aviso em
+  silêncio**. `postar P4` e `responder … P4` respondem
+  `ERR_DRIVER_NAO_SUPORTADO` nomeado **pro item** (a operação
+  é declarada; o item é que não tem superfície fiel). É a
+  mesma honestidade da declaração parcial, um nível abaixo.
+- **A resolução do post avulso do par é a fronteira.** O
+  `resolve_object` resolve o que tem contexto de comunidade
+  (post da comunidade, comentário nela ou sobre post dela) e
+  responde `couldnt_find_object` pro post avulso de `Person`
+  sem comunidade — post de pessoa sem comunidade **não é
+  ingerido** por este produto, por desenho. O driver carrega
+  o nome do produto no `ERR_DRIVER_ALVO` dele; a medição ao
+  vivo dessa fronteira é o passo 5 da linha padrão.
+- **A referência** de um post é o `ap_id` que a API devolve
+  (`https://<domínio>/post/<id>`; comentário,
+  `…/comment/<id>`) — a URL que o próprio produto serve como
+  endereço do objeto.
+- **`recebeu?` de corpus** procura nas listagens **da
+  comunidade** (posts e comentários), casando autor e
+  conteúdo normalizado (a régua única de `lib/texto.sh`):
+  é lá que mora o que a comunidade distribui e o que
+  respondem nela. Post avulso do par não consta — por
+  desenho, não por quebra, e a distinção está nomeada no
+  item anterior.
+
+## Riscos e desconhecidos
+
+Os do mapa do #126, na forma que este filho os consome:
+
+- **R1 — Duas chaves nascem contra a bancada** (forma
+  corrigida na fonte, § «Conferido na fonte»):
+  `federation_enabled == false` e
+  `registration_mode == RequireApplication`, os dois como
+  **estado do site**. A guarda é a do § Provisionamento:
+  correção pelo `EditSite` + **leitura de volta** das duas —
+  mais a verificação de e-mail e o captcha, os outros muros
+  do registro sem UI, afirmados na mesma leitura.
+- **R2 — O par GtS × `Group`/`Page` nunca foi medido** (o
+  risco que carrega a rodada viva, do filho B): seguir um
+  ator `Group` e guardar o Accept, ingerir
+  `Announce/Create/Page` de comunidade seguida e processar
+  `Announce/Delete` são superfícies do **lado do GtS**. Se
+  ele recusar, a coluna do Lemmy nasce com **teto nomeado**
+  — não com defeito do Lemmy, que entrega o que a FEP-1b12
+  promete.
+- **R3 — O passo 9 mede o bloqueio ATRAVÉS da comunidade**:
+  o bloqueio da alice é sobre a `Person` bia; a distribuição
+  é do `Group`. Qual identidade o GtS honra ao receber o
+  `Announce` é a pergunta do passo, registrada antes.
+- **R4 — Título obrigatório × corpus sem título**: a forma
+  está decidida acima (primeira linha do corpo); o que o
+  GtS faz com o `name` da `Page` é parte do R2.
+- **R5 — Entrega assíncrona por fila**: a federação sai por
+  fila de atividades do backend (com retry); os wait
+  triggers da coreografia absorvem, mas a janela da rodada
+  espera propagação de fila, não resposta de API.
+- **R6 — Peso é estimativa**: a faixa 0,5–1,0 GiB é
+  literatura de operação + o número oficial do backend, não
+  medição nossa; a primeira subida viva mede e os tetos se
+  revisitam pelo medido.
+- **R7 — Roteamento é superfície**: quem serve WebFinger,
+  atores, inbox, API e `/pictrs/` é o backend (8536); na
+  bancada o Caddy faz o papel do proxy oficial. Rota errada
+  nasce como 404 mudo em ator/WebFinger.
+- **R8 — Identidade é o hostname da config**: a guarda de
+  federação casa esquema e domínio de toda ID com o
+  `hostname`/`tls_enabled` configurados; o harness nasce com
+  os dois casados com o domínio servido por construção.
+- **R9 — A loja de confiança TLS do backend** (novo, deste
+  filho): o desenho entrega a CA pelo `SSL_CERT_FILE` (a
+  loja do sistema). É a forma padrão do ecossistema Rust,
+  mas a imagem pinada é quem decide — a prova é da rodada
+  viva, e falha nela volta como desenho nomeado, nunca como
+  verificação relaxada.
+
+## Pendências (fora deste ticket)
+
+- **Filho B (#131)**: a integração com o runner
+  (`E2E_SUT=lemmy`) e o **cenário específico T-LEMMY** — a
+  coreografia sobre a superfície deste SUT (a alice assina a
+  comunidade; a bia posta na sala; as confirmações leem a
+  contagem de seguidores da comunidade e as listagens dela),
+  desenhada pra passar inteira, ao lado da linha padrão que
+  trava nomeado onde o produto não modela. A régua provável
+  da linha padrão está no mapa: 6 passam / 2 falham / 2 não
+  suportados / 1 a medir.
+- **A rodada viva** GtS × Lemmy 0.19.22, em veículo próprio
+  no tulipa-infra, depois dos dois filhos: é nela que o R2,
+  o R3 e o R9 se medem, e que os tetos do R6 saem da
+  literatura pra medição.
