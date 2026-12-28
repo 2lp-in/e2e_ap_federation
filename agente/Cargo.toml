@@ -1,6 +1,6 @@
 [package]
 name = "agente"
-version = "0.1.0-dev.353+20261228.9ca01e3"
+version = "0.1.0-dev.354+20261228.831bc6d"
 edition = "2021"
 description = "Agente validador de protocolo ActivityPub do estágio P da bancada E2E de federação (ator mínimo e estrito, alice@probe.local)"
 license = "GPL-3.0-only"
