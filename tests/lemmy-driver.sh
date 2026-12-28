@@ -24,6 +24,13 @@
 #     nunca o score (up − down). A suíte planta um
 #     downvote de terceiro no mesmo post: o score
 #     vai a 0 e a contagem do driver continua 1.
+#   - a CONTAGEM É DO POST PRÓPRIO (SPEC-001, §
+#     Referências de post; correção do filho B,
+#     #131): em `curtidas`, o corpus_id resolve o
+#     post que ESTE lado publicou — a suíte planta
+#     o voto da alice no P3 da bia e lê a contagem
+#     dele pelo corpus; com a resolução pelo par, a
+#     chamada morre ERR_DRIVER_ALVO.
 #   - a MÍDIA: o upload é o POST
 #     /api/v3/image/upload (multipart) e o post
 #     nasce com a url da imagem e o ALT_TEXT do
@@ -266,6 +273,32 @@ if [ "$(printf '%s' "$POST3_JSON" | jq -r '.post_view.post.alt_text // ""')" \
   ok "postar P3: o alt_text é o do corpus"
 else
   falha "postar P3: alt_text veio '$(printf '%s' "$POST3_JSON" | jq -r '.post_view.post.alt_text // ""')'"
+fi
+
+# ================================================================
+# A contagem é do post PRÓPRIO (SPEC-001, §
+# Referências de post; a correção do filho B,
+# ticket #131)
+# ================================================================
+# Em `deletar`, `curtidas` e `reposts`, o corpus_id
+# resolve o post PRÓPRIO; em `curtir`, `repostar` e
+# `responder`, o do par. A alice vota no post P3 da
+# bia pela API crua, e a contagem que o driver lê
+# pelo corpus tem que ser a desse post: com a
+# resolução pelo par, a chamada morre
+# ERR_DRIVER_ALVO (a alice não tem post com o
+# corpus P3) e a contagem do próprio some — é o
+# defeito que a integração do filho B mediu: na
+# linha padrão, a primeira confirmação do passo 5
+# (a contagem de votos do P1 da própria bia) morria
+# antes de medir qualquer federação.
+api token-alice POST /api/v3/post/like \
+  "{\"post_id\": $ID_P3, \"score\": 1}" >/dev/null
+N=$(drv_l curtidas P3) && RC=0 || RC=$?
+if [ "$RC" -eq 0 ] && [ "$N" = "1" ]; then
+  ok "curtidas P3: a contagem é a do post próprio (o voto da alice nele)"
+else
+  falha "curtidas P3: rc=$RC, veio '$N' — a resolução não é a do post próprio da SPEC-001"
 fi
 
 # ================================================================
