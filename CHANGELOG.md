@@ -186,6 +186,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   combinações, suíte do driver e suíte do
   provisionamento verdes, mutação 6/6 nos pontos
   críticos, sem regressão nas demais suítes.
+- Linha da rodada completa do Misskey na
+  tabela de interoperabilidade (#124, no molde
+  dos #47/#66/#79/#110), gravada dos dados do
+  pacote de auditoria arquivado no #9 (asset
+  68, SHA-256 conferido, varredura de segredos
+  limpa): 6ª tentativa do tulipa-infra#524,
+  **RODADA: SEM FALHAS** — GoToSocial 0.22.6 ×
+  Misskey 2026.12.0, 11 passam / 0 falham / 0
+  não suportados, 3m12s; o registro das seis
+  tentativas (a escalada #116 → #118 → #120 →
+  flake de rede sem defeito → #122 → placar
+  cheio) entrou no `docs/misskey.md` no mesmo
+  ciclo. Sem código.
 - Linha da rodada completa do Pixelfed na
   tabela de interoperabilidade (#110, no molde
   dos #47/#66/#79), gravada dos dados do pacote
