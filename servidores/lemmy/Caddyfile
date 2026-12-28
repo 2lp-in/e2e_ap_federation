@@ -1,0 +1,21 @@
+# Caddy do harness do Lemmy (ticket #130): serve o
+# domínio do SUT, tested.local, com o certificado da CA
+# interna dele — a raiz é extraída pelo provisionamento
+# e distribuída aos contêineres da bancada que precisam
+# validar este lado (docs/lemmy.md). Tudo vai pro
+# backend (o processo Rust serve HTTP puro na :8536
+# por dentro; o roteamento de produção do produto é um
+# proxy na frente, e aqui esse papel é do Caddy —
+# WebFinger, atores, inbox, API e /pictrs/ são todos do
+# backend, o risco R7 do mapa). O resto do mundo não
+# existe: a rede é selada e nenhum outro site é servido.
+
+{
+	admin off
+	auto_https disable_redirects
+}
+
+tested.local {
+	tls internal
+	reverse_proxy lemmy:8536
+}

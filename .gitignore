@@ -1,6 +1,8 @@
 .env
 servidores/gotosocial/.bancada/
 servidores/archelon/.bancada/
+servidores/lemmy/.bancada/
+servidores/lemmy/.config/
 servidores/archelon/bin/
 harnesses/.env
 harnesses/data/

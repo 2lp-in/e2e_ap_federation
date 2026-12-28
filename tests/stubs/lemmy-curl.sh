@@ -406,6 +406,13 @@ site_json() {
 # backend na primeira subida
 # ----------------------------------------------------------------
 
+cfg_campo() {
+  # cfg_campo <arquivo> <campo>: o primeiro valor
+  # entre aspas da linha do campo na config gerada
+  # (a forma hjson do molde: campo: "valor")
+  awk -F'"' -v c="$2" '$0 ~ c { print $2; exit }' "$1"
+}
+
 garante_admin() {
   # garante_admin: se a config deste mundo declara
   # o bloco setup e a conta do admin ainda não
@@ -415,15 +422,12 @@ garante_admin() {
   local cfg=$DIR/.config/config.hjson
   [ -f "$cfg" ] || return 0
   local username senha nome_site handle
-  username=$(sed -n 's/.*admin_username:[[:space:]]*"\([^"]*\)".*/\1/p' \
-    "$cfg" | head -n 1)
+  username=$(cfg_campo "$cfg" admin_username)
   [ -n "$username" ] || return 0
   handle="$username@$DOMINIO"
   [ -f "$DIR/contas/$handle" ] && return 0
-  senha=$(sed -n 's/.*admin_password: <redacted>"]*\)".*/\1/p' \
-    "$cfg" | head -n 1)
-  nome_site=$(sed -n 's/.*site_name:[[:space:]]*"\([^"]*\)".*/\1/p' \
-    "$cfg" | head -n 1)
+  senha=$(cfg_campo "$cfg" admin_password)
+  nome_site=$(cfg_campo "$cfg" site_name)
   {
     printf 'username=%s\n' "$username"
     printf 'domain=%s\n' "$DOMINIO"
@@ -828,7 +832,10 @@ case "$METODO $CAMINHO" in
   # ---- a pessoa: a leitura (a resolução do par) ------------------
   "GET /api/v3/user")
     alvo_nome=$(param username)
-    alvo="$alvo_nome@$DOMINIO"
+    case $alvo_nome in
+      *@*) alvo=$alvo_nome ;;
+      *) alvo="$alvo_nome@$DOMINIO" ;;
+    esac
     conta_arquivo "$alvo" >/dev/null \
       || erro_json 404 couldnt_find_person \
         "couldnt_find_person"

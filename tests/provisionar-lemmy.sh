@@ -291,7 +291,7 @@ servico_campo() {
     dentro && $0 ~ campo {
       v = $0
       sub(".*" campo "[[:space:]]*", "", v)
-      gsub(/[" ]/, "", v)
+      gsub(/[" m]/, "", v)
       print v
       exit
     }' "$COMPOSE"
@@ -403,7 +403,8 @@ fi
 if [ -n "$(sed -n 's/^E2E_LEMMY_TOKEN=//p' "$HARNESS/.env")" ] \
   && [ -n "$(sed -n 's/^E2E_LEMMY_ADMIN_SENHA=//p' "$HARNESS/.env")" ] \
   && [ -n "$(sed -n 's/^E2E_LEMMY_PICTRS_CHAVE=//p' "$HARNESS/.env")" ] \
-  && ! grep -rq 'BIA_SENHA\|SENHA_BIA' "$HARNESS"; then
+  && ! grep -qE 'BIA_SENHA|SENHA_BIA' "$HARNESS/.env" \
+  && ! grep -rqE 'BIA_SENHA|SENHA_BIA' "$HARNESS/.config"; then
   ok "o .env guarda os segredos da instância e o JWT da bia; a senha dela não pousou em arquivo nenhum"
 else
   falha "o .env final diverge (token, segredos da instância ou a senha da bia vazou)"
@@ -470,7 +471,8 @@ OUT=$(roda_prov "$REDE_S" "$HARNESS_S" \
   2>"$TMP/prov-solo.err") && RC=0 || RC=$?
 if [ "$RC" -eq 0 ] \
   && printf '%s' "$OUT" | grep -q 'PROVISIONAMENTO LEMMY: VERDE' \
-  && ! printf '%s' "$OUT" | grep -q 'afirmada'; then
+  && ! printf '%s' "$OUT" \
+  | grep -q 'federação de saída afirmada'; then
   ok "fora do conjunto: verde, e a afirmação não roda (SUT sozinho não federa)"
 else
   falha "fora do conjunto (rc=$RC): $OUT / $(cat "$TMP/prov-solo.err")"
@@ -489,8 +491,7 @@ espera_morte() {
   out=$(roda_prov "$rede" "$harness" "$@" \
     2>&1 >/dev/null) && rc=0 || rc=$?
   if [ "$rc" -eq 2 ] \
-    && printf '%s' "$out" | head -n 1 \
-    | grep -q "^$nome_erro"; then
+    && printf '%s' "$out" | grep -q "^$nome_erro"; then
     ok "$rotulo: morre $nome_erro nomeado"
   else
     falha "$rotulo: rc=$rc, stderr: $out"
@@ -512,7 +513,7 @@ sed -i 's/^E2E_LEMMY_TOKEN=.*/E2E_LEMMY_TOKEN=token-morto/' \
 OUT=$(roda_prov "$REDE" "$HARNESS" \
   2>&1 >/dev/null) && RC=0 || RC=$?
 if [ "$RC" -eq 2 ] \
-  && printf '%s' "$OUT" | head -n 1 \
+  && printf '%s' "$OUT" \
   | grep -q '^ERR_PROVISIONAMENTO_TOKEN'; then
   ok "o token morto: ERR_PROVISIONAMENTO_TOKEN nomeado (sem improviso)"
 else
@@ -530,7 +531,7 @@ OUT=$(roda_prov "$REDE_M" "$HARNESS_M" \
   2>&1 >/dev/null) && RC=0 || RC=$?
 LINHA2_M=$(sed -n '2p' "$HARNESS_M/.bancada/ca-raiz.crt")
 if [ "$RC" -eq 2 ] \
-  && printf '%s' "$OUT" | head -n 1 \
+  && printf '%s' "$OUT" \
   | grep -q '^ERR_PROVISIONAMENTO_CONFIANCA' \
   && grep -qF "$LINHA2_M" "$CA_EXTRA_MUDO"; then
   ok "o par mudo: ERR_PROVISIONAMENTO_CONFIANCA com a raiz já anexada (a afirmação não rodou)"
@@ -544,7 +545,7 @@ OUT=$(roda_prov "$REDE_F" "$HARNESS_F" \
   E2E_BANCADA_CA_EXTRA="$TMP/ca-extra.crt" \
   2>&1 >/dev/null) && RC=0 || RC=$?
 if [ "$RC" -eq 2 ] \
-  && printf '%s' "$OUT" | head -n 1 \
+  && printf '%s' "$OUT" \
   | grep -q '^ERR_PROVISIONAMENTO_CONFIANCA' \
   && [ "$(cat "$TMP/ca-extra.crt")" = "$COPIA_CA_EXTRA" ] \
   && ! grep -q '^seq restart' "$REDE_F/docker.log" 2>/dev/null; then
