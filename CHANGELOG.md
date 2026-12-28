@@ -340,6 +340,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Misskey (#120, da
+  tentativa 3 — a rodada abortou no
+  provisionamento, outra camada abaixo das
+  tentativas 1 e 2): a montante inteira verde
+  (preflight/env do #116, `db` e `redis`
+  Healthy com o volume no ponto novo do #118),
+  mas o `web` do Misskey morreu na migration
+  com `EACCES` ao abrir
+  `/misskey/.config/default.yml` — o
+  provisionador gerava o arquivo com modo 600
+  do dono do host, montado `:ro` em
+  `/misskey/.config`, e o processo não-root do
+  contêiner, de outro dono, não lia; a porta
+  3000 nunca abriu e o boot morreu no timeout
+  (`ERR_ESPERA_MISSKEY_BOOT`). A régua vira
+  função de quem lê: o `default.yml` nasce
+  **644** pela régua do `garante_modo`
+  (montado em contêiner, legível por outro
+  dono; não carrega segredo que o próprio
+  contêiner não receba) e o diretório
+  `.config`, que é a própria montagem, fica
+  pinado em **755**; o `.config/docker.env`,
+  que o compose lê no host via `env_file` (não
+  é montagem), **segue 600** — a assimetria é
+  o desenho. A suíte de provisionamento
+  afirma a classe ao fim da corrida feliz,
+  lendo os três modos. Provas: a suíte do
+  provisionamento verde na íntegra, as 22
+  suítes verdes sem regressão e mutação
+  manual 2/2 (o `default.yml` revertido pra
+  600 morre na falha única nomeada; o
+  `docker.env` afrouxado pra 644 morre no
+  sentido contrário). A varredura da mesma
+  classe nos outros cinco harnesses: todo
+  600 é `.env` do host, nenhum montado; os
+  artefatos gerados que são montados nascem
+  644/755 — o `default.yml` era a única
+  instância da classe na bancada inteira
+  (negativa fundamentada no laudo do ticket).
+  A tentativa 4 da rodada viva é pendência
+  pós-merge, no mesmo veículo.
 - Correção pós-rodada viva do Misskey (#118, da
   tentativa 2 — a rodada abortou no
   provisionamento, uma camada abaixo da
