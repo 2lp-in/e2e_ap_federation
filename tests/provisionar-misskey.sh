@@ -423,7 +423,7 @@ while IFS= read -r montagem; do
   if ! printf '%s' "$BLOCO_PREPARA" \
     | grep -qF -- "- $vol:$dst" \
     || ! printf '%s' "$BLOCO_PREPARA" \
-      | grep -qF "chown 991:991 $dst"; then
+    | grep -qF "chown 991:991 $dst"; then
     GRAV_FALTA="$GRAV_FALTA $montagem"
   fi
 done <"$TMP/montagens-gravaveis.txt"
@@ -431,7 +431,7 @@ N_PREPARA=$(linha "$LOG" '^seq run prepara$')
 if [ -z "$GRAV_FALTA" ] && [ "$N_PREPARA" -gt 0 ] \
   && [ "$N_UP2" -gt "$N_PREPARA" ] \
   && printf '%s' "$BLOCO_PREPARA" \
-    | grep -qF -- '- prepara'; then
+  | grep -qF -- '- prepara'; then
   ok "gravação em volume nomeado: todo caminho gravável do web tem o prepara declarado (mesmo volume, mesmo destino, chown pro uid 991, fora do up por profile) e a corrida do preparo precede o up da composição (ticket #122)"
 else
   falha "gravação em volume nomeado: sem o preparo declarado pra [${GRAV_FALTA:-nenhum}], corrida do preparo na linha [$N_PREPARA] do log (o up da composição é a linha [$N_UP2]) — o volume nasce root:root do daemon e o processo do web (uid 991, o USER misskey da imagem) não grava nele (ticket #122)"

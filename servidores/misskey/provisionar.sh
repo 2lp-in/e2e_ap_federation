@@ -7,7 +7,11 @@
 # senha do Postgres e o setupPassword), gera a
 # config do produto do molde versionado, sobe o
 # Caddy de tested.local, extrai a CA interna, monta
-# o bundle conjunto, sobe a composição inteira (o
+# o bundle conjunto, acerta o dono do volume de
+# arquivos pelo one-off prepara (o volume nomeado
+# nasce root:root do daemon e o processo do web é
+# não-root — a classe do ticket #122), sobe a
+# composição inteira (o
 # processo Node único, o Postgres e o Redis — as
 # migrações são do boot da imagem, sem one-off),
 # cria a conta raiz pelo admin/accounts/create com
@@ -491,6 +495,30 @@ trecho() {
   # no log sem despejar o documento inteiro.
   printf '%s' "$1" | tr '\n' ' ' | head -c 200
 }
+
+# ----------------------------------------------------------------
+# O preparo do volume de arquivos (a classe do
+# ticket #122 — a irmã de gravação da régua de
+# leitura do #120): o volume nomeado arquivos nasce
+# do daemon como root:root, e o processo do web é o
+# não-root da imagem pinada (uid 991, o USER
+# misskey do Dockerfile da tag), sem passo de
+# entrypoint como root que acerte o volume — a
+# primeira escrita em /misskey/files (o upload de
+# mídia, no InternalStorageService.saveFromPath)
+# morreu EACCES com HTTP 500 na tentativa 5 da
+# rodada viva, no passo 9. O one-off prepara (o
+# molde do archelon, ticket #49) acerta o DONO do
+# volume pro uid do processo, pelo compose run,
+# ANTES de a composição subir; a falha dele é morte
+# nomeada do provisionamento. Só o dono se acerta:
+# o modo e os demais caminhos ficam intocados.
+# ----------------------------------------------------------------
+
+compose --profile prepara run --rm --no-deps prepara \
+  >/dev/null \
+  || erro ERR_PROVISIONAMENTO "o preparo do volume de arquivos falhou (o dono de /misskey/files pro uid 991, o processo do web)"
+printf 'volume de arquivos preparado: o dono de /misskey/files acertado pro uid do processo (991)\n'
 
 # ----------------------------------------------------------------
 # A composição inteira e a espera do boot (a janela
