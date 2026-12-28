@@ -325,26 +325,35 @@ SETUP_PASSWORD=$(le_env E2E_MISSKEY_SETUP_PASSWORD)
 # molde com os segredos substituídos, e
 # .config/docker.env carrega as credenciais do
 # Postgres na forma do compose oficial — os dois
-# com modo 600, fora de versionamento. Molde com
-# marcador por substituir é morte nomeada: config
-# pela metade não sobe em silêncio.
+# fora de versionamento. Os modos divergem por
+# desenho (ticket #120): o default.yml é MONTADO
+# :ro no web e lido pelo processo não-root do
+# contêiner, de outro dono — nasce 644, legível por
+# outro dono (não carrega segredo que o próprio
+# contêiner não receba), e o diretório .config, que
+# é a própria montagem, fica pinado em 755; o
+# docker.env, que o compose lê no host via env_file
+# (não é montagem), segue 600. Molde com marcador
+# por substituir é morte nomeada: config pela
+# metade não sobe em silêncio.
 # ----------------------------------------------------------------
 
 mkdir -p "$DIR/.config"
+garante_modo "$DIR/.config" 755
 sed -e "s/__SETUP_PASSWORD__/$SETUP_PASSWORD/g" \
   -e "s/__DB_SENHA__/$DB_SENHA/g" \
   "$DIR/default.yml.molde" >"$DIR/.config/default.yml"
 if grep -q '__' "$DIR/.config/default.yml"; then
   erro ERR_PROVISIONAMENTO_CONFIG "a config gerada ainda carrega marcador por substituir (o molde divergiu dos segredos): config pela metade não sobe"
 fi
-garante_modo "$DIR/.config/default.yml" 600
+garante_modo "$DIR/.config/default.yml" 644
 {
   printf 'POSTGRES_USER=misskey\n'
   printf 'POSTGRES_PASSWORD=%s\n' "$DB_SENHA"
   printf 'POSTGRES_DB=misskey\n'
 } >"$DIR/.config/docker.env"
 garante_modo "$DIR/.config/docker.env" 600
-printf 'config gerada do molde (.config/default.yml e .config/docker.env, modo 600)\n'
+printf 'config gerada do molde (.config/default.yml modo 644 — montado no web; .config/docker.env modo 600 — env_file no host)\n'
 
 # ----------------------------------------------------------------
 # Passo 2b: a validação do compose, com o

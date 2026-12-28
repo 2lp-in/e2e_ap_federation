@@ -38,6 +38,21 @@
 #     entrypoint da 18 aborta e o db sai código 1.
 #     Pino e ponto leem da MESMA fonte (o compose):
 #     um bump de major sem o ajuste nasce vermelho.
+#   - o MODO DOS ARTEFATOS GERADOS MONTADOS em
+#     contêiner (a classe do ticket #120, medida na
+#     tentativa 3 da rodada viva): o que é montado
+#     dentro de um contêiner é lido pelo processo
+#     dele, de OUTRO dono (não-root) — artefato 600
+#     do dono do host é ilegível lá dentro (o
+#     default.yml 600, montado :ro em
+#     /misskey/.config, matou o web na migration com
+#     EACCES e o boot morreu no timeout). A régua:
+#     o montado nasce legível por outro dono (644,
+#     e o diretório da montagem em 755); o que NÃO
+#     é montado segue 600 — o .env do harness e o
+#     docker.env (lido pelo compose no host, via
+#     env_file, não montado) afirmados fechados na
+#     mesma suíte. A assimetria é o desenho.
 #   - a GUARDA DO R1: a federação nasce 'none' na
 #     meta (medido no mapa — a correção ao
 #     conhecimento de setembro: não há registry_item
@@ -58,9 +73,9 @@
 #     arquivo do harness: o .env ganha os segredos
 #     da instância e os dois TOKENS — as senhas
 #     servem à chamada de criação e são descartadas.
-#     A config gerada (.config/default.yml, modo
-#     600) carrega o setupPassword substituído, sem
-#     marcador sobrando.
+#     A config gerada (.config/default.yml) carrega
+#     o setupPassword substituído, sem marcador
+#     sobrando.
 #   - a IDEMPOTÊNCIA: a segunda corrida reaproveita
 #     segredos e tokens, sem accounts/create novo e
 #     sem reiniciar o par de novo (a presença pula a
@@ -303,27 +318,47 @@ else
   falha ".env: modo=$MODO_ENV senhas: bia=$(grep -cF "$SENHA_BIA" "$HARNESS/.env" 2>/dev/null) raiz=$(grep -cF "$SENHA_RAIZ" "$HARNESS/.env" 2>/dev/null)"
 fi
 
-# a config gerada: modo 600, o setupPassword
-# substituído pelo valor do .env, marcador nenhum
-# sobrando, a url da bancada — e o docker.env do
-# Postgres com a mesma senha do banco
+# a config gerada: o setupPassword substituído
+# pelo valor do .env, marcador nenhum sobrando, a
+# url da bancada — e o docker.env do Postgres com
+# a mesma senha do banco (os MODOS têm afirmação
+# própria, no bloco seguinte)
 CFG=$HARNESS/.config/default.yml
 SETUP_ENV=$(sed -n 's/^E2E_MISSKEY_SETUP_PASSWORD=//p' \
   "$HARNESS/.env")
 DB_ENV=$(sed -n 's/^E2E_MISSKEY_DB_SENHA=//p' \
   "$HARNESS/.env")
 if [ -f "$CFG" ] \
-  && [ "$(stat -c %a "$CFG")" = "600" ] \
   && grep -qF "setupPassword: '$SETUP_ENV'" "$CFG" \
   && ! grep -q '__' "$CFG" \
   && grep -q '^url: https://tested.local/$' "$CFG" \
   && grep -qF "pass: '$DB_ENV'" "$CFG" \
   && grep -qF "POSTGRES_PASSWORD=$DB_ENV" \
-    "$HARNESS/.config/docker.env" \
-  && [ "$(stat -c %a "$HARNESS/.config/docker.env")" = "600" ]; then
-  ok "config gerada do molde: setupPassword e a senha do banco substituídos, modo 600, sem marcador sobrando"
+    "$HARNESS/.config/docker.env"; then
+  ok "config gerada do molde: setupPassword e a senha do banco substituídos, sem marcador sobrando"
 else
   falha "config gerada: $(ls -la "$HARNESS/.config" 2>/dev/null)"
+fi
+
+# o modo dos artefatos gerados, pela classe do
+# ticket #120: o default.yml é MONTADO :ro em
+# /misskey/.config e lido pelo processo do web,
+# de outro dono (não-root) — nasce 644 (legível
+# por outro dono), e o diretório .config, que é a
+# própria montagem, em 755. O docker.env NÃO é
+# montado (o compose o lê no host, via env_file):
+# segue 600. A assimetria é o desenho — afrouxar
+# o que não é montado seria descuido, não régua.
+MODO_CFG=$(stat -c %a "$CFG" 2>/dev/null)
+MODO_CFGDIR=$(stat -c %a "$HARNESS/.config" 2>/dev/null)
+MODO_DENV=$(stat -c %a "$HARNESS/.config/docker.env" \
+  2>/dev/null)
+if [ "$MODO_CFG" = "644" ] \
+  && [ "$MODO_CFGDIR" = "755" ] \
+  && [ "$MODO_DENV" = "600" ]; then
+  ok "modos dos artefatos gerados: o montado (default.yml) legível por outro dono (644, dir 755); o não montado (docker.env) segue 600 (ticket #120)"
+else
+  falha "modo de artefato gerado montado: default.yml=[$MODO_CFG] (esperado 644 — montado :ro no web, processo de outro dono), .config=[$MODO_CFGDIR] (esperado 755), docker.env=[$MODO_DENV] (esperado 600 — env_file lido no host, não montado) (ticket #120)"
 fi
 
 # a federação LIDA DE VOLTA no mundo: a meta do
