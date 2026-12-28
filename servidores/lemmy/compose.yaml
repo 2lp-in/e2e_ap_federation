@@ -1,0 +1,196 @@
+# Harness do Lemmy como tested server (SUT) da
+# bancada (tickets #126/#130): a composição do
+# produto — o backend Rust (API, federação e a fila
+# de atividades no mesmo processo), o Postgres 19
+# (pelo pgautoupgrade, a imagem que o compose
+# oficial usa) e o pictrs (a loja de imagens) —
+# atrás do Caddy que termina o TLS de tested.local,
+# na rede selada compartilhada da bancada. Sem a
+# UI (lemmy-ui) e sem o postfix do compose oficial:
+# a bancada fala com o SUT pela API e pela
+# federação, nunca por clique nem por e-mail. O
+# desenho é docs/lemmy.md; o mapa da superfície
+# real está no ticket #126 (comentário 30361),
+# conferido na fonte da tag 0.19.22.
+#
+# As três imagens são as oficiais publicadas no
+# Docker Hub, pinadas por versão + digest
+# conferidos no registro em 2026-12-28 (sem build
+# em runtime — compilar o SUT na rodada quebraria
+# a hermeticidade da bancada), como nos outros
+# harnesses.
+#
+# A rede selada NÃO é deste harness: quem a cria é
+# o harness do GoToSocial (projeto
+# bancada-gotosocial), dono da rede e da CA de
+# probe.local. Aqui ela entra como externa, com o
+# nome canônico que o provisionamento confere em
+# preflight. Os serviços de apoio (db e pictrs)
+# NÃO entram nela: moram na rede interna própria
+# lemmy-interna, que não roteia pra fora — a
+# superfície de federação do Lemmy é o backend, e
+# é só ele que a bancada enxerga. O backend também
+# está na interna: é por ela que ele alcança
+# db/pictrs, e o Caddy o alcança pelo salto
+# interno.
+#
+# A CA da bancada entra no processo do backend
+# pelo SSL_CERT_FILE apontando pro bundle conjunto
+# em .bancada — a loja do sistema, o canal de
+# confiança do ecossistema Rust (o risco R9 do
+# mapa: a forma é a padrão, a prova é da rodada
+# viva).
+#
+# A config do produto (.config/config.hjson) é
+# GERADA pelo provisionamento a partir do molde
+# versionado (config.hjson.molde), com os segredos
+# substituídos na geração, e montada
+# somente-leitura em /config/config.hjson — a
+# forma do compose oficial. As credenciais do
+# Postgres e a chave do pictrs vêm de env_files
+# gerados (.config/docker.env e
+# .config/pictrs.env), nunca de valores neste
+# arquivo.
+#
+# Nenhuma porta é publicada pro host (decisão do
+# ticket #22: `ports:` furaria o selo). O acesso do
+# host à rede selada é o contêiner sonda efêmero
+# (profile sonda), dirigido pelo wrapper que o
+# provisionamento gera.
+#
+# Tetos explícitos (a classe pesada da bancada,
+# teto da rodada de 3072 MiB / 2 CPU): o backend
+# soma a estimativa do mapa (512 MiB–1 GiB da
+# composição em repouso, com folga pro pico da
+# fila). Os três serviços do produto somam
+# 1792 MiB / 1,75 CPU; Caddy e sonda são o molde
+# compartilhado dos harnesses (128 MiB e 64 MiB),
+# fora da soma. A soma é afirmada na suíte do
+# provisionamento; estouro medido na rodada viva
+# volta como decisão, nunca encolhimento
+# silencioso.
+name: bancada-lemmy
+services:
+  lemmy:
+    image: dessalines/lemmy:0.19.22@sha256:313babf09eff312200e5e21db77a80e090adacb9a34cbb478b53fff558f95716
+    environment:
+      # a confiança na CA conjunta: o bundle com as
+      # raízes dos dois harnesses, montado de
+      # .bancada — a loja do sistema, o canal do
+      # ecossistema Rust
+      SSL_CERT_FILE: /ca/ca-bundle.crt
+    volumes:
+      - ./.config/config.hjson:/config/config.hjson:ro
+      - ./.bancada:/ca:ro
+    mem_limit: 1024m
+    cpus: 1.0
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - bancada
+      - lemmy-interna
+  db:
+    image: pgautoupgrade/pgautoupgrade:19-alpine@sha256:830a3a68b44ea68ed62cf4410a1dfee3f52e24367e57ca5cfe089a0dcfe5e3bf
+    env_file:
+      - ./.config/docker.env
+    volumes:
+      # da major 18 em diante os dados moram em
+      # /var/lib/postgresql (a guarda do #118): o
+      # volume cobre o ponto novo, nunca o
+      # .../data antigo, onde o entrypoint aborta
+      - dados-banco:/var/lib/postgresql
+    shm_size: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lemmy -d lemmy"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 512m
+    cpus: 0.5
+    networks:
+      - lemmy-interna
+  pictrs:
+    image: asonix/pictrs:0.5.25@sha256:6c64d7d282b67931716861b92bce48392791b57b571f5b7bbe132a10b4f0c39e
+    # o processo da imagem é o uid 991:991 (o USER
+    # pictrs do Dockerfile): é ele que o one-off
+    # prepara acerta como dono do volume
+    user: "991:991"
+    env_file:
+      - ./.config/pictrs.env
+    volumes:
+      - arquivos-pictrs:/mnt
+    mem_limit: 256m
+    cpus: 0.25
+    networks:
+      - lemmy-interna
+  caddy:
+    # A MESMA imagem pinada dos outros harnesses, com
+    # o MESMO digest (a guarda do ticket #39): a PKI
+    # local é por harness, a imagem é uma só.
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: caddy run --config /etc/caddy/Caddyfile
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    mem_limit: 128m
+    cpus: 0.25
+    networks:
+      bancada:
+        aliases:
+          - tested.local
+      lemmy-interna:
+  prepara:
+    # One-off de preparo do volume de arquivos do
+    # pictrs (a classe do ticket #122 — a irmã de
+    # gravação da régua de leitura do #120): o
+    # volume nomeado nasce do daemon como root:root,
+    # e o processo do pictrs é o não-root da imagem
+    # pinada (uid 991:991), sem passo de entrypoint
+    # como root que acerte o volume — a primeira
+    # escrita em /mnt (o upload de mídia) morreria
+    # EACCES. O preparo acerta o DONO do volume pro
+    # uid do processo ANTES da subida; o modo e os
+    # demais caminhos ficam intocados. A imagem é a
+    # utilitária pinada da bancada (a mesma do
+    # Caddy). Roda só pelo `compose run` do
+    # provisionamento, fora do up pelo profile
+    # próprio: nenhum `up` o nomeia. (O volume do
+    # banco não entra nesta classe: a imagem do
+    # Postgres tem entrypoint como root que acerta
+    # o próprio volume, como no molde do #122.)
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles:
+      - prepara
+    entrypoint:
+      - /bin/sh
+      - -c
+      - chown 991:991 /mnt
+    volumes:
+      - arquivos-pictrs:/mnt
+    networks:
+      - lemmy-interna
+  sonda:
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+    profiles:
+      - sonda
+    entrypoint:
+      - curl
+    volumes:
+      - ./.bancada:/ca:ro
+    mem_limit: 64m
+    cpus: 0.25
+    networks:
+      - bancada
+
+networks:
+  bancada:
+    external: true
+    name: bancada-gotosocial_bancada
+  lemmy-interna:
+    internal: true
+
+volumes:
+  dados-banco:
+  arquivos-pictrs:
+  caddy-data:

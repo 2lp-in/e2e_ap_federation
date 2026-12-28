@@ -37,6 +37,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   varredura da implementação.
 
 ### Added
+- Lemmy como SUT: harness e driver (#130,
+  filho A do #126) — `servidores/lemmy/` com a
+  composição da 0.19.22 pinada (backend,
+  Postgres via pgautoupgrade e pictrs; pinos
+  por versão + digest conferidos no registro),
+  rede interna própria selada e tetos somando
+  1792 MiB / 1,75 CPU nos três serviços (dentro
+  do envelope); provisionamento sem UI: o admin
+  nasce do bloco `setup` da config e entra pelo
+  login, a comunidade fixa
+  `bancada@tested.local` é criada e lida de
+  volta, e a bia nasce pelo
+  `POST /api/v3/user/register` com o JWT na
+  resposta — sem dança de navegador. A guarda
+  do R1 do mapa do #126: as duas chaves que
+  nascem contra a bancada (`federation_enabled`
+  desligada e `registration_mode` em
+  RequireApplication) são estado do site, não
+  da config — o provisionamento as corrige pelo
+  EditSite e as **lê de volta** pelo
+  `/api/v3/site`, morrendo nomeado
+  (`ERR_PROVISIONAMENTO_FEDERACAO` /
+  `ERR_PROVISIONAMENTO_REGISTRO`) fora do
+  esperado: ligar sem ler de volta é presumir.
+  O driver declara **8 das 13** operações do
+  contrato; as 5 sem superfície (seguir Person,
+  repostar, seguidoras, seguindo, reposts —
+  o Lemmy não modela a usuária como nó social)
+  respondem `ERR_DRIVER_NAO_SUPORTADO` nomeado.
+  Divergências nomeadas: curtir é voto (o Like
+  federado de score 1) e `curtidas` lê
+  `counts.upvotes`, nunca o `score` (que é
+  up − down); postar exige título, que o driver
+  tira da primeira linha do corpo; o P3 leva o
+  alt no `alt_text`; o P4 é nomeado por item
+  (não há CW com texto, só o `nsfw` booleano);
+  bloquear é só local, com corte de observação.
+  Provas: as suítes do harness e do driver
+  verdes, as 22 suítes pré-existentes sem
+  regressão e mutação manual 2/2 nos pontos
+  críticos (a leitura de volta da federação e
+  os upvotes × score). A integração com o
+  runner é o filho B (#131); a coreografia do
+  Lemmy, o filho C (#132); a rodada viva,
+  despacho posterior ao merge.
 - Misskey no executor: a integração com o
   runner (#113, filho B do #9) —
   `E2E_SUT=misskey` seleciona o quinto SUT no

@@ -1,0 +1,41 @@
+{
+  # A config do Lemmy 0.19.22 deste harness, gerada
+  # pelo provisionamento a partir deste molde (os
+  # marcadores são substituídos pelos segredos
+  # da instância na geração; marcador sobrando é
+  # morte nomeada — config pela metade não sobe).
+  # Conferida contra a fonte da tag (docs/lemmy.md):
+  # NÃO há chave de federação aqui — federation_enabled
+  # é estado do site, corrigido e lido de volta pelo
+  # provisionamento via API. O bloco setup tem SÓ os
+  # quatro campos que a struct aceita (a config é
+  # deny_unknown_fields: campo a mais é config
+  # recusada no boot).
+  database: {
+    host: "db"
+    port: 5432
+    user: "lemmy"
+    password: "__DB_SENHA__"
+    database: "lemmy"
+    pool_size: 5
+  }
+  # a identidade da instância: é deste hostname (com
+  # o tls_enabled) que a guarda de federação do
+  # produto deriva o esquema e o domínio de toda ID
+  # — os dois nascem casados com o domínio servido,
+  # por construção (o risco R8 do mapa)
+  hostname: "tested.local"
+  bind: "0.0.0.0"
+  port: 8536
+  tls_enabled: true
+  pictrs: {
+    url: "http://pictrs:8080/"
+    api_key: "__PICTRS_CHAVE__"
+  }
+  setup: {
+    admin_username: "raiz"
+    admin_password: "__ADMIN_SENHA__"
+    site_name: "Bancada Lemmy"
+    admin_email: "raiz@tested.local"
+  }
+}
