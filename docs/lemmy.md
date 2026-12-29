@@ -17,8 +17,9 @@ em «Conferido na fonte da tag» abaixo).
 
 A integração com o runner é o filho B (#131, entregue: a
 seção «Executor» abaixo), o cenário específico do Lemmy é o
-filho C (#132), e a rodada viva é a pendência seguinte aos
-dois filhos. A decisão de régua da Lumen está registrada
+filho C (#132, entregue: a seção «A coreografia do Lemmy»
+abaixo), e a rodada viva é a pendência seguinte aos dois
+filhos. A decisão de régua da Lumen está registrada
 no #126: a coreografia **padrão** roda como ela é — e trava
 nomeado onde o desenho do produto não a modela —, e o cenário
 **específico** deste SUT (a trilha T-LEMMY do filho B, na
