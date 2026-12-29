@@ -48,6 +48,18 @@
 #     couldnt_find_object e o driver o carrega no
 #     ERR_DRIVER_ALVO; o post dela NA comunidade é
 #     observado normalmente.
+#   - o MÉTODO DA RESOLUÇÃO (o ticket #139): a
+#     rota do resolve_object é só GET na tabela
+#     de rotas da tag, com o {q} na query — o POST
+#     respondeu HTTP 405 ao vivo (tentativa 3).
+#     A suíte pina a superfície crua nos dois
+#     sentidos (o POST morre no 405; o GET com o
+#     q codificado mantém a fronteira e resolve
+#     o post da comunidade) e a fronteira de
+#     cima roda sobre a forma nova. (Mutação da
+#     ph7 do #139: o resolve_ref de volta ao
+#     POST morre na fronteira — o ERR_DRIVER_ALVO
+#     perde o couldnt_find_object.)
 #   - o BLOQUEAR É SÓ LOCAL: o user/block não
 #     federa (o Block do documento de federação é
 #     moderação); o driver mantém o corte local de
@@ -366,6 +378,48 @@ if drv_l "recebeu?" P1 >/dev/null 2>&1; then
   ok "recebeu? P1: o post da alice na comunidade consta"
 else
   falha "recebeu? P1: o post da alice na comunidade não constou"
+fi
+
+# ================================================================
+# O método do resolve_object (o ticket #139): a
+# rota é só GET na tabela da tag, com o {q} na
+# query — a superfície crua, direto contra o stub
+# ================================================================
+# O POST que o driver e o provisionamento faziam
+# respondeu HTTP 405 ao vivo (tentativa 3 da
+# rodada do #126); aqui a forma medida fica
+# pinada nos dois sentidos, e a fronteira de cima
+# é reprovada sobre a forma nova.
+RESP=$(bash "$STUB_CURL" -sS -X POST \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer token-bia" \
+  --data "{\"q\":\"$REF_AVULSO\"}" \
+  -w '|HTTP:%{http_code}' \
+  'https://tested.local/api/v3/resolve_object')
+if printf '%s' "$RESP" | grep -q '|HTTP:405$'; then
+  ok "o POST no resolve_object morre no 405 medido ao vivo (a rota é só GET na tabela da tag)"
+else
+  falha "o POST no resolve_object não morreu no 405 medido: $RESP"
+fi
+RESP=$(bash "$STUB_CURL" -sS -X GET \
+  -H "Authorization: Bearer token-bia" \
+  -w '|HTTP:%{http_code}' \
+  'https://tested.local/api/v3/resolve_object?q=https%3A%2F%2Ffalso.local%2Fposts%2F90')
+if printf '%s' "$RESP" | grep -q '|HTTP:404$' \
+  && printf '%s' "$RESP" | grep -q 'couldnt_find_object'; then
+  ok "o GET no resolve_object mantém a fronteira: o avulso responde couldnt_find_object"
+else
+  falha "o GET no resolve_object não manteve a fronteira: $RESP"
+fi
+RESP=$(bash "$STUB_CURL" -sS -X GET \
+  -H "Authorization: Bearer token-bia" \
+  -w '|HTTP:%{http_code}' \
+  'https://tested.local/api/v3/resolve_object?q=https%3A%2F%2Ftested.local%2Fpost%2F91')
+if printf '%s' "$RESP" | grep -q '|HTTP:200$' \
+  && printf '%s' "$RESP" | grep -q '"post"'; then
+  ok "o GET no resolve_object resolve o post da comunidade (a forma da tabela de rotas)"
+else
+  falha "o GET no resolve_object não resolveu o post da comunidade: $RESP"
 fi
 
 # ================================================================
