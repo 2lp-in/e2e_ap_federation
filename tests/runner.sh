@@ -250,6 +250,24 @@
 #       e a janela de boot do provisionamento do
 #       Lemmy é a orçada em minutos (600s), não os
 #       180s genéricos.
+#   23. gotosocial × lemmy na COREOGRAFIA DO LEMMY
+#       (ticket #132) — o mesmo mundo da
+#       configuração 20 com E2E_COREOGRAFIA=grupo: a
+#       trilha de grupo roda inteira e a régua
+#       declarada é o placar cheio (11/0/0, saída
+#       0): a alice assina a comunidade, o P1 da bia
+#       chega pelo Announce, o voto conta, o fio de
+#       comentários atravessa nos dois sentidos, a
+#       foto chega, o bloqueio local da bia corta a
+#       observação dela e a deleção some dos dois
+#       lados. O pacote registra a escolha (o campo
+#       coreografia do rodada.json) e a nota da
+#       linha da tabela nomeia a trilha. E a seleção
+#       errada morre nomeada antes de qualquer
+#       passo: grupo com outro SUT e valor
+#       desconhecido são ERR_BANCADA_CONFIG (saída
+#       2) — a seleção errada não roda a linha
+#       errada em silêncio.
 #
 # A mutação da ph7 do #131 (manual, sobre o
 # runner/rodada.sh e o drivers/lemmy/driver.sh):
@@ -274,6 +292,27 @@
 # primeira metade foram lidas do log antes da
 # perda, e a segunda metade rodou com o log em
 # /home.)
+#
+# A mutação da ph7 do #132 (manual, sobre o
+# runner/rodada.sh e os stubs do lemmy e do
+# gotosocial): 5/5 mortos — o despacho da
+# execução ignorando a seleção (a trilha nunca
+# roda: 14 falhas, a configuração 23 volta à
+# linha padrão); a validação grupo×SUT desligada
+# (2: as duas sondas da seleção errada); a
+# comunidade do comentário sem a derivação do
+# post pai no stub do Lemmy (10: o passo 6 morre
+# no curtir — o comentário remoto some da
+# listagem da comunidade — e cascateia); a busca
+# do stub do GtS outra vez só na forma da rede
+# falsa (10: o passo 6 morre na confirmação
+# GRUPO6_RECEBEU — a resposta da bia, cuja
+# referência é a do produto, fica irresolúvel); e
+# a resposta do stub do GtS sem a referência
+# canônica do alvo (10: o comentário da alice
+# nasce ligado a um post inexistente e o passo 6
+# morre). Controle verde: 373 verificações, 0
+# falhas.
 #
 # E a correção da contagem da tabela (ticket #50): a
 # suíte copiava a tabela de verdade e afirmava o
@@ -409,6 +448,7 @@ roda_runner() {
     E2E_TABELA="$tmp/tabela.md" \
     E2E_SONDA_EGRESS="$tmp/bin/egress" \
     E2E_SUT="${E2E_SUT:-trama}" \
+    E2E_COREOGRAFIA="${E2E_COREOGRAFIA:-padrao}" \
     E2E_GTS_DIRETORIO="$tmp/h-gts" \
     E2E_TRAMA_DIRETORIO="$tmp/h-trama" \
     E2E_ARCHELON_DIRETORIO="$tmp/h-archelon" \
@@ -2945,6 +2985,155 @@ else
   falha "janela do lemmy: orçamento de boot de ${BOOT22:-0}s não é o da classe pesada"
 fi
 rm -rf "$T22"
+
+# ================================================================
+# Configuração 23: gotosocial × lemmy na
+# COREOGRAFIA DO LEMMY (ticket #132) — a trilha de
+# grupo, desenhada pra passar inteira
+# ================================================================
+# O mesmo mundo da configuração 20 (drivers reais
+# sobre os stubs, sem provisionamento), com a
+# coreografia selecionada: E2E_COREOGRAFIA=grupo.
+# A régua declarada desta linha é o placar cheio
+# (docs/lemmy.md, seção «A coreografia do Lemmy»):
+# os 11 passos passam e o runner sai 0 — a
+# comunidade distribui, o fio atravessa nos dois
+# sentidos, o bloqueio local corta a observação e
+# a deleção some dos dois lados. O pacote e a
+# tabela registram a escolha. E a seleção errada
+# morre nomeada antes de qualquer passo.
+
+T23=$(mktemp -d)
+mundo "$T23"
+ANTES23=$(linhas_tabela "$T23/tabela.md")
+mkdir -p "$T23/rede/contas" "$T23/rede/tokens" "$T23/estado-a" "$T23/estado-b"
+# o mundo compartilhado, o molde da configuração
+# 20: a alice do GtS, as contas pelo handle
+# completo (incluindo o ator Group), os tokens, o
+# site aberto e a comunidade fixa
+printf 'alice\n' >"$T23/rede/contas/alice"
+printf 'username=alice\ndomain=probe.local\nlocked=false\n' \
+  >"$T23/rede/contas/alice@probe.local"
+printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+  >"$T23/rede/contas/bia@tested.local"
+printf 'username=bancada\ndomain=tested.local\nlocked=false\ngrupo=1\n' \
+  >"$T23/rede/contas/bancada@tested.local"
+TOK_A23=$(printf 'token-%s' alice)
+TOK_B23=$(printf 'token-%s' bia)
+printf 'alice@probe.local\n' >"$T23/rede/tokens/$TOK_A23"
+printf 'bia@tested.local\n' >"$T23/rede/tokens/$TOK_B23"
+printf '1\n' >"$T23/rede/contador"
+printf 'id=1\nname=bancada\ntitle=Bancada\nposting_restricted_to_mods=false\n' \
+  >"$T23/rede/comunidade"
+printf 'federation_enabled=true\nregistration_mode=Open\ncaptcha_enabled=false\nrequire_email_verification=false\n' \
+  >"$T23/rede/site"
+printf 'E2E_LEMMY_VERSAO=0.19.22\nE2E_LEMMY_TOKEN=%s\n' \
+  "$TOK_B23" >"$T23/h-lemmy/.env"
+cat >"$T23/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_GTS_URL=https://probe.local
+export E2E_GTS_TOKEN=$TOK_A23
+export E2E_GTS_ESTADO=$T23/estado-a
+export E2E_GTS_CURL=$STUB_GTS
+export E2E_GTS_STUB_REDE=$T23/rede
+exec $DRV_GTS "\$@"
+EOF
+cat >"$T23/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_LEMMY_URL=https://tested.local
+export E2E_LEMMY_TOKEN=$TOK_B23
+export E2E_LEMMY_ESTADO=$T23/estado-b
+export E2E_LEMMY_CURL=$STUB_LEM
+export E2E_GTS_STUB_REDE=$T23/rede
+exec $DRV_LEM "\$@"
+EOF
+chmod +x "$T23/bin/drv-a" "$T23/bin/drv-b"
+
+OUT=$(E2E_SUT=lemmy E2E_COREOGRAFIA=grupo \
+  E2E_DRV_A="$T23/bin/drv-a" E2E_DRV_B="$T23/bin/drv-b" \
+  roda_runner "$T23" rodada-lemmy-grupo-1) && RC=0 || RC=$?
+PACOTE=$T23/saida/rodada-rodada-lemmy-grupo-1
+
+confere "gts×lemmy/grupo: o runner sai 0 (a régua da trilha é passar em todas)" \
+  "$RC" "0"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "gts×lemmy/grupo: o pacote existe com passos.jsonl"
+  confere "gts×lemmy/grupo: 11 passos registrados" \
+    "$(wc -l <"$PACOTE/passos.jsonl" | tr -d ' ')" "11"
+  for p in 0 1 2 3 4 5 6 7 8 9 10; do
+    confere "gts×lemmy/grupo: passo $p passa" \
+      "$(veredito "$PACOTE" "$p")" "passa"
+  done
+  confere "gts×lemmy/grupo: a confirmação do passo 2 é a assinatura da comunidade" \
+    "$(jq -r 'select(.passo == 2) | .sonda' "$PACOTE/passos.jsonl")" \
+    "GRUPO2_SEGUINDO_COMUNIDADE"
+  confere "gts×lemmy/grupo: a confirmação do passo 3 é o recebimento pelo Announce" \
+    "$(jq -r 'select(.passo == 3) | .sonda' "$PACOTE/passos.jsonl")" \
+    "GRUPO3_RECEBEU"
+  confere "gts×lemmy/grupo: a confirmação do passo 4 é a contagem de votos" \
+    "$(jq -r 'select(.passo == 4) | .sonda' "$PACOTE/passos.jsonl")" \
+    "GRUPO4_CURTIDAS"
+  confere "gts×lemmy/grupo: a confirmação do passo 5 é o recebimento do comentário remoto" \
+    "$(jq -r 'select(.passo == 5) | .sonda' "$PACOTE/passos.jsonl")" \
+    "GRUPO5_RECEBEU"
+  confere "gts×lemmy/grupo: a confirmação do passo 6 é a contagem na resposta da alice" \
+    "$(jq -r 'select(.passo == 6) | .sonda' "$PACOTE/passos.jsonl")" \
+    "GRUPO6_CURTIDAS"
+  confere "gts×lemmy/grupo: a confirmação do passo 7 é o recebimento da foto" \
+    "$(jq -r 'select(.passo == 7) | .sonda' "$PACOTE/passos.jsonl")" \
+    "GRUPO7_RECEBEU"
+  confere "gts×lemmy/grupo: a confirmação do passo 8 é o corte do bloqueio" \
+    "$(jq -r 'select(.passo == 8) | .sonda' "$PACOTE/passos.jsonl")" \
+    "GRUPO8_CORTE"
+  confere "gts×lemmy/grupo: a confirmação do passo 9 é a deleção no lado do par" \
+    "$(jq -r 'select(.passo == 9) | .sonda' "$PACOTE/passos.jsonl")" \
+    "GRUPO9_SUMIU_PAR"
+  confere "gts×lemmy/grupo: placar do rodada.json é 11/0/0 (a régua declarada)" \
+    "$(jq -r '"\(.passos.passa)/\(.passos.falha)/\(.passos.nao_suportado)"' "$PACOTE/rodada.json")" \
+    "11/0/0"
+  confere "gts×lemmy/grupo: o rodada.json registra a coreografia" \
+    "$(jq -r .coreografia "$PACOTE/rodada.json")" "grupo"
+  confere "gts×lemmy/grupo: o rodada.json nomeia o SUT (Lemmy)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Lemmy"
+  confere "gts×lemmy/grupo: sem subida, nenhum down é invocado" \
+    "$(ordem_down "$T23/rede/docker.log")" ""
+else
+  falha "gts×lemmy/grupo: pacote não foi gerado: $OUT / $(cat "$T23/runner.err")"
+fi
+confere "gts×lemmy/grupo: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T23/tabela.md")" "$((ANTES23 + 1))"
+LINHA23=$(grep '^| 20' "$T23/tabela.md" | tail -n 1)
+case $LINHA23 in
+  *"coreografia: grupo (trilha T-GRUPO)"*)
+    ok "gts×lemmy/grupo: a nota da linha da tabela nomeia a trilha"
+    ;;
+  *)
+    falha "gts×lemmy/grupo: a nota da linha não nomeia a trilha: $LINHA23"
+    ;;
+esac
+
+# a seleção errada morre nomeada antes de
+# qualquer passo: grupo é a trilha do Lemmy, e
+# valor desconhecido não é coreografia nenhuma
+OUT=$(E2E_SUT=trama E2E_COREOGRAFIA=grupo \
+  E2E_DRV_A="$T23/bin/drv-a" E2E_DRV_B="$T23/bin/drv-b" \
+  roda_runner "$T23" rodada-grupo-sut-errado) && RC=0 || RC=$?
+confere "seleção: grupo com SUT que não é o Lemmy sai 2" "$RC" "2"
+if grep -q 'ERR_BANCADA_CONFIG' "$T23/runner.err"; then
+  ok "seleção: a morte é nomeada ERR_BANCADA_CONFIG"
+else
+  falha "seleção: stderr sem o erro nomeado: $(cat "$T23/runner.err")"
+fi
+OUT=$(E2E_SUT=lemmy E2E_COREOGRAFIA=danada \
+  E2E_DRV_A="$T23/bin/drv-a" E2E_DRV_B="$T23/bin/drv-b" \
+  roda_runner "$T23" rodada-grupo-desconhecida) && RC=0 || RC=$?
+confere "seleção: coreografia desconhecida sai 2" "$RC" "2"
+if grep -q 'ERR_BANCADA_CONFIG' "$T23/runner.err"; then
+  ok "seleção: a morte da desconhecida é nomeada ERR_BANCADA_CONFIG"
+else
+  falha "seleção: stderr sem o erro nomeado (desconhecida): $(cat "$T23/runner.err")"
+fi
+rm -rf "$T23"
 
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"

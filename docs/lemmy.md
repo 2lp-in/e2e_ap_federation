@@ -17,8 +17,9 @@ em «Conferido na fonte da tag» abaixo).
 
 A integração com o runner é o filho B (#131, entregue: a
 seção «Executor» abaixo), o cenário específico do Lemmy é o
-filho C (#132), e a rodada viva é a pendência seguinte aos
-dois filhos. A decisão de régua da Lumen está registrada
+filho C (#132, entregue: a seção «A coreografia do Lemmy»
+abaixo), e a rodada viva é a pendência seguinte aos dois
+filhos. A decisão de régua da Lumen está registrada
 no #126: a coreografia **padrão** roda como ela é — e trava
 nomeado onde o desenho do produto não a modela —, e o cenário
 **específico** deste SUT (a trilha T-LEMMY do filho B, na
@@ -722,12 +723,191 @@ runner (o passo 5 falha na confirmação do
 recebimento do P2, não na contagem) e da suíte do
 driver (a contagem sobre o post próprio).
 
+## A coreografia do Lemmy — a trilha de grupo (ticket #132)
+
+A segunda linha da decisão registrada no #126
+(comentário 30631): ao lado da linha padrão — que
+não se dobra e mede a divergência —, o Lemmy ganha
+uma coreografia **nos termos dele**, a instanciação
+da trilha de grupo do desenho do #10 (a comunidade
+como distribuidora). A régua declarada desta
+linha é **passar em todas**: ela mede se o Lemmy
+federa completo no modelo que ele mesmo propõe —
+o conteúdo mora na comunidade, a comunidade
+distribui pros assinantes, e o fio de comentários,
+os votos e a deleção atravessam a federação.
+
+A forma é a da SPEC-001: os mesmos papéis
+(`alice@probe.local` no test server,
+`bia@tested.local` no SUT), o mesmo pacote de
+auditoria de 11 passos (0–10) e os mesmos
+destrutivos no fim. Os passos 0, 1 e 10 são os da
+SPEC-001 sem mudança (a prova negativa de
+vazamento, a sanidade do test server e a
+derrubada); o P1 avulso da alice no passo 1 é
+sanidade de infraestrutura — nesta trilha ele não
+é consumido pelo SUT, como na linha padrão. O que
+muda é o roteiro dos passos 2–9:
+
+| # | Quem age | Ação | Quem confirma | Critério |
+| --- | --- | --- | --- | --- |
+| 2 | test server | alice assina a comunidade (`seguir bancada@tested.local`) | test server | a comunidade consta do `seguindo` da alice — `GRUPO2_SEGUINDO_COMUNIDADE` (a lista só carrega follows aceitos; o `Accept` da comunidade é automático, por desenho do produto) |
+| 3 | SUT | bia posta P1 **na comunidade** | test server | o `Create` anunciado pela comunidade chega à assinante, conteúdo igual ao corpus — `GRUPO3_RECEBEU` (`recebeu? P1`, lado a) |
+| 4 | test server | alice vota no P1 da bia (`curtir P1`) | SUT | a contagem de votos do P1 lê 1 — `upvotes`, nunca o `score` — `GRUPO4_CURTIDAS` |
+| 5 | test server | alice responde ao P1 da bia com P2 (`responder P1 P2`) | SUT | o comentário remoto é ingerido e observável pela bia, por referência — `GRUPO5_RECEBEU` |
+| 6 | SUT | bia vota na resposta da alice e responde a ela (`curtir P2`; `responder P2 P2`) | test server e SUT | a contagem da resposta da alice lê 1 no test server — `GRUPO6_CURTIDAS`; a resposta da bia é observável pela alice, por referência — `GRUPO6_RECEBEU` |
+| 7 | SUT | bia posta P3 na comunidade (a foto, com o texto alternativo) | test server | o post de mídia chega à assinante, conteúdo igual ao corpus — `GRUPO7_RECEBEU` |
+| 8 | SUT | bia bloqueia a alice (`bloquear alice@probe.local`) | SUT | o corte de observação vale: o conteúdo da alice deixa de ser observável pela bia (a resposta dela some da observação da bia; espera com timeout curto) — `GRUPO8_CORTE` |
+| 9 | SUT | bia deleta o P1 (`deletar P1`) | test server e SUT | o post some dos dois lados — `GRUPO9_SUMIU_PAR` (`sumiu? P1`, lado a) e `GRUPO9_SUMIU_PROPRIO` (`sumiu? <referência do P1>`, lado b) |
+
+Toda confirmação é por **wait trigger nomeado**
+(a coluna do critério), nunca por relógio — a
+regra da SPEC-001 vale nesta trilha sem exceção.
+Toda ação e toda observação usam **só operações
+declaradas** pelo driver do filho A (8 das 13):
+`seguir` e `curtir`/`curtidas` do lado do test
+server; `postar`, `responder`, `curtir`,
+`bloquear`, `deletar`, `recebeu?`, `curtidas` e
+`sumiu?` do lado do SUT. A trilha passa no portão
+de declaração por construção.
+
+### O corpus nesta trilha
+
+- **P1** é o post da comunidade (passo 3), o alvo
+  do voto (4), da resposta (5) e da deleção (9).
+- **P2** carrega o fio: a resposta da alice (5) e
+  a resposta da bia (6). Decisão nomeada: o corpus
+  é fechado (P1–P4 na SPEC-001; item novo seria
+  roteiro forjado), o P1 é o post da própria bia,
+  o P3 é a foto e o P4 não tem superfície neste
+  produto — então as duas falas do único fio da
+  trilha usam o item de conversa do corpus.
+  Nenhuma confirmação fica ambígua: cada uma
+  resolve por referência ou por (lado, corpus), e
+  os dois comentários têm autoras distintas. O
+  preço nomeado: o texto do P2 menciona a bia, e
+  na fala da bia a menção é a ela mesma.
+  Alternativas recusadas: um passo 6 só com o
+  voto (a trilha perderia o `Create` de comentário
+  do SUT pro test server — metade do que ela
+  existe pra medir); o corpo do P4 sem o aviso de
+  conteúdo (é exatamente o fingimento que o
+  driver nomeia por item); um item de corpus novo
+  só pra esta trilha (o corpus é da bancada, não
+  da trilha).
+- **P3** é o post de mídia na comunidade (7).
+- **P4 fica fora, nomeado**: o driver recusa o
+  aviso de conteúdo por item (`postar` e
+  `responder` respondem `ERR_DRIVER_NAO_SUPORTADO`
+  pro P4, desenho do filho A — o produto não tem
+  `summary` na superfície declarada). A trilha não
+  contorna: o item simplesmente não entra, e a
+  ausência é esta nota, não um veredito.
+
+### Moderação: a superfície declarada e a nomeada
+
+O passo 8 mede o bloqueio **nos termos que o
+driver declara**: o bloqueio local da bia sobre a
+alice, com o corte de observação como critério (o
+molde do bloqueio em todos os drivers da
+bancada). A moderação federada de verdade — o ban
+de comunidade ou de instância, o `RemovePost` do
+moderador sobre conteúdo alheio — **não é
+superfície declarada do driver do filho A**, e
+este ciclo não estende o driver: a decisão
+registrada é que a trilha mede o bloqueio
+declarado e o ban de moderação fica **nomeado
+como superfície futura**, pra um filho que
+estenda o driver com a declaração correspondente.
+Pelo mesmo desenho, o passo 9 da linha padrão (o
+`Announce` da comunidade contra o `Block` da
+alice) não é passo desta trilha: aqui o bloqueio
+medido é o do lado do Lemmy, na direção dele.
+
+### A seleção no executor
+
+O executor aprende a escolher a coreografia:
+`E2E_COREOGRAFIA` — `padrao` (a omissão, a linha
+da SPEC-001 como cada frente a instancia) ou
+`grupo` (esta trilha). A trilha de grupo é do
+Lemmy: `grupo` com outro SUT, ou um valor
+desconhecido, é erro de configuração nomeado
+(`ERR_BANCADA_CONFIG`) antes de qualquer passo —
+a seleção errada não roda a linha errada em
+silêncio. O pacote registra a escolha: o
+`rodada.json` ganha o campo `coreografia` e a
+nota da linha na tabela nomeia a trilha
+(`coreografia: grupo (trilha T-GRUPO)`), pra
+linha do Lemmy na tabela se ler sabendo qual
+roteiro a produziu. As configurações existentes
+não mudam: sem a variável, tudo roda como antes.
+
+### A prova offline: quatro fidelidades da rede falsa
+
+O mundo dos stubs tem que reproduzir a superfície
+medida pra esta trilha ser provável offline, e
+quatro pontos da rede falsa nasceram tortos pros
+passos 5–6 (a linha padrão nunca exercitou a
+ligação de resposta entre os dois lados):
+
+- **A comunidade de um comentário é a do post
+  pai.** No produto, o comentário mora na
+  comunidade do post — a criação local já copia o
+  campo, e a listagem por comunidade o enxerga. O
+  stub do Lemmy passa a derivar a comunidade do
+  comentário da do post de que ele é resposta
+  quando o registro não a carrega (é o caso do
+  comentário que nasce no test server), na
+  listagem por comunidade e na vista do
+  comentário.
+- **A resposta grava a referência canônica do
+  alvo.** O `inReplyTo` do protocolo é o id do
+  objeto respondido; na rede falsa, a resposta
+  passa a gravar a referência que a meta do alvo
+  carrega (a canônica dele), não uma URL
+  sintetizada pelo stub de quem responde. Sem
+  isso, o comentário da alice nascia ligado a um
+  endereço que não é o do post da bia, e o SUT o
+  pendurava num post inexistente.
+- **A busca do test server resolve pela
+  referência canônica, qualquer a forma.** O
+  resolve do GoToSocial busca o objeto pelo id
+  canônico dele — inclusive a referência do
+  produto de origem (a do comentário do Lemmy é
+  `https://tested.local/comment/<id>`), não só a
+  forma da rede falsa. O stub do GtS passa a
+  resolver a busca pela referência gravada do
+  item, com a forma da rede como repouso pros
+  itens sem referência própria. Sem isso, a
+  resposta da bia era invisível à confirmação
+  por referência do test server.
+- **O item de fora ganha um id local numérico.**
+  Os ids do Lemmy são inteiros locais: o que a
+  instância ingere ganha um número dela, e é por
+  ele que a API o endereça (a referência canônica
+  segue sendo o `ap_id`). O stub do Lemmy passa a
+  apresentar o item de fora — cujo id na rede
+  falsa é o da instância de origem — por um
+  número local estável, alocado do contador
+  compartilhado e lembrado, com a tradução de
+  volta em cada operação que recebe id. Sem
+  isso, a vista do comentário remoto nem se
+  monta (o id de fora não é número) e o voto e a
+  resposta sobre ele não têm endereço.
+
+**A régua declarada**: offline (drivers reais
+sobre os stubs) e na rodada viva, a trilha fecha
+**11 passam / 0 falham / 0 não suportados**,
+saída 0. Quem decide offline é a suíte
+(`tests/runner.sh`, a configuração da trilha); a
+rodada viva das duas linhas é a do #126, em
+veículo próprio, depois deste filho.
+
 ## Pendências (fora deste ticket)
 
-- **Filho C (#132)**: a coreografia própria do
-  Lemmy — a trilha de grupo do desenho do #10 (a
-  comunidade como distribuidora), desenhada pra
-  passar inteira, ao lado desta linha padrão.
+- **Filho C (#132)**: entregue neste ciclo — o
+  desenho acima e o suporte no executor. Resta a
+  rodada viva.
 - **A rodada viva** GtS × Lemmy 0.19.22, em veículo próprio
   no tulipa-infra, depois dos dois filhos: é nela que o R2,
   o R3 e o R9 se medem, e que os tetos do R6 saem da
