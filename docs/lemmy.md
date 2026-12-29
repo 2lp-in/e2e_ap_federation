@@ -1021,6 +1021,16 @@ inteiro e o driver, contra as structs da tag:
   pelo harness ou pelo driver. **A chamada do site
   era a única instância da classe.**
 
+**Entrega (#136)**: o conserto acima está no
+provisionamento e no stub, provado pela suíte com a
+guarda nos dois sentidos e pela mutação 3/3 (a
+chamada de volta ao POST parcial, um campo fora da
+projeção, o stub sem a recusa — o registro mora no
+cabeçalho de `tests/provisionar-lemmy.sh`). A prova
+ao vivo é a rodada do #126 redespachada: é nela que
+a afirmação do R1 atravessada pelo PUT se mede
+contra o produto, junto do R2 e do R3.
+
 ## Pendências (fora deste ticket)
 
 - **Filho C (#132)**: entregue neste ciclo — o
