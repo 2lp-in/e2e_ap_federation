@@ -73,6 +73,30 @@
 #       sempre) — é por ele que a prova planta um
 #       segredo da rodada no log colhido e afirma a
 #       varredura do pacote parcial.
+#   docker compose exec -T db psql ... (só na
+#     composição do Lemmy, despacho pelo compose,
+#     ticket #141) → o psql do provisionamento: o
+#     UPDATE local_site SET federation_signed_fetch
+#     = true, a virada da terceira chave do R1 no
+#     estado persistido do site — nesta versão ela
+#     não tem setter de API nem de config (medido na
+#     fonte da tag). Aplica no arquivo site do mundo
+#     do stub do Lemmy (E2E_LEMMY_STUB_DIR), registra
+#     `seq exec db psql federation_signed_fetch=true`
+#     e responde UPDATE 1. Com o knob
+#     E2E_LEMMY_STUB_ASSINACAO_TRAVADA=1, responde
+#     UPDATE 1 SEM aplicar — a deriva que a leitura
+#     de volta do provisionamento existe pra pegar
+#     (a filosofia do SITE_TRAVADO do stub da API).
+#     E a LEITURA DA PARTIDA do backend do Lemmy: no
+#     up da composição dele e no restart do serviço
+#     lemmy, o stub grava no mundo o site-boot — o
+#     federation_signed_fetch com que o backend
+#     NASCEU (a config de federação do produto é
+#     montada na partida, src/lib.rs da tag): é ele,
+#     não o estado cru, que o stub da API consulta
+#     pra decidir se o fetch de resolução sai
+#     assinado.
 #   A sequência das chamadas estruturais (up, exec create,
 #   restart, down) é registrada em
 #   E2E_GTS_STUB_REDE/docker.log como linhas `seq ...`:
@@ -321,6 +345,34 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+lemmy_registra_boot() {
+  # lemmy_registra_boot: a leitura da partida do
+  # backend do Lemmy (ticket #141) — a config de
+  # federação do produto é montada na partida
+  # (src/lib.rs da tag lê o estado persistido do
+  # site), então o que governa o fetch assinado é o
+  # valor com que o backend NASCEU, não o estado
+  # cru. Nas invocações da composição do Lemmy (o
+  # despacho é o do arquivo do compose, como o da
+  # sonda do ticket #37), grava no mundo do stub
+  # dele (site-boot) o federation_signed_fetch
+  # corrente do estado. Chamado do up (o boot
+  # fresco lê o estado) e do restart do backend.
+  [ -n "${E2E_LEMMY_STUB_DIR:-}" ] || return 0
+  [ -n "$ARQ_COMPOSE" ] || return 0
+  case $ARQ_COMPOSE in
+    "$E2E_LEMMY_STUB_DIR"/*) ;;
+    *) return 0 ;;
+  esac
+  local v=""
+  if [ -f "$E2E_LEMMY_STUB_DIR/site" ]; then
+    v=$(sed -n 's/^federation_signed_fetch=//p' \
+      "$E2E_LEMMY_STUB_DIR/site" | head -n 1)
+  fi
+  printf 'federation_signed_fetch=%s\n' "${v:-false}" \
+    >"$E2E_LEMMY_STUB_DIR/site-boot"
+}
 
 case "${1:-}" in
   run)
@@ -865,6 +917,10 @@ case "${1:-}" in
       printf 'seq up bancada=ausente\n' >>"$REDE/docker.log"
     fi
     printf 'seq up\n' >>"$REDE/docker.log"
+    # a partida do backend do Lemmy lê o estado
+    # persistido do site (ticket #141): o boot
+    # registra a leitura no mundo dele
+    lemmy_registra_boot
     # `up -d` com o daemon já no ar é no-op no compose
     # real (não reinicia contêiner de pé): a sujeira de
     # cache SOBREVIVE a ele. Só o boot fresco — daemon
@@ -920,6 +976,12 @@ case "${1:-}" in
       esac
     done
     printf 'seq restart %s\n' "${1:-}" >>"$REDE/docker.log"
+    # o restart DO BACKEND DO LEMMY relê o estado
+    # persistido do site na nova partida (ticket
+    # #141): a leitura fica registrada no mundo dele
+    if [ "${1:-}" = "lemmy" ]; then
+      lemmy_registra_boot
+    fi
     # só o restart DO GOTOSOCIAL relê o banco: a vista do
     # daemon volta a enxergar o que a CLI gravou por fora
     # dele (ticket #27). Restart de outro serviço (o
@@ -1174,8 +1236,79 @@ FIM_ENV
           ;;
       esac
     fi
+    if [ "$servico" = "db" ]; then
+      # exec no banco da composição do Lemmy (ticket
+      # #141): o psql do provisionamento — a virada
+      # da terceira chave do R1 no estado persistido
+      # do site (UPDATE local_site SET
+      # federation_signed_fetch = true), que nesta
+      # versão não tem setter de API nem de config
+      # (medido na fonte da tag). O despacho é o da
+      # composição (como o da sonda, ticket #37):
+      # fora da composição do Lemmy, exec em db não
+      # é simulado.
+      case $ARQ_COMPOSE in
+        "${E2E_LEMMY_STUB_DIR:-/sem-dir-lemmy}"/*) ;;
+        *)
+          printf 'stub docker: exec no db fora da composição do Lemmy não é simulado (compose: %s)\n' \
+            "$ARQ_COMPOSE" >&2
+          exit 1
+          ;;
+      esac
+      if [ "${1:-}" != "psql" ]; then
+        printf 'stub docker: exec no db só simula o psql (veio: %s)\n' \
+          "${1:-}" >&2
+        exit 1
+      fi
+      shift
+      # os argumentos do psql: as flags com valor
+      # pulam dois, as sem valor pulam um, e o SQL é
+      # o argumento solto (o do -c, na forma da
+      # chamada do provisionamento)
+      sql=""
+      while [ $# -gt 0 ]; do
+        case $1 in
+          -U | -d | -h | -p) shift 2 ;;
+          -*) shift ;;
+          *)
+            sql=$1
+            shift
+            ;;
+        esac
+      done
+      sql_norm=$(printf '%s' "$sql" \
+        | tr -s '[:space:]' ' ' | tr 'a-z' 'A-Z')
+      case $sql_norm in
+        *"UPDATE LOCAL_SITE SET FEDERATION_SIGNED_FETCH = TRUE"*)
+          if [ "${E2E_LEMMY_STUB_ASSINACAO_TRAVADA:-}" \
+            != "1" ]; then
+            # aplica no estado do mundo do stub (o
+            # arquivo site, na forma chave=valor dele)
+            touch "$E2E_LEMMY_STUB_DIR/site"
+            if grep -q '^federation_signed_fetch=' \
+              "$E2E_LEMMY_STUB_DIR/site"; then
+              sed -i \
+                's|^federation_signed_fetch=.*|federation_signed_fetch=true|' \
+                "$E2E_LEMMY_STUB_DIR/site"
+            else
+              printf 'federation_signed_fetch=true\n' \
+                >>"$E2E_LEMMY_STUB_DIR/site"
+            fi
+          fi
+          printf 'seq exec db psql federation_signed_fetch=true\n' \
+            >>"$REDE/docker.log"
+          printf 'UPDATE 1\n'
+          exit 0
+          ;;
+        *)
+          printf 'stub docker: psql não simulado: %s\n' \
+            "$sql" >&2
+          exit 1
+          ;;
+      esac
+    fi
     if [ "$servico" != "gotosocial" ]; then
-      printf 'stub docker: exec só nos serviços gotosocial, trama e archelon (veio: %s)\n' \
+      printf 'stub docker: exec só nos serviços gotosocial, trama, archelon e db/lemmy (veio: %s)\n' \
         "$servico" >&2
       exit 1
     fi

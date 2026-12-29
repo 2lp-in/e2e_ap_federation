@@ -116,7 +116,14 @@ printf 'username=carol\ndomain=probe.local\nlocked=false\n' \
   printf 'registration_mode=Open\n'
   printf 'captcha_enabled=false\n'
   printf 'require_email_verification=false\n'
+  printf 'federation_signed_fetch=true\n'
 } >"$TMP/mundo/site"
+# e a partida vigente desse mundo provisionado: a
+# terceira chave lida na partida (o site-boot do
+# ticket #141) — é ela que o stub consulta pro
+# fetch de resolução sair assinado
+printf 'federation_signed_fetch=true\n' \
+  >"$TMP/mundo/site-boot"
 
 texto_corpus() {
   # texto_corpus <id>: o texto do item com o

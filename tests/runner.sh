@@ -2607,8 +2607,14 @@ printf '1\n' >"$T20/rede/contador"
 # Lemmy mora na rede compartilhada)
 printf 'id=1\nname=bancada\ntitle=Bancada\nposting_restricted_to_mods=false\n' \
   >"$T20/rede/comunidade"
-printf 'federation_enabled=true\nregistration_mode=Open\ncaptcha_enabled=false\nrequire_email_verification=false\n' \
+printf 'federation_enabled=true\nregistration_mode=Open\ncaptcha_enabled=false\nrequire_email_verification=false\nfederation_signed_fetch=true\n' \
   >"$T20/rede/site"
+# a partida vigente desse mundo provisionado (a
+# terceira chave do R1, ticket #141): o site-boot
+# que o provisionamento deixaria — a partida que
+# leu a chave ligada
+printf 'federation_signed_fetch=true\n' \
+  >"$T20/rede/site-boot"
 # o .env do harness do lemmy, como o
 # provisionamento o deixaria: a linha pinada e o
 # token da bia (a varredura do pacote o lê daqui)

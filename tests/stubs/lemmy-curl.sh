@@ -77,6 +77,36 @@
 #   stubs): é por ele que o lado falso resolve o
 #   post pelo nome do corpus.
 #
+#   A TERCEIRA CHAVE DO R1 (ticket #141): o
+#   federation_signed_fetch — o estado do site que
+#   diz se o fetch de saída sai ASSINADO. A fonte da
+#   tag mediu: a crate activitypub_federation
+#   pinada (0.5.12) assina o fetch (a desreferência
+#   e o WebFinger, pela mesma função) se a config
+#   carrega o ator de assinatura, e o Lemmy o liga
+#   NA PARTIDA com o ator do site quando o estado o
+#   diz (src/lib.rs). A chave nasce FALSE (a
+#   migração apub-signed-fetch: DEFAULT FALSE; a
+#   criação do site não a liga) e NÃO tem setter de
+#   API nem de config nesta versão: o EditSite nem
+#   tem o campo (mandá-lo no corpo é ignorado em
+#   silêncio — este stub o ignora igual), e a
+#   leitura mora no GET /api/v3/site. Neste mundo:
+#   o site_json lê a chave do ESTADO (o arquivo
+#   site; nasce false — até este ticket o stub a
+#   fixava em true, presunção embutida); a virada é
+#   pelo banco (o exec do psql no stub do docker)
+#   seguida de restart; e quem governa o fetch é a
+#   leitura DA PARTIDA (o arquivo site-boot, que o
+#   stub do docker grava no up e no restart do
+#   backend com o valor do estado naquela hora).
+#   Sem o fetch assinado vigente, resolver um ATOR
+#   REMOTO morre couldnt_find_object: é a forma
+#   exata da tentativa 4 da rodada viva (o fetch
+#   sem assinatura morre no Authorized Fetch da
+#   contraparte, HTTP 401, e o produto tenta
+#   parsear o corpo do 401 como objeto e falha).
+#
 #   A FRONTEIRA MEDIDA do produto, neste stub: o
 #   resolve_object resolve o que tem contexto de
 #   comunidade (post da comunidade, comentário
@@ -360,6 +390,23 @@ site_grava() {
   fi
 }
 
+site_boot_campo() {
+  # site_boot_campo <campo> <padrao>: o estado com
+  # que o backend DESTE mundo nasceu na última
+  # partida (o arquivo site-boot, gravado pelo stub
+  # do docker no up e no restart do backend). A
+  # config de federação do produto é montada na
+  # partida (src/lib.rs da tag): é esta leitura,
+  # não o estado cru, que governa o comportamento
+  # do fetch — gravar a chave sem reiniciar não
+  # assina nada (ticket #141).
+  local v=""
+  if [ -f "$DIR/site-boot" ]; then
+    v=$(sed -n "s/^$1=//p" "$DIR/site-boot" | head -n 1)
+  fi
+  printf '%s\n' "${v:-$2}"
+}
+
 site_json() {
   # site_json: o GetSiteResponse — site_view com o
   # local_site do estado, e o my_user de quem chama
@@ -379,6 +426,7 @@ site_json() {
     --arg ator "https://$DOMINIO/" \
     --arg rm "$(site_campo registration_mode RequireApplication)" \
     --argjson fed "$(site_campo federation_enabled false)" \
+    --argjson fsf "$(site_campo federation_signed_fetch false)" \
     --argjson cap "$(site_campo captcha_enabled false)" \
     --argjson email "$(site_campo require_email_verification false)" \
     --argjson meu "$meu" \
@@ -403,7 +451,7 @@ site_json() {
          captcha_difficulty: "medium",
          published: "2026-12-28T00:00:00Z", updated: null,
          registration_mode: $rm, reports_email_admins: false,
-         federation_signed_fetch: true,
+         federation_signed_fetch: $fsf,
          default_post_listing_mode: "List",
          default_sort_type: "Active"},
        local_site_rate_limit: {id: 1, local_site_id: 1,
@@ -874,7 +922,13 @@ case "$METODO $CAMINHO" in
     # campos PRESENTES do formulário (campo ausente
     # é None = sem mudança) e grava o corpo recebido
     # no mundo (editsite-corpo) — é dele que a suíte
-    # afirma o objeto completo do #136
+    # afirma o objeto completo do #136. O
+    # federation_signed_fetch NÃO é campo do
+    # formulário (a struct da tag não o tem, ticket
+    # #141): um corpo que o carregue o vê ignorado
+    # aqui, como a desserialização do produto o
+    # ignora — ele não é aplicado abaixo, de
+    # propósito.
     exige_quem
     eh_admin "$QUEM" \
       || erro_json 401 couldnt_find_person \
@@ -1336,6 +1390,25 @@ case "$METODO $CAMINHO" in
         ;;
     esac
     if [ -n "$alvo" ]; then
+      # resolver um ator REMOTO é fetch de federação
+      # deste lado: sem o fetch assinado VIGENTE NA
+      # PARTIDA (a terceira chave do R1, ticket
+      # #141), ele sai sem assinatura e morre no
+      # Authorized Fetch da contraparte — o produto
+      # recebe o 401, tenta parsear o corpo como
+      # objeto e a resolução responde
+      # couldnt_find_object (a forma exata da
+      # tentativa 4 da rodada viva). Ator LOCAL não
+      # é fetch: mora no banco deste mundo e resolve
+      # sem portão. Quem governa é a partida
+      # (site-boot), não o estado cru: a chave
+      # gravada sem restart não assina nada.
+      if [ "${alvo##*@}" != "$DOMINIO" ] \
+        && [ "$(site_boot_campo federation_signed_fetch false)" \
+          != "true" ]; then
+        erro_json 404 couldnt_find_object \
+          "couldnt_find_object"
+      fi
       conta_arquivo "$alvo" >/dev/null \
         || erro_json 404 couldnt_find_object \
           "couldnt_find_object"

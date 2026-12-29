@@ -74,7 +74,13 @@ roda() {
     printf 'registration_mode=Open\n'
     printf 'captcha_enabled=false\n'
     printf 'require_email_verification=false\n'
+    printf 'federation_signed_fetch=true\n'
   } >"$tmp/rede/site"
+  # a partida vigente desse mundo provisionado (a
+  # terceira chave do R1, ticket #141): o fetch de
+  # resolução sai assinado porque a partida o leu
+  printf 'federation_signed_fetch=true\n' \
+    >"$tmp/rede/site-boot"
   # wrappers: a configuração própria de cada lado
   # do driver do Lemmy (URL, token, estado, curl
   # stub), como executáveis que a suíte recebe como

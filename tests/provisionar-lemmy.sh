@@ -65,6 +65,43 @@
 #     do #139: a afirmação de volta ao POST
 #     morre na corrida feliz, com a morte
 #     nomeada pendurada no 405.)
+#   - a TERCEIRA CHAVE DO R1 (o ticket #141): o
+#     federation_signed_fetch — sem ela, o fetch de
+#     resolução do produto sai SEM ASSINATURA e
+#     morre no Authorized Fetch da contraparte (o
+#     HTTP 401 da tentativa 4 da rodada viva). A
+#     fonte da tag decidiu o desfecho: o fetcher da
+#     crate pinada assina quando a config carrega o
+#     ator de assinatura, o Lemmy o liga na partida
+#     com o ATOR DO SITE quando o estado do site o
+#     diz, a chave nasce false e NÃO há setter de
+#     API nem de config nesta versão (o EditSite
+#     nem tem o campo). O provisionamento a grava
+#     no estado persistido, no banco da própria
+#     composição (o exec do psql), REINICIA o
+#     backend (a config de federação nasce na
+#     partida) e a LÊ DE VOLTA pelo /api/v3/site.
+#     A suíte pina: a ordem no log (o exec do
+#     UPDATE antes do restart do backend); o mundo
+#     ao fim com a chave true no ESTADO e na
+#     PARTIDA; a deriva do knob
+#     E2E_LEMMY_STUB_ASSINACAO_TRAVADA (a gravação
+#     responde sucesso sem colar) morrendo
+#     ERR_PROVISIONAMENTO_FEDERACAO na leitura de
+#     volta — no contexto SOLO, onde a afirmação
+#     nem roda: a morte é da leitura, não da
+#     resolução; a idempotência (a segunda corrida
+#     não grava nem reinicia de novo); e as guardas
+#     diretas contra o stub: o site NASCE com a
+#     chave false (o padrão medido da migração); o
+#     campo no corpo do EditSite NÃO a vira (não é
+#     campo do formulário — seria ignorado em
+#     silêncio no produto); e a resolução do ator
+#     remoto sem o fetch assinado vigente morre
+#     couldnt_find_object (a forma da tentativa 4),
+#     com o estado gravado SEM a partida também
+#     morre (quem governa é a partida), e resolve
+#     com ele vigente.
 #   - a COMUNIDADE RESTRITA morre nomeada: com o
 #     knob COMUNIDADE_RESTRITA, ela nasce
 #     posting_restricted_to_mods=true e a leitura
@@ -487,6 +524,29 @@ else
   falha "o mundo ao fim da corrida feliz diverge"
 fi
 
+# a terceira chave do R1 ao fim da corrida feliz
+# (o ticket #141): gravada no ESTADO e vigente na
+# PARTIDA — sem a partida, o estado sozinho não
+# assina nada
+if grep -q '^federation_signed_fetch=true$' "$HARNESS/site" \
+  && grep -q '^federation_signed_fetch=true$' "$HARNESS/site-boot"; then
+  ok "a terceira chave do R1: federation_signed_fetch=true no estado e na partida (o fetch de resolução sai assinado)"
+else
+  falha "a terceira chave do R1 diverge (estado: $(grep '^federation_signed_fetch=' "$HARNESS/site" 2>/dev/null || printf 'ausente'); partida: $(cat "$HARNESS/site-boot" 2>/dev/null || printf 'ausente'))"
+fi
+
+# a ordem da terceira chave no log do docker: o
+# UPDATE no banco ANTES do restart do backend (a
+# partida que lê o estado novo é a do restart)
+N_EXEC_SQL=$(linha "$LOG" '^seq exec db psql')
+N_RESTART_LEM=$(linha "$LOG" '^seq restart lemmy$')
+if [ "$N_EXEC_SQL" -gt 0 ] \
+  && [ "$N_RESTART_LEM" -gt "$N_EXEC_SQL" ]; then
+  ok "a ordem da terceira chave: o exec do UPDATE no banco precede o restart do backend"
+else
+  falha "a ordem da terceira chave: exec=$N_EXEC_SQL restart=$N_RESTART_LEM"
+fi
+
 # o corpo do EditSite que o stub recebeu: o objeto
 # COMPLETO do formulário (os 44 campos da struct
 # da tag), projetado do site lido — o name é o do
@@ -581,6 +641,96 @@ else
   falha "o POST na lista de posts não morreu no 405: $RESP"
 fi
 
+# a terceira chave do R1 (o ticket #141), direto
+# contra o stub, num mundo fresco com o admin
+# plantado: o nascimento da chave, o campo que não
+# é do formulário e o portão da resolução do ator
+# remoto
+read -r REDE_D HARNESS_D <<<"$(novo_mundo direta)"
+mkdir -p "$HARNESS_D/contas" "$HARNESS_D/tokens"
+printf 'username=raiz\ndomain=tested.local\nlocked=false\npapel=admin\n' \
+  >"$HARNESS_D/contas/raiz@tested.local"
+printf 'raiz@tested.local\n' >"$HARNESS_D/tokens/token-raiz"
+RESP=$(env E2E_GTS_STUB_REDE="$REDE_D" \
+  E2E_LEMMY_STUB_DIR="$HARNESS_D" \
+  bash "$STUB_CURL" -sS \
+  -w '|HTTP:%{http_code}' 'https://tested.local/api/v3/site')
+if printf '%s' "$RESP" | grep -q '|HTTP:200$' \
+  && printf '%s' "$RESP" \
+  | grep -q '"federation_signed_fetch": false'; then
+  ok "o site nasce com federation_signed_fetch=false (o padrão medido da tag: a migração apub-signed-fetch)"
+else
+  falha "o site não nasceu com a terceira chave desligada: $RESP"
+fi
+# o campo no corpo do EditSite NÃO vira a chave:
+# não é campo do formulário (a struct da tag não o
+# tem) — no produto ele seria ignorado em silêncio
+RESP=$(env E2E_GTS_STUB_REDE="$REDE_D" \
+  E2E_LEMMY_STUB_DIR="$HARNESS_D" \
+  bash "$STUB_CURL" -sS -X PUT \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer token-raiz' \
+  --data '{"name":"Bancada Lemmy","federation_signed_fetch":true}' \
+  -w '|HTTP:%{http_code}' 'https://tested.local/api/v3/site')
+RESP2=$(env E2E_GTS_STUB_REDE="$REDE_D" \
+  E2E_LEMMY_STUB_DIR="$HARNESS_D" \
+  bash "$STUB_CURL" -sS \
+  -w '|HTTP:%{http_code}' 'https://tested.local/api/v3/site')
+if printf '%s' "$RESP" | grep -q '|HTTP:200$' \
+  && printf '%s' "$RESP2" \
+  | grep -q '"federation_signed_fetch": false' \
+  && ! grep -q '^federation_signed_fetch=true$' \
+    "$HARNESS_D/site" 2>/dev/null; then
+  ok "o federation_signed_fetch no corpo do EditSite não vira a chave (não é campo do formulário: seria ignorado em silêncio no produto)"
+else
+  falha "o campo no corpo do EditSite mexeu na terceira chave: PUT=$RESP GET=$RESP2"
+fi
+# a resolução do ator remoto sem o fetch assinado
+# vigente: morre couldnt_find_object — a forma da
+# tentativa 4 (o 401 da contraparte, parseado como
+# objeto pelo produto, vira este erro nomeado)
+RESP=$(env E2E_GTS_STUB_REDE="$REDE_D" \
+  E2E_LEMMY_STUB_DIR="$HARNESS_D" \
+  bash "$STUB_CURL" -sS -X GET \
+  -H 'Authorization: Bearer token-raiz' \
+  -w '|HTTP:%{http_code}' \
+  'https://tested.local/api/v3/resolve_object?q=https%3A%2F%2Fprobe.local%2Fusers%2Falice')
+if printf '%s' "$RESP" | grep -q '|HTTP:404$' \
+  && printf '%s' "$RESP" | grep -q 'couldnt_find_object'; then
+  ok "sem o fetch assinado vigente, a resolução da alice morre couldnt_find_object (a forma da tentativa 4)"
+else
+  falha "a resolução sem o fetch assinado não morreu como a tentativa 4: $RESP"
+fi
+# o estado gravado SEM a partida não basta: quem
+# governa o fetch é a leitura da partida
+printf 'federation_signed_fetch=true\n' >>"$HARNESS_D/site"
+RESP=$(env E2E_GTS_STUB_REDE="$REDE_D" \
+  E2E_LEMMY_STUB_DIR="$HARNESS_D" \
+  bash "$STUB_CURL" -sS -X GET \
+  -H 'Authorization: Bearer token-raiz' \
+  -w '|HTTP:%{http_code}' \
+  'https://tested.local/api/v3/resolve_object?q=https%3A%2F%2Fprobe.local%2Fusers%2Falice')
+if printf '%s' "$RESP" | grep -q '|HTTP:404$' \
+  && printf '%s' "$RESP" | grep -q 'couldnt_find_object'; then
+  ok "a chave gravada sem o restart não assina: a resolução segue morrendo (quem governa é a partida)"
+else
+  falha "a chave gravada sem restart resolveu — o portão leu o estado, não a partida: $RESP"
+fi
+# com a partida vigente, a resolução atravessa
+printf 'federation_signed_fetch=true\n' >"$HARNESS_D/site-boot"
+RESP=$(env E2E_GTS_STUB_REDE="$REDE_D" \
+  E2E_LEMMY_STUB_DIR="$HARNESS_D" \
+  bash "$STUB_CURL" -sS -X GET \
+  -H 'Authorization: Bearer token-raiz' \
+  -w '|HTTP:%{http_code}' \
+  'https://tested.local/api/v3/resolve_object?q=https%3A%2F%2Fprobe.local%2Fusers%2Falice')
+if printf '%s' "$RESP" | grep -q '|HTTP:200$' \
+  && printf '%s' "$RESP" | grep -q '"person"'; then
+  ok "com o fetch assinado vigente na partida, a resolução da alice atravessa"
+else
+  falha "a resolução com o fetch assinado vigente não atravessou: $RESP"
+fi
+
 # a colheita: a raiz deste harness consta da loja
 # do par, e o restart consta do log
 LINHA2_RAIZ=$(sed -n '2p' "$HARNESS/.bancada/ca-raiz.crt")
@@ -619,6 +769,18 @@ if [ "$RC" -eq 0 ] \
   ok "a segunda corrida é idempotente: token reaproveitado, o par sem segundo restart"
 else
   falha "a segunda corrida (rc=$RC, restarts=$N_RESTARTS): $OUT2 / $(cat "$TMP/prov2.err")"
+fi
+# a idempotência da terceira chave (o ticket
+# #141): a chave já lida true não se grava nem
+# reinicia de novo — os contadores do log ficam
+# em um
+N_EXEC_SQL2=$(grep -c '^seq exec db psql' "$LOG")
+N_RESTART_LEM2=$(grep -c '^seq restart lemmy$' "$LOG")
+if [ "$N_EXEC_SQL2" = "1" ] \
+  && [ "$N_RESTART_LEM2" = "1" ]; then
+  ok "a terceira chave é idempotente: um UPDATE e um restart do backend nas duas corridas"
+else
+  falha "a terceira chave na segunda corrida: exec=$N_EXEC_SQL2 restart=$N_RESTART_LEM2 (esperado 1/1)"
 fi
 
 # ================================================================
@@ -664,6 +826,25 @@ espera_morte travado-registro ERR_PROVISIONAMENTO_REGISTRO \
 espera_morte comunidade-restrita ERR_PROVISIONAMENTO_COMUNIDADE \
   E2E_LEMMY_STUB_COMUNIDADE_RESTRITA=1
 
+# a terceira chave travada (o ticket #141): a
+# gravação no banco responde sucesso SEM colar
+# (o knob do stub do docker) — a leitura de volta
+# é quem pega. No contexto SOLO de propósito: a
+# afirmação da federação nem roda, então a morte
+# é da LEITURA da terceira chave, não da
+# resolução — sem disfarce possível
+read -r REDE_T HARNESS_T <<<"$(novo_mundo travada-assinatura)"
+OUT=$(roda_prov "$REDE_T" "$HARNESS_T" \
+  E2E_LEMMY_STUB_ASSINACAO_TRAVADA=1 \
+  2>&1 >/dev/null) && RC=0 || RC=$?
+if [ "$RC" -eq 2 ] \
+  && printf '%s' "$OUT" \
+  | grep -q '^ERR_PROVISIONAMENTO_FEDERACAO'; then
+  ok "a assinatura travada: a gravação que não cola morre ERR_PROVISIONAMENTO_FEDERACAO na leitura de volta (contexto solo: a morte é da leitura)"
+else
+  falha "a assinatura travada: rc=$RC, stderr: $OUT"
+fi
+
 # o token morto: a fragilidade nomeada, sobre o
 # mundo feliz (a conta já existe, o JWT não
 # autentica, a senha foi descartada)
@@ -707,8 +888,8 @@ if [ "$RC" -eq 2 ] \
   && printf '%s' "$OUT" \
   | grep -q '^ERR_PROVISIONAMENTO_CONFIANCA' \
   && [ "$(cat "$TMP/ca-extra.crt")" = "$COPIA_CA_EXTRA" ] \
-  && ! grep -q '^seq restart' "$REDE_F/docker.log" 2>/dev/null; then
-  ok "a forma não canônica: ERR_PROVISIONAMENTO_CONFIANCA sem append e sem restart"
+  && ! grep -q '^seq restart gotosocial$' "$REDE_F/docker.log" 2>/dev/null; then
+  ok "a forma não canônica: ERR_PROVISIONAMENTO_CONFIANCA sem append e sem restart DO PAR (o restart do próprio backend, o da terceira chave, não é o do par)"
 else
   falha "a forma não canônica: rc=$RC, stderr: $OUT"
 fi
