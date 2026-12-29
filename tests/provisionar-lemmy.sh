@@ -138,6 +138,24 @@
 #     garante_modo idêntica à do harness do
 #     archelon (a régua do ticket #24 é uma só).
 #
+# A mutação da ph7 do #136 (manual, sobre o
+# servidores/lemmy/provisionar.sh e o stub do
+# lemmy): 3/3 mortos — a chamada do site de volta
+# ao POST parcial de duas chaves (12 falhas: o
+# provisionamento morre ERR_PROVISIONAMENTO_
+# FEDERACAO no HTTP 400 medido, missing field
+# `name` at line 1 column 54, a assinatura exata
+# do vermelho da ph4); um campo fora da projeção
+# do corpo de edição (o description removido: 1
+# falha — a afirmação de completude nomeia o
+# campo que falta); e o stub sem a recusa do POST
+# parcial (1 falha — a forma antiga deixa de
+# morrer no 400 medido e cai noutro erro: o caso
+# negativo é quem morre). Controle verde: esta
+# suíte verde e a regressão completa das 25
+# suítes verde (o runner com 373 verificações e
+# 0 falhas).
+#
 # Uso: tests/provisionar-lemmy.sh (exit 0 = ok).
 set -u
 
