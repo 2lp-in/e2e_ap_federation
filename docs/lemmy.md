@@ -1141,6 +1141,22 @@ que a `afirma_federacao` inteira — EditSite **e**
 resolução — se mede contra o produto, junto do R2 e
 do R3.
 
+**Validação do ciclo (#139)**: suítes do Lemmy verdes
+por execução direta (provisionamento 36/0, driver
+33/0, `lemmy.sh` verde nas 3 rodadas); mutação manual
+**3/3 mortos** — o `resolve_ref` de volta ao POST (a
+fronteira perde o `couldnt_find_object`), a afirmação
+de volta ao POST (a corrida feliz e a idempotente
+morrem no 405 medido) e o stub sem o `resolve_object`
+na camada de 405 (a guarda direta morre nas duas
+suítes) — com a regressão completa das **25 suítes
+verde** como controle; auditoria local 33/35, só as
+falhas conhecidas do ambiente. Registro de guarda: o
+ciclo usou `--force` uma única vez, no commit da ph5,
+sob autorização nomeada da Lumen (2026-12-29), pela
+causa do cccp#267 — o registro da ph4 inclui o stub
+como suíte e ele sozinho falha por construção.
+
 ## Pendências (fora deste ticket)
 
 - **Filho C (#132)**: entregue neste ciclo — o
