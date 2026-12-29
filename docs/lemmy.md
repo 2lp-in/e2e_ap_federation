@@ -1031,6 +1031,116 @@ ao vivo é a rodada do #126 redespachada: é nela que
 a afirmação do R1 atravessada pelo PUT se mede
 contra o produto, junto do R2 e do R3.
 
+## A correção do resolve_object (ticket #139)
+
+A tentativa 3 da rodada viva (veículo tulipa-infra#707,
+laudo 31968) atravessou o R1 ao vivo — o EditSite do
+#136 leu de volta `federation_enabled=true,
+registration_mode=Open` — e abortou **um passo depois**,
+nas duas linhas: a `afirma_federacao` chama
+`POST /api/v3/resolve_object` com `{q: <a URL da alice>}`
+e o produto respondeu **HTTP 405**. O stub aceitava o
+POST: presunção de **método**, a mesma família das
+tentativas anteriores (a 1 foi corpo, a do #136 foi
+método+corpo da chamada do site).
+
+### A causa, conferida na fonte da tag
+
+A tabela de rotas da tag 0.19.22
+(`src/api_routes_http.rs`) registra o recurso assim:
+
+```rust
+web::resource("/resolve_object")
+  .route(web::get().to(resolve_object))
+```
+
+**Só GET.** O handler (`lemmy_apub::api::resolve_object`)
+lê o `ResolveObject {q}` da **query** — não há corpo.
+Um POST sobre um recurso que só registra GET é 405
+no actix, antes de qualquer handler: é a assinatura
+medida ao vivo. A forma certa é
+`GET /api/v3/resolve_object?q=<a referência>`, com o
+`q` codificado na query (o `@uri` do jq, o padrão dos
+drivers da casa pros parâmetros de busca).
+
+### O conserto
+
+- **As três chamadas viram GET com `q` na query**:
+  a `afirma_federacao` do provisionamento (a URL do
+  ator da alice, com o JWT da bia — o GET o carrega
+  igual) e as duas do driver (`resolve_ref` e a sonda
+  de recebimento por referência), que passam a montar
+  o caminho com o `q` codificado por `@uri`.
+- **O stub** alinha à superfície medida em duas
+  camadas:
+  - o handler do `resolve_object` passa a ser o do
+    **GET**, lendo o `q` da query e decodificando os
+    `%XX` que a codificação produz (`%3A`, `%2F`,
+    `%40` — a forma das stubs irmãs), com a mesma
+    lógica de resolução de hoje;
+  - nasce a **resposta 405 ao método errado nas
+    rotas modeladas**: caminho que o stub modela com
+    outro método responde 405 (o corpo vazio do
+    actix), em vez de cair no «chamada não modelada».
+    É a guarda que fecha a classe inteira, não só
+    esta rota: qualquer chamada futura com o método
+    presumido errado morre nomeada na suíte, não ao
+    vivo.
+- **As suítes** ganham a guarda nos dois sentidos:
+  o POST no `resolve_object` morre no 405 medido; o
+  GET com o `q` codificado resolve como antes (a
+  afirmação da federação no provisionamento e a
+  fronteira `couldnt_find_object` do driver seguem
+  provadas sobre a forma nova).
+
+### A varredura de método — e o que a do #136 não viu
+
+A varredura do #136 conferiu **corpos**: a classe era
+«campo obrigatório ausente do formulário», e cada
+chamada foi julgada contra a struct que o endpoint
+desserializa. Do `resolve_object`, ela registrou:
+«`{q}`, o único campo, vai. Fora da classe.» — verdade
+sobre o corpo, e cega sobre o método: como a chamada
+carrega corpo, o POST foi presumido junto, e nenhuma
+linha daquela varredura confrontou **método × caminho**
+com a tabela de rotas. A lição fecha neste ciclo: corpo
+confere-se contra a struct, **método confere-se contra
+a tabela de rotas** — são duas superfícies distintas da
+mesma fonte.
+
+Varridas **todas** as chamadas do harness e do driver
+contra a tabela de rotas da tag (`src/api_routes_http.rs`;
+o upload confere contra `crates/routes/src/images.rs`):
+
+| Chamada | Na tabela | Chamada | Na tabela |
+|---|---|---|---|
+| GET `/site` | GET ✓ | POST `/post` | POST ✓ |
+| PUT `/site` (EditSite) | PUT ✓ | GET `/post` | GET ✓ |
+| POST `/site` (CreateSite, só no stub) | POST ✓ | GET `/post/list` | GET ✓ |
+| POST `/user/login` | POST ✓ | POST `/post/like` | POST ✓ |
+| POST `/user/register` | POST ✓ | POST `/post/delete` | POST ✓ |
+| GET `/user` | GET ✓ | POST `/comment` | POST ✓ |
+| POST `/user/block` | POST ✓ | GET `/comment` | GET ✓ |
+| POST `/community` | POST ✓ | GET `/comment/list` | GET ✓ |
+| GET `/community` | GET ✓ | POST `/comment/like` | POST ✓ |
+| POST `/image/upload` | POST ✓ | POST `/comment/delete` | POST ✓ |
+| **POST `/resolve_object` (×3)** | **só GET ✗** | | |
+
+**O `resolve_object` era a única instância da classe**
+— nas três cópias da mesma presunção (provisionamento
+e driver ×2). Com o conserto e a guarda do 405 no
+stub, a classe fecha: método errado em rota modelada
+não passa mais pela suíte.
+
+**Entrega (#139)**: o conserto acima no provisionamento,
+no driver e no stub, provado pelas suítes com a guarda
+nos dois sentidos e pela mutação no ponto (o registro
+mora nos cabeçalhos das suítes). A prova ao vivo é a
+rodada do #126 redespachada no veículo #707: é nela
+que a `afirma_federacao` inteira — EditSite **e**
+resolução — se mede contra o produto, junto do R2 e
+do R3.
+
 ## Pendências (fora deste ticket)
 
 - **Filho C (#132)**: entregue neste ciclo — o
