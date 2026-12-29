@@ -102,6 +102,10 @@ aqui e no desenho que as consome:
   também são do site, não do arquivo. Segunda correção ao
   mapa — a chave nasce contra a bancada do mesmo jeito (o
   R1), mas a alavanca é a API de admin, não o `config.hjson`.
+  (E a alavanca tem método: a edição é o `PUT /api/v3/site`;
+  o `POST` da mesma rota é o CreateSite — medido na
+  tentativa 1 da rodada viva e corrigido no ticket #136,
+  § «A correção da chamada do site».)
 - **`local_site.rs`**: o `LocalSite` carrega, legíveis de uma
   vez, `registration_mode` (enum `Open`/`Closed`/
   `RequireApplication`), `federation_enabled`,
@@ -341,7 +345,11 @@ presumido:
    (os outros dois muros do registro sem UI) é
    `ERR_PROVISIONAMENTO_REGISTRO`. Corrigir sem ler de volta
    é presumir — a classe de defeito que esta bancada mais
-   paga.
+   paga. (A forma da chamada de correção é a do § «A
+   correção da chamada do site»: o EditSite é o
+   `PUT /api/v3/site` com o objeto completo do formulário
+   projetado do site lido — o `POST` desta rota é o
+   CreateSite. Correção do ticket #136.)
 9. **A comunidade fixa da rodada**: `bancada@tested.local`,
    criada pelo admin (`POST /api/v3/community`) se a leitura
    por nome a não achar, e **lida de volta**: ela tem que
@@ -902,6 +910,116 @@ saída 0. Quem decide offline é a suíte
 (`tests/runner.sh`, a configuração da trilha); a
 rodada viva das duas linhas é a do #126, em
 veículo próprio, depois deste filho.
+
+## A correção da chamada do site (ticket #136)
+
+A tentativa 1 da rodada viva (veículo tulipa-infra#707,
+laudo 31657) abortou as duas linhas no provisionamento,
+antes do passo 0: a afirmação do R1 chamava
+`POST /api/v3/site` só com `{federation_enabled,
+registration_mode}` e o produto respondeu HTTP 400 —
+`{"error":"unknown","message":"Json deserialize error:
+missing field \`name\` at line 1 column 54"}` (a forma
+exata está no pacote da tentativa, arquivado no #126).
+O stub do filho A aceitava o payload parcial:
+reproduzia a presunção do desenho, não a superfície
+medida — o padrão que esta bancada mais paga.
+
+### A causa, refinada na fonte da tag
+
+O desenho do filho A presumiu `POST /api/v3/site` =
+EditSite. A tabela de rotas da tag 0.19.22
+(`src/api_routes_http.rs`) diz outra coisa:
+
+- `GET /api/v3/site` → GetSite;
+- `POST /api/v3/site` → **CreateSite**;
+- `PUT /api/v3/site` → **EditSite**.
+
+O 400 medido é a desserialização do **CreateSite**
+(`crates/api_common/src/site.rs`): o primeiro campo
+dele é `name: String` — obrigatório, não é `Option` —
+e o corpo parcial não o trazia. A regra de
+desserialização destas structs, medida na mesma
+rodada: campo `Option` ausente entra como `None` (o
+login da tentativa 1 entrou sem `totp_2fa_token`);
+campo obrigatório ausente é `missing field` nomeado,
+na ordem da struct, com a coluna no fim do corpo. E
+mesmo com `name`, o POST cairia na validação do
+CreateSite: o site deste mundo já nasce `site_setup`
+do bloco `setup`, e criar de novo é
+`site_already_exists`
+(`crates/api_crud/src/site/create.rs`). O defeito era
+de **método e de corpo**: a edição mora no PUT, e o
+corpo dela é o objeto completo do EditSite projetado
+do site lido.
+
+### O conserto
+
+- **O provisionamento** monta o corpo do EditSite
+  projetando o objeto lido no `GET /api/v3/site`
+  corrente: os campos do formulário (os 44 da struct
+  da tag) tirados de onde a leitura os expõe — `name`,
+  `sidebar`, `description`, `icon` e `banner` do
+  `site_view.site`; os de estado do
+  `site_view.local_site`; os `rate_limit_*` do
+  `site_view.local_site_rate_limit`; o
+  `discussion_languages` da resposta. Os que a leitura
+  não expõe na forma do formulário
+  (`allowed_instances`, `blocked_instances`,
+  `blocked_urls`, `taglines`) vão **presentes como
+  `null`** — no formulário, `null` é «sem mudança», e
+  é campo ausente que a desserialização recusa. Por
+  cima do objeto lido, as duas chaves do R1:
+  `federation_enabled: true` e
+  `registration_mode: "Open"`. A chamada é
+  `PUT /api/v3/site` com o JWT do admin; as leituras
+  de volta que afirmam as chaves seguem as mesmas.
+- **O stub** alinha à superfície medida: o
+  `POST /api/v3/site` vira o CreateSite — sem `name`,
+  o 400 medido, na forma exata do produto (`error:
+  "unknown"`, a mensagem com o campo e a coluna do
+  fim do corpo); com `name`, `site_already_exists`
+  (o site do stub nasce `site_setup`, como o real). O
+  `PUT /api/v3/site` é o EditSite: só admin, aplica os
+  campos presentes — os knobs de deriva
+  (`SITE_TRAVADO`, `REGISTRO_TRAVADO`) passam pra ele.
+- **A suíte** ganha a guarda nos dois sentidos: o
+  corpo do EditSite que o stub recebeu fica gravado
+  no mundo dele (`editsite-corpo`) e a suíte afirma o
+  objeto completo — os 44 campos presentes, o `name`
+  lido (o do bloco `setup`), as duas chaves aplicadas
+  e valores lidos carregados no corpo (não
+  constantes); e a forma antiga — o POST com o corpo
+  parcial — é exercitada contra o stub e morre no 400
+  medido, com a mensagem nomeada.
+
+### A varredura da mesma classe
+
+A classe é: corpo sem campo obrigatório do formulário
+que o endpoint desserializa. Varrido o harness
+inteiro e o driver, contra as structs da tag:
+
+- **login** (`POST /api/v3/user/login`): os
+  obrigatórios (`username_or_email`, `password`)
+  vão; o `Option` ausente é `None` — provado ao vivo
+  na tentativa 1. Fora da classe.
+- **criação da comunidade** (`POST /api/v3/community`,
+  CreateCommunity): os obrigatórios são `name` e
+  `title` — os dois vão. Fora da classe.
+- **registro da bia** (`POST /api/v3/user/register`):
+  `username`, `password` e `password_verify` vão; o
+  resto é `Option`. Fora da classe.
+- **resolve_object**: `{q}`, o único campo, vai.
+  Fora da classe.
+- **driver**: `CreatePost` (`name`, `community_id`),
+  `CreateComment` (`content`, `post_id`), os votos
+  (`post_id`/`comment_id`, `score`), o bloqueio
+  (`person_id`, `block`) e as deleções (`id`,
+  `deleted`) mandam os obrigatórios dos seus
+  formulários; e nenhum outro endpoint de edição (os
+  PUT de post, comentário e comunidade) é chamado
+  pelo harness ou pelo driver. **A chamada do site
+  era a única instância da classe.**
 
 ## Pendências (fora deste ticket)
 
