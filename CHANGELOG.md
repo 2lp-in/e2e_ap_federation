@@ -37,6 +37,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   varredura da implementação.
 
 ### Added
+- Lemmy no executor: a integração com o
+  runner (#131, filho B do #126) —
+  `E2E_SUT=lemmy` seleciona o sexto SUT no
+  `runner/rodada.sh`: o diretório do harness
+  (`E2E_LEMMY_DIRETORIO`), o provisionamento
+  chamado (a entrega de confiança ao par
+  acontece dentro do provisionamento do
+  Lemmy, molde do #106, e a colheita do
+  runner é no-op pra este SUT), o wrapper
+  `drv-b` do pacote (prefixo `E2E_LEMMY_*`,
+  token resolvido do `.env` do harness na
+  invocação), as chaves da varredura de
+  segredo do pacote (o token da bia e os
+  três segredos da instância) e o nome/versão
+  do SUT no pacote (padrão: `Lemmy` e a linha
+  pinada 0.19.22 lida do harness pela
+  `E2E_LEMMY_VERSAO`). O teto do conjunto é
+  o da classe pesada, 3072 MiB — a soma dos
+  três serviços (1792 MiB / 1,75 CPU) não
+  cabe no envelope dos leves. A linha é a
+  **padrão, sem dobrar** (decisão da Lumen no
+  #126): a adaptação-mãe é o passo 3 — a
+  alice assina a comunidade
+  `bancada@tested.local` (confirmação
+  `PASSO3_SEGUINDO_COMUNIDADE` pelo
+  `seguindo` dela), porque é a comunidade
+  quem distribui o que a bia posta; o passo 2
+  registra o não suportado nomeado **sem**
+  armar a cascata da máquina genérica (o
+  vínculo nasce no 3); o passo 7 é não
+  suportado por declaração, não por cascata;
+  e a falha declarada do passo 5 (o post
+  avulso de Person não é ingerido) é liberada
+  pros passos 8 e 9 — o único dependente dela
+  é o 6, que a herda nomeado. A régua
+  declarada da rodada viva: 6 passam / 2
+  falham (5 e 6, por desenho) / 2 não
+  suportados (2 e 7) / 1 a medir (o 9: qual
+  identidade o GoToSocial honra no anúncio do
+  P3, que sai do ator comunidade); no mundo
+  offline dos stubs, o 9 passa pelo corte
+  local do bloqueio e o placar é 7/2/2. A
+  integração corrigiu o driver do filho A
+  num ponto de contrato: o `curtidas`
+  resolvia pelo corpus o post **do par**, e a
+  SPEC-001 (§ Referências de post) manda o
+  post **próprio** nas contagens — a
+  resolução nova lê o estado e as listagens
+  da comunidade com a autoria da usuária.
+  Provas: a suíte do runner verde com 341
+  verificações (as configurações novas
+  20/21/22 — a linha padrão sobre os stubs,
+  o provisionamento real conjunto e os
+  tetos — e nenhuma regressão nas 1–19), a
+  suíte do driver verde com a verificação
+  nova da resolução própria, a suíte do
+  harness verde e mutação manual 6/6 nos
+  pontos críticos (a forma do passo 2, o alvo
+  do passo 3, a liberação do passo 5, o
+  veredito do passo 7, a resolução do driver
+  e o teto). A rodada viva é despacho
+  posterior ao merge, junto da linha da
+  coreografia do Lemmy (filho C, #132).
 - Lemmy como SUT: harness e driver (#130,
   filho A do #126) — `servidores/lemmy/` com a
   composição da 0.19.22 pinada (backend,
