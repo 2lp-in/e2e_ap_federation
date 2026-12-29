@@ -110,6 +110,7 @@ mkdir -p "$DIR/contas" "$DIR/tokens" "$DIR/arquivos" \
 SAIDA=""
 FORMATO=""
 METODO=GET
+METODO_EXPLICITO=""
 DADOS=""
 URL=""
 TOKEN_API=""
@@ -126,11 +127,15 @@ while [ $# -gt 0 ]; do
       ;;
     -X | --request)
       METODO=$2
+      METODO_EXPLICITO=1
       shift 2
       ;;
     --data | --data-raw | --data-binary | --data-ascii | -d)
       DADOS=$2
-      METODO=POST
+      # o --data só implica POST sem -X explícito
+      # (a semântica do curl de verdade; com -X
+      # PUT, o corpo vai no PUT — #136)
+      [ -n "$METODO_EXPLICITO" ] || METODO=POST
       shift 2
       ;;
     -F | --form)

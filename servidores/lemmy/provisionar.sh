@@ -637,8 +637,14 @@ printf 'admin dentro pelo login (a conta do bloco setup da config)\n'
 # como ESTADO DO SITE (o LocalSite), não como
 # config — esquecer qualquer uma nasce como rodada
 # muda ou bia presa em fila de aprovação, sem erro
-# óbvio. A correção é pelo POST /api/v3/site
-# (EditSite) com o JWT do admin, e a leitura de
+# óbvio. A correção é pelo EditSite com o JWT do
+# admin — PUT /api/v3/site com o objeto COMPLETO
+# do formulário projetado do site lido (o POST
+# desta rota é o CreateSite, cujo name é
+# obrigatório: foi ele que a tentativa 1 da
+# rodada viva mediu, HTTP 400 missing field
+# `name` — a correção do ticket #136, desenhada
+# em docs/lemmy.md) —, e a leitura de
 # volta é pelo GET /api/v3/site: federação fora de
 # true é ERR_PROVISIONAMENTO_FEDERACAO; modo fora
 # de Open, verificação de e-mail ligada ou captcha
@@ -661,13 +667,82 @@ site_local() {
     | jq -r ".site_view.local_site.$1"
 }
 
+site_corpo_edicao() {
+  # site_corpo_edicao: o corpo do EditSite — o
+  # objeto COMPLETO do formulário (os 44 campos
+  # da struct da tag, crates/api_common/src/
+  # site.rs), projetado do GET /api/v3/site
+  # corrente, com as duas chaves do R1 aplicadas
+  # por cima. Os campos saem de onde a leitura os
+  # expõe: os do site, os do local_site, os
+  # rate_limit_* do local_site_rate_limit e o
+  # discussion_languages da resposta. Os que a
+  # leitura não expõe na forma do formulário
+  # (allowed_instances, blocked_instances,
+  # blocked_urls, taglines) vão PRESENTES como
+  # null: no formulário, null é "sem mudança" —
+  # é campo ausente que a desserialização
+  # recusa (a forma medida no CreateSite, o POST
+  # desta rota, na tentativa 1: docs/lemmy.md,
+  # ticket #136). Devolve 1 sem corpo se a
+  # leitura falhar; quem chama morre nomeado.
+  api GET /api/v3/site "" "" || return 1
+  [ "$API_COD" = "200" ] || return 1
+  printf '%s' "$API_CORPO" | jq -c '
+    {name: .site_view.site.name,
+     sidebar: .site_view.site.sidebar,
+     description: .site_view.site.description,
+     icon: .site_view.site.icon,
+     banner: .site_view.site.banner,
+     enable_downvotes: .site_view.local_site.enable_downvotes,
+     enable_nsfw: .site_view.local_site.enable_nsfw,
+     community_creation_admin_only: .site_view.local_site.community_creation_admin_only,
+     require_email_verification: .site_view.local_site.require_email_verification,
+     application_question: .site_view.local_site.application_question,
+     private_instance: .site_view.local_site.private_instance,
+     default_theme: .site_view.local_site.default_theme,
+     default_post_listing_type: .site_view.local_site.default_post_listing_type,
+     default_sort_type: .site_view.local_site.default_sort_type,
+     legal_information: .site_view.local_site.legal_information,
+     application_email_admins: .site_view.local_site.application_email_admins,
+     hide_modlog_mod_names: .site_view.local_site.hide_modlog_mod_names,
+     discussion_languages: .discussion_languages,
+     slur_filter_regex: .site_view.local_site.slur_filter_regex,
+     actor_name_max_length: .site_view.local_site.actor_name_max_length,
+     rate_limit_message: .site_view.local_site_rate_limit.message,
+     rate_limit_message_per_second: .site_view.local_site_rate_limit.message_per_second,
+     rate_limit_post: .site_view.local_site_rate_limit.post,
+     rate_limit_post_per_second: .site_view.local_site_rate_limit.post_per_second,
+     rate_limit_register: .site_view.local_site_rate_limit.register,
+     rate_limit_register_per_second: .site_view.local_site_rate_limit.register_per_second,
+     rate_limit_image: .site_view.local_site_rate_limit.image,
+     rate_limit_image_per_second: .site_view.local_site_rate_limit.image_per_second,
+     rate_limit_comment: .site_view.local_site_rate_limit.comment,
+     rate_limit_comment_per_second: .site_view.local_site_rate_limit.comment_per_second,
+     rate_limit_search: .site_view.local_site_rate_limit.search,
+     rate_limit_search_per_second: .site_view.local_site_rate_limit.search_per_second,
+     federation_enabled: true,
+     federation_debug: .site_view.local_site.federation_debug,
+     captcha_enabled: .site_view.local_site.captcha_enabled,
+     captcha_difficulty: .site_view.local_site.captcha_difficulty,
+     allowed_instances: null,
+     blocked_instances: null,
+     blocked_urls: null,
+     taglines: null,
+     registration_mode: "Open",
+     reports_email_admins: .site_view.local_site.reports_email_admins,
+     content_warning: .site_view.site.content_warning,
+     default_post_listing_mode: .site_view.local_site.default_post_listing_mode}'
+}
+
 FEDERACAO=$(site_local federation_enabled)
 MODO_REGISTRO=$(site_local registration_mode)
 if [ "$FEDERACAO" != "true" ] \
   || [ "$MODO_REGISTRO" != "Open" ]; then
-  api POST /api/v3/site "$(jq -cn \
-    '{federation_enabled: true,
-      registration_mode: "Open"}')" "$TOKEN_ADMIN" \
+  CORPO_EDICAO=$(site_corpo_edicao)
+  [ -n "$CORPO_EDICAO" ] \
+    || erro ERR_PROVISIONAMENTO_FEDERACAO "o objeto do EditSite não foi montado: a leitura do site corrente falhou"
+  api PUT /api/v3/site "$CORPO_EDICAO" "$TOKEN_ADMIN" \
     || erro ERR_PROVISIONAMENTO_FEDERACAO "o EditSite falhou (transporte): as chaves do site não foram corrigidas"
   if [ "$API_COD" != "200" ]; then
     erro ERR_PROVISIONAMENTO_FEDERACAO "o EditSite devolveu HTTP $API_COD (erro do produto: ${API_ERRO:-nenhum}): $(trecho "$API_CORPO")"
