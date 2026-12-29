@@ -543,6 +543,76 @@ conta_marcas() {
   printf '%s\n' "$n"
 }
 
+comunidade_do_item() {
+  # comunidade_do_item <id>: a comunidade do
+  # item — a dele, ou a do post de que ele é
+  # comentário: no produto o comentário mora na
+  # comunidade do post, por construção (a criação
+  # local copia o campo; o comentário que nasce
+  # fora chega sem ele, e é do post pai que a
+  # comunidade dele se lê). Medido na trilha de
+  # grupo (ticket #132): sem a derivação, o
+  # comentário remoto some da listagem da
+  # comunidade que o distribui
+  local c pai
+  c=$(meta_post "$1" comunidade)
+  if [ -z "$c" ]; then
+    pai=$(id_por_ref "$(meta_post "$1" resposta_a)" || true)
+    [ -n "$pai" ] && c=$(meta_post "$pai" comunidade)
+  fi
+  printf '%s\n' "$c"
+}
+
+id_local() {
+  # id_local <id-da-rede>: o id numérico com que
+  # o produto apresenta o item nas views — os ids
+  # do Lemmy são inteiros locais: o item nascido
+  # aqui já tem o id numérico da rede; o item de
+  # fora (cujo id na rede falsa é o da instância
+  # de origem, ex. p7) ganha um número estável,
+  # alocado do contador compartilhado e lembrado
+  # em lemmy-ids/ — a referência canônica segue
+  # sendo o ap_id; o número é a forma local.
+  # Medido na trilha de grupo (ticket #132): sem
+  # ele, a view do comentário remoto quebra (o id
+  # de fora não é número) e o voto/resposta sobre
+  # ele não têm endereço
+  local id=$1 mapa n
+  case $id in
+    '' | *[!0-9]*) ;;
+    *)
+      printf '%s\n' "$id"
+      return 0
+      ;;
+  esac
+  mapa="$REDE/lemmy-ids/$id"
+  if [ -f "$mapa" ]; then
+    cat "$mapa"
+    return 0
+  fi
+  n=$(cat "$REDE/contador" 2>/dev/null || echo 100)
+  printf '%s\n' $((n + 1)) >"$REDE/contador"
+  mkdir -p "$REDE/lemmy-ids"
+  printf '%s\n' "$n" >"$mapa"
+  printf '%s\n' "$n"
+}
+
+id_da_rede() {
+  # id_da_rede <id-local>: o inverso de id_local —
+  # o id da rede por trás do número apresentado
+  # nas views; número sem mapa é ele mesmo
+  # (nasceu aqui)
+  local f
+  for f in "$REDE/lemmy-ids"/*; do
+    [ -e "$f" ] || continue
+    if [ "$(cat "$f")" = "$1" ]; then
+      basename "$f"
+      return 0
+    fi
+  done
+  printf '%s\n' "$1"
+}
+
 post_vivo() {
   # post_vivo <id>: existe e não é tombstone
   [ -f "$REDE/posts/$1.meta" ] \
@@ -601,7 +671,7 @@ post_json() {
   done
   jq -n \
     --argjson post "$(jq -n \
-      --argjson id "$id" \
+      --argjson id "$(id_local "$id")" \
       --arg name "$titulo" \
       --arg body "$texto" \
       --arg url "$url" \
@@ -658,6 +728,8 @@ comentario_json() {
   post_id=$(id_por_ref "$resp_ref" || true)
   post_titulo=""
   [ -n "$post_id" ] && post_titulo=$(meta_post "$post_id" titulo)
+  # o post pai, na view, pelo id local dele
+  post_id_local=$(id_local "${post_id:-0}")
   local up down meu_voto=null
   up=$(conta_marcas curtidas "$id")
   down=$(conta_marcas votos-negativos "$id")
@@ -670,11 +742,11 @@ comentario_json() {
   fi
   jq -n \
     --argjson comment "$(jq -n \
-      --argjson id "$id" \
+      --argjson id "$(id_local "$id")" \
       --arg content "$texto" \
       --arg ap_id "$(ref_de "$id")" \
       --argjson deleted "$apagado" \
-      --argjson post_id "${post_id:-0}" \
+      --argjson post_id "$post_id_local" \
       --arg creator_id "$(id_de_handle "$autor")" \
       '{id: $id, creator_id: $creator_id,
         post_id: $post_id, content: $content,
@@ -685,9 +757,9 @@ comentario_json() {
         distinguished: false, language_id: 0}')" \
     --argjson creator "$(person_json "$autor")" \
     --argjson post "$(jq -n \
-      --argjson id "${post_id:-0}" --arg name "$post_titulo" \
+      --argjson id "$post_id_local" --arg name "$post_titulo" \
       '{id: $id, name: $name}')" \
-    --argjson community "$(comunidade_lite_json "$(meta_post "$id" comunidade)")" \
+    --argjson community "$(comunidade_lite_json "$(comunidade_do_item "$id")")" \
     --argjson up "$up" --argjson down "$down" \
     --argjson meu "$meu_voto" \
     '{comment: $comment, creator: $creator, post: $post,
@@ -950,7 +1022,7 @@ case "$METODO $CAMINHO" in
       '{post_view: $pv}')"
     ;;
   "GET /api/v3/post")
-    id=$(param id)
+    id=$(id_da_rede "$(param id)")
     if [ -z "$id" ] || [ ! -f "$REDE/posts/$id.meta" ] \
       || [ -n "$(meta_post "$id" resposta_a)" ]; then
       erro_json 404 couldnt_find_post "couldnt_find_post"
@@ -989,7 +1061,7 @@ case "$METODO $CAMINHO" in
     ;;
   "POST /api/v3/post/like")
     exige_quem
-    id=$(corpo_campo '.post_id // ""')
+    id=$(id_da_rede "$(corpo_campo '.post_id // ""')")
     placar=$(corpo_campo '.score // ""')
     if [ -z "$id" ] || [ ! -f "$REDE/posts/$id.meta" ] \
       || [ -n "$(meta_post "$id" resposta_a)" ] \
@@ -1017,7 +1089,7 @@ case "$METODO $CAMINHO" in
     ;;
   "POST /api/v3/post/delete")
     exige_quem
-    id=$(corpo_campo '.post_id // ""')
+    id=$(id_da_rede "$(corpo_campo '.post_id // ""')")
     quer=$(corpo_campo 'if .deleted == null then "" else (.deleted | tostring) end')
     if [ -z "$id" ] || [ ! -f "$REDE/posts/$id.meta" ]; then
       erro_json 404 couldnt_find_post "couldnt_find_post"
@@ -1039,8 +1111,9 @@ case "$METODO $CAMINHO" in
   "POST /api/v3/comment")
     exige_quem
     texto=$(corpo_campo '.content // ""')
-    post_alvo=$(corpo_campo '.post_id // ""')
+    post_alvo=$(id_da_rede "$(corpo_campo '.post_id // ""')")
     pai=$(corpo_campo '.parent_id // ""')
+    [ -n "$pai" ] && pai=$(id_da_rede "$pai")
     if [ -z "$post_alvo" ] \
       || [ ! -f "$REDE/posts/$post_alvo.meta" ] \
       || [ -n "$(meta_post "$post_alvo" resposta_a)" ] \
@@ -1077,7 +1150,7 @@ case "$METODO $CAMINHO" in
       '{comment_view: $cv, recipient_ids: []}')"
     ;;
   "GET /api/v3/comment")
-    id=$(param id)
+    id=$(id_da_rede "$(param id)")
     if [ -z "$id" ] || [ ! -f "$REDE/posts/$id.meta" ] \
       || [ -z "$(meta_post "$id" resposta_a)" ]; then
       erro_json 404 couldnt_find_comment \
@@ -1091,6 +1164,8 @@ case "$METODO $CAMINHO" in
   "GET /api/v3/comment/list")
     QUEM_OPC=$(quem || true)
     post_alvo=$(param post_id)
+    [ -n "$post_alvo" ] \
+      && post_alvo=$(id_da_rede "$post_alvo")
     comunidade_alvo=$(param community_id)
     limite=$(param limit)
     limite=${limite:-10}
@@ -1106,7 +1181,7 @@ case "$METODO $CAMINHO" in
         [ "$resp" = "$(ref_de "$post_alvo")" ] || continue
       fi
       if [ -n "$comunidade_alvo" ]; then
-        [ "$(meta_post "$cid2" comunidade)" \
+        [ "$(comunidade_do_item "$cid2")" \
           = "$(comunidade_campo name "")" ] || continue
       fi
       [ -n "$QUEM_OPC" ] \
@@ -1123,7 +1198,7 @@ case "$METODO $CAMINHO" in
     ;;
   "POST /api/v3/comment/like")
     exige_quem
-    id=$(corpo_campo '.comment_id // ""')
+    id=$(id_da_rede "$(corpo_campo '.comment_id // ""')")
     placar=$(corpo_campo '.score // ""')
     if [ -z "$id" ] || [ ! -f "$REDE/posts/$id.meta" ] \
       || [ -z "$(meta_post "$id" resposta_a)" ] \
@@ -1152,7 +1227,7 @@ case "$METODO $CAMINHO" in
     ;;
   "POST /api/v3/comment/delete")
     exige_quem
-    id=$(corpo_campo '.comment_id // ""')
+    id=$(id_da_rede "$(corpo_campo '.comment_id // ""')")
     quer=$(corpo_campo 'if .deleted == null then "" else (.deleted | tostring) end')
     if [ -z "$id" ] || [ ! -f "$REDE/posts/$id.meta" ] \
       || [ -z "$(meta_post "$id" resposta_a)" ]; then

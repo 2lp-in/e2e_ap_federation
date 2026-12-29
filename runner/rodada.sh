@@ -109,6 +109,16 @@
 #                       misskey (ticket #113) ou
 #                       lemmy (ticket #131); outro
 #                       valor é ERR_BANCADA_CONFIG
+#   E2E_COREOGRAFIA     a coreografia da rodada:
+#                       padrao (a omissão — a linha
+#                       da SPEC-001 como cada frente
+#                       a instancia) ou grupo (a
+#                       trilha do Lemmy, ticket #132:
+#                       a comunidade como
+#                       distribuidora, só com
+#                       E2E_SUT=lemmy); outro valor,
+#                       ou grupo com outro SUT, é
+#                       ERR_BANCADA_CONFIG
 #   E2E_GTS_DIRETORIO / E2E_TRAMA_DIRETORIO /
 #   E2E_ARCHELON_DIRETORIO / E2E_MASTODON_DIRETORIO /
 #   E2E_PIXELFED_DIRETORIO / E2E_MISSKEY_DIRETORIO /
@@ -236,6 +246,32 @@ case $SUT in
   *)
     printf 'ERR_BANCADA_CONFIG: E2E_SUT desconhecido: %s (esperado trama, archelon, mastodon, pixelfed, misskey ou lemmy)\n' \
       "$SUT" >&2
+    exit 2
+    ;;
+esac
+
+# a coreografia selecionada (ticket #132): padrao
+# (a omissão — a linha da SPEC-001 como cada
+# frente a instancia) ou grupo (a trilha do
+# Lemmy: a comunidade como distribuidora —
+# docs/lemmy.md, seção «A coreografia do Lemmy»).
+# A trilha de grupo é do Lemmy: com outro SUT, ou
+# um valor desconhecido, é erro de configuração
+# nomeado antes de qualquer passo — a seleção
+# errada não roda a linha errada em silêncio.
+COREOGRAFIA=${E2E_COREOGRAFIA:-padrao}
+case $COREOGRAFIA in
+  padrao) ;;
+  grupo)
+    [ "$SUT" = "lemmy" ] || {
+      printf 'ERR_BANCADA_CONFIG: E2E_COREOGRAFIA=grupo é a trilha do Lemmy (E2E_SUT=lemmy); o SUT selecionado é %s\n' \
+        "$SUT" >&2
+      exit 2
+    }
+    ;;
+  *)
+    printf 'ERR_BANCADA_CONFIG: E2E_COREOGRAFIA desconhecida: %s (esperado padrao ou grupo)\n' \
+      "$COREOGRAFIA" >&2
     exit 2
     ;;
 esac
@@ -805,6 +841,11 @@ sonda_contagem() {
 ESPERA_ULTIMA=0
 REF_B_P1=""
 REF_B_R=""
+# as referências da trilha de grupo (ticket #132):
+# a resposta da alice no fio da comunidade e o
+# post de mídia da bia nela
+REF_A_R=""
+REF_B_P3=""
 
 # ----------------------------------------------------------------
 # Os passos 0–10 (a coreografia da SPEC-001)
@@ -1029,6 +1070,180 @@ passo9() {
 }
 
 # ----------------------------------------------------------------
+# A trilha de grupo (ticket #132): a coreografia
+# do Lemmy — a comunidade como distribuidora
+# ----------------------------------------------------------------
+# A segunda linha da decisão do #126: ao lado da
+# linha padrão (que não se dobra e mede a
+# divergência), a trilha escrita nos termos do
+# produto — o conteúdo mora na comunidade, a
+# comunidade distribui pros assinantes, e o fio
+# de comentários, os votos e a deleção atravessam
+# a federação (docs/lemmy.md, seção «A
+# coreografia do Lemmy»). A régua declarada é
+# passar em todas. Os passos 0, 1 e 10 são os da
+# linha padrão, sem mudança; os passos 2–9 são os
+# desta seção. Toda ação e toda observação usam
+# só operações declaradas pelo driver do filho A
+# (8 das 13): a trilha passa no portão de
+# declaração por construção. O P4 não entra,
+# nomeado no desenho: o driver o recusa por item
+# (o produto não tem o aviso na superfície
+# declarada) — as duas falas do fio usam o P2.
+
+passo2_grupo() {
+  # o vínculo da trilha é o Follow do ator Group:
+  # a alice assina a comunidade. A confirmação é
+  # o Accept observável no lado do test server —
+  # a lista do seguindo só carrega follows
+  # aceitos, e a comunidade aceita
+  # automaticamente, por desenho do produto
+  portao 2 "test server assina a comunidade do SUT" \
+    a:seguir || return
+  acao 2 a drv_a seguir "$HANDLE_COMUNIDADE" || return
+  confirma 2 GRUPO2_SEGUINDO_COMUNIDADE "$T_PROP" \
+    "sonda_contem drv_a seguindo $HANDLE_COMUNIDADE" \
+    || return
+  registra 2 "test server assina a comunidade do SUT" \
+    "GRUPO2_SEGUINDO_COMUNIDADE" "$ESPERA_ULTIMA" \
+    "passa" \
+    "a alice assina a comunidade $HANDLE_COMUNIDADE: o Accept consta do seguindo dela"
+}
+
+passo3_grupo() {
+  # a bia posta o P1 NA COMUNIDADE — é dela que
+  # ele distribui pros assinantes
+  portao 3 "SUT posta P1 na comunidade" \
+    b:postar "a:recebeu?" || return
+  acao 3 b drv_b postar P1 || return
+  REF_B_P1=$OUT
+  confirma 3 GRUPO3_RECEBEU "$T_PROP" \
+    'drv_a "recebeu?" P1' || return
+  registra 3 "SUT posta P1 na comunidade" \
+    "GRUPO3_RECEBEU" "$ESPERA_ULTIMA" "passa" \
+    "o P1 da bia, postado na comunidade, chegou à assinante pelo Announce dela"
+}
+
+passo4_grupo() {
+  # o voto é o Like sobre o post da comunidade; a
+  # contagem lê os upvotes no SUT (nunca o score)
+  portao 4 "test server vota no P1 do SUT" \
+    a:curtir b:curtidas || return
+  acao 4 a drv_a curtir P1 || return
+  confirma 4 GRUPO4_CURTIDAS "$T_CONT" \
+    "sonda_contagem drv_b curtidas P1 1" || return
+  registra 4 "test server vota no P1 do SUT" \
+    "GRUPO4_CURTIDAS" "$ESPERA_ULTIMA" "passa" \
+    "o voto da alice conta 1 nos upvotes do P1 da bia"
+}
+
+passo5_grupo() {
+  # o comentário remoto sobre post conhecido: a
+  # ingestão que o Lemmy faz de resposta de fora
+  # (a alternativa registrada no mapa do #126,
+  # adotada nesta trilha). A confirmação é por
+  # referência, pelo resolve_object do SUT
+  portao 5 "test server responde ao P1 do SUT" \
+    a:responder "b:recebeu?" || return
+  acao 5 a drv_a responder P1 P2 || return
+  REF_A_R=$OUT
+  confirma 5 GRUPO5_RECEBEU "$T_PROP" \
+    "drv_b \"recebeu?\" $REF_A_R" || return
+  registra 5 "test server responde ao P1 do SUT" \
+    "GRUPO5_RECEBEU" "$ESPERA_ULTIMA" "passa" \
+    "o comentário remoto da alice foi ingerido e é observável pela bia"
+}
+
+passo6_grupo() {
+  # o SUT vota na resposta da alice e responde a
+  # ela no mesmo fio: o voto se confirma na
+  # contagem do test server (o item próprio da
+  # alice com o corpus do fio), e a resposta da
+  # bia se confirma por referência no test server
+  portao 6 "SUT vota na resposta e responde" \
+    b:curtir a:curtidas b:responder "a:recebeu?" \
+    || return
+  acao 6 b drv_b curtir P2 || return
+  confirma 6 GRUPO6_CURTIDAS "$T_CONT" \
+    "sonda_contagem drv_a curtidas P2 1" || return
+  acao 6 b drv_b responder P2 P2 || return
+  REF_B_R=$OUT
+  confirma 6 GRUPO6_RECEBEU "$T_PROP" \
+    "drv_a \"recebeu?\" $REF_B_R" || return
+  registra 6 "SUT vota na resposta e responde" \
+    "GRUPO6_CURTIDAS" "$ESPERA_ULTIMA" "passa" \
+    "o voto da bia conta 1 na resposta da alice e a resposta da bia chegou ao test server"
+}
+
+passo7_grupo() {
+  # a foto com texto alternativo também mora na
+  # comunidade e distribui igual (a superfície
+  # plena do postar: upload + url + alt_text)
+  portao 7 "SUT posta P3 na comunidade" \
+    b:postar "a:recebeu?" || return
+  acao 7 b drv_b postar P3 || return
+  REF_B_P3=$OUT
+  confirma 7 GRUPO7_RECEBEU "$T_PROP" \
+    'drv_a "recebeu?" P3' || return
+  registra 7 "SUT posta P3 na comunidade" \
+    "GRUPO7_RECEBEU" "$ESPERA_ULTIMA" "passa" \
+    "o P3 da bia, postado na comunidade, chegou à assinante"
+}
+
+passo8_grupo() {
+  # a moderação nos termos declarados do driver:
+  # o bloqueio LOCAL da bia sobre a alice, com o
+  # corte de observação como critério (o molde do
+  # bloqueio em todos os drivers). O ban de
+  # moderação federado não é superfície
+  # declarada do driver do filho A — nomeado no
+  # desenho, fora desta trilha. A confirmação é
+  # negativa, na forma do passo 9 da SPEC: a
+  # resposta da alice tem que SUMIR da observação
+  # da bia dentro do timeout curto
+  portao 8 "SUT bloqueia o test server (local)" \
+    b:bloquear "b:recebeu?" || return
+  acao 8 b drv_b bloquear "$HANDLE_A" || return
+  local ini=$SECONDS saida rc
+  saida=$(esperar GRUPO8_CORTE \
+    "drv_b \"recebeu?\" $REF_A_R" "$T_NEG" 2>&1) \
+    && rc=0 || rc=$?
+  if [ "$rc" -eq 1 ] \
+    && printf '%s' "$saida" | grep -q 'ERR_ESPERA_GRUPO8_CORTE'; then
+    registra 8 "SUT bloqueia o test server (local)" \
+      "GRUPO8_CORTE" $((SECONDS - ini)) "passa" \
+      "o conteúdo da alice deixou de ser observável pela bia dentro do timeout curto: o corte do bloqueio vale"
+  elif [ "$rc" -eq 0 ]; then
+    registra 8 "SUT bloqueia o test server (local)" \
+      "GRUPO8_CORTE" $((SECONDS - ini)) "falha" \
+      "o conteúdo da alice seguiu observável pela bia apesar do bloqueio"
+    bloqueia_falha "passo 8"
+  else
+    registra 8 "SUT bloqueia o test server (local)" \
+      "GRUPO8_CORTE" $((SECONDS - ini)) "falha" \
+      "confirmação negativa inconclusiva (rc=$rc)"
+    bloqueia_falha "passo 8"
+  fi
+}
+
+passo9_grupo() {
+  # a deleção do post da comunidade: o Delete
+  # anunciado tem que sumir com o post dos dois
+  # lados — no test server (a assinante) e no
+  # próprio SUT
+  portao 9 "SUT deleta o P1" \
+    b:deletar "a:sumiu?" "b:sumiu?" || return
+  acao 9 b drv_b deletar P1 || return
+  confirma 9 GRUPO9_SUMIU_PAR "$T_PROP" \
+    'drv_a "sumiu?" P1' || return
+  confirma 9 GRUPO9_SUMIU_PROPRIO "$T_PROP" \
+    "drv_b \"sumiu?\" $REF_B_P1" || return
+  registra 9 "SUT deleta o P1" "GRUPO9_SUMIU_PAR" \
+    "$ESPERA_ULTIMA" "passa" \
+    "o P1 da bia sumiu dos dois lados"
+}
+
+# ----------------------------------------------------------------
 # A derrubada estrutural (ticket #39)
 # ----------------------------------------------------------------
 # Quem derruba não é o passo 10: é esta função, e ela
@@ -1189,6 +1404,7 @@ colhe_aborto() {
     --arg ts_versao "${E2E_TEST_SERVER_VERSAO:-$(versao_gts)}" \
     --arg sut_nome "${E2E_SUT_NOME:-$SUT_NOME_PADRAO}" \
     --arg sut_versao "${E2E_SUT_VERSAO:-$(versao_sut)}" \
+    --arg coreografia "$COREOGRAFIA" \
     --arg erro "$erro_txt" \
     --argjson passa "$passa" --argjson falha "$falha" \
     --argjson nao_suportado "$ns" \
@@ -1197,6 +1413,7 @@ colhe_aborto() {
       estagio: "R",
       test_server: {software: $ts_nome, versao: $ts_versao},
       sut: {software: $sut_nome, versao: $sut_versao},
+      coreografia: $coreografia,
       abortada: true, erro: $erro,
       passos: {passa: $passa, falha: $falha,
         nao_suportado: $nao_suportado,
@@ -1282,12 +1499,14 @@ fecha_pacote() {
     --arg ts_versao "${E2E_TEST_SERVER_VERSAO:-$(versao_gts)}" \
     --arg sut_nome "${E2E_SUT_NOME:-$SUT_NOME_PADRAO}" \
     --arg sut_versao "${E2E_SUT_VERSAO:-$(versao_sut)}" \
+    --arg coreografia "$COREOGRAFIA" \
     --argjson passa "$passa" --argjson falha "$falha" \
     --argjson nao_suportado "$ns" \
     '{run_id: $run_id, inicio: $inicio, fim: $fim,
       estagio: "R",
       test_server: {software: $ts_nome, versao: $ts_versao},
       sut: {software: $sut_nome, versao: $sut_versao},
+      coreografia: $coreografia,
       passos: {passa: $passa, falha: $falha,
         nao_suportado: $nao_suportado}}' \
     >"$PACOTE/rodada.json"
@@ -1305,6 +1524,13 @@ fecha_pacote() {
     esac
   done
   [ -n "$notas" ] || notas="sem notas"
+  # a linha de uma trilha nomeia a trilha: as
+  # colunas são os passos 0–10 DO ROTEIRO QUE
+  # RODOU, e é a nota que diz qual foi (ticket
+  # #132)
+  if [ "$COREOGRAFIA" = "grupo" ]; then
+    notas="coreografia: grupo (trilha T-GRUPO); $notas"
+  fi
   {
     printf '| %s | R | %s %s | %s %s |' \
       "$(date +%F)" \
@@ -1416,17 +1642,36 @@ fi
 CAP_A=$(drv_a capacidades)
 CAP_B=$(drv_b capacidades)
 
-passo0
-passo1
-passo2
-passo3
-passo4
-passo5
-passo6
-passo7
-passo8
-passo9
-passo10
+# o roteiro da rodada é o da coreografia
+# selecionada: a linha padrão (os passos da
+# SPEC-001 como cada frente os instancia) ou a
+# trilha de grupo do Lemmy (os passos 0, 1 e 10
+# são os mesmos; os 2–9 são os da trilha)
+if [ "$COREOGRAFIA" = "grupo" ]; then
+  passo0
+  passo1
+  passo2_grupo
+  passo3_grupo
+  passo4_grupo
+  passo5_grupo
+  passo6_grupo
+  passo7_grupo
+  passo8_grupo
+  passo9_grupo
+  passo10
+else
+  passo0
+  passo1
+  passo2
+  passo3
+  passo4
+  passo5
+  passo6
+  passo7
+  passo8
+  passo9
+  passo10
+fi
 
 fecha_pacote "$(date -Iseconds)"
 

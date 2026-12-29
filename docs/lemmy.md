@@ -841,11 +841,11 @@ linha do Lemmy na tabela se ler sabendo qual
 roteiro a produziu. As configurações existentes
 não mudam: sem a variável, tudo roda como antes.
 
-### A prova offline: duas fidelidades da rede falsa
+### A prova offline: quatro fidelidades da rede falsa
 
 O mundo dos stubs tem que reproduzir a superfície
 medida pra esta trilha ser provável offline, e
-dois pontos da rede falsa nasceram tortos pros
+quatro pontos da rede falsa nasceram tortos pros
 passos 5–6 (a linha padrão nunca exercitou a
 ligação de resposta entre os dois lados):
 
@@ -868,6 +868,31 @@ ligação de resposta entre os dois lados):
   isso, o comentário da alice nascia ligado a um
   endereço que não é o do post da bia, e o SUT o
   pendurava num post inexistente.
+- **A busca do test server resolve pela
+  referência canônica, qualquer a forma.** O
+  resolve do GoToSocial busca o objeto pelo id
+  canônico dele — inclusive a referência do
+  produto de origem (a do comentário do Lemmy é
+  `https://tested.local/comment/<id>`), não só a
+  forma da rede falsa. O stub do GtS passa a
+  resolver a busca pela referência gravada do
+  item, com a forma da rede como repouso pros
+  itens sem referência própria. Sem isso, a
+  resposta da bia era invisível à confirmação
+  por referência do test server.
+- **O item de fora ganha um id local numérico.**
+  Os ids do Lemmy são inteiros locais: o que a
+  instância ingere ganha um número dela, e é por
+  ele que a API o endereça (a referência canônica
+  segue sendo o `ap_id`). O stub do Lemmy passa a
+  apresentar o item de fora — cujo id na rede
+  falsa é o da instância de origem — por um
+  número local estável, alocado do contador
+  compartilhado e lembrado, com a tradução de
+  volta em cada operação que recebe id. Sem
+  isso, a vista do comentário remoto nem se
+  monta (o id de fora não é número) e o voto e a
+  resposta sobre ele não têm endereço.
 
 **A régua declarada**: offline (drivers reais
 sobre os stubs) e na rodada viva, a trilha fecha

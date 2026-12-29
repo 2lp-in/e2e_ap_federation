@@ -900,7 +900,18 @@ case $CAMINHO in
     resp_api=$(printf '%s' "$DADOS" | jq -r '.in_reply_to_id // ""')
     resp_ref=""
     if [ -n "$resp_api" ]; then
-      resp_ref="https://falso.local/posts/$resp_api"
+      # o inReplyTo do protocolo é a referência
+      # CANÔNICA do alvo: a que a meta dele
+      # carrega, quando carrega (o objeto de fora
+      # nasce com a referência da instância dele);
+      # sem ela, a forma desta rede. Gravar uma
+      # URL sintetizada aqui penduraria a resposta
+      # num endereço que não é o do post
+      # respondido (medido na trilha de grupo do
+      # Lemmy, ticket #132)
+      resp_ref=$(meta "$resp_api" ref)
+      [ -n "$resp_ref" ] \
+        || resp_ref="https://falso.local/posts/$resp_api"
     fi
     corpus=$(inferir_corpus "$texto" "$spoiler" || true)
     id=$(proximo_id)
@@ -990,16 +1001,30 @@ case $CAMINHO in
     q=${q//\%3A/:}
     q=${q//\%2F//}
     achou='[]'
-    case $q in
-      https://falso.local/posts/*)
-        id=${q##*/}
-        if [ -f "$REDE/posts/$id.meta" ] \
-          && observavel_por "$id" "$QUEM" \
-          && sj=$(status_json "$id" "$HOST"); then
-          achou=$(jq -n --argjson s "$sj" '[$s]')
-        fi
-        ;;
-    esac
+    # a busca com resolução acha o objeto pela
+    # referência CANÔNICA dele: a forma da rede
+    # falsa pros itens sem referência própria
+    # gravada, e a referência da instância de
+    # origem pros que nasceram com ela (o resolve
+    # do produto busca o objeto pelo id canônico,
+    # qualquer que seja a forma — medido na trilha
+    # de grupo do Lemmy, ticket #132, cuja
+    # referência de comentário é a do produto,
+    # https://tested.local/comment/<id>)
+    for meta_arq in "$REDE/posts"/*.meta; do
+      [ -e "$meta_arq" ] || continue
+      id=${meta_arq##*/}
+      id=${id%.meta}
+      ref_item=$(meta "$id" ref)
+      [ -n "$ref_item" ] \
+        || ref_item="https://falso.local/posts/$id"
+      [ "$ref_item" = "$q" ] || continue
+      if observavel_por "$id" "$QUEM" \
+        && sj=$(status_json "$id" "$HOST"); then
+        achou=$(jq -n --argjson s "$sj" '[$s]')
+      fi
+      break
+    done
     responde 200 "$(jq -n --argjson st "$achou" \
       '{accounts: [], statuses: $st, hashtags: []}')"
     ;;
