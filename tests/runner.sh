@@ -293,6 +293,27 @@
 # perda, e a segunda metade rodou com o log em
 # /home.)
 #
+# A mutação da ph7 do #132 (manual, sobre o
+# runner/rodada.sh e os stubs do lemmy e do
+# gotosocial): 5/5 mortos — o despacho da
+# execução ignorando a seleção (a trilha nunca
+# roda: 14 falhas, a configuração 23 volta à
+# linha padrão); a validação grupo×SUT desligada
+# (2: as duas sondas da seleção errada); a
+# comunidade do comentário sem a derivação do
+# post pai no stub do Lemmy (10: o passo 6 morre
+# no curtir — o comentário remoto some da
+# listagem da comunidade — e cascateia); a busca
+# do stub do GtS outra vez só na forma da rede
+# falsa (10: o passo 6 morre na confirmação
+# GRUPO6_RECEBEU — a resposta da bia, cuja
+# referência é a do produto, fica irresolúvel); e
+# a resposta do stub do GtS sem a referência
+# canônica do alvo (10: o comentário da alice
+# nasce ligado a um post inexistente e o passo 6
+# morre). Controle verde: 373 verificações, 0
+# falhas.
+#
 # E a correção da contagem da tabela (ticket #50): a
 # suíte copiava a tabela de verdade e afirmava o
 # TOTAL de linhas de dados — que era 1 enquanto a
