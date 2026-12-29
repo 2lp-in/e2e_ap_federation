@@ -251,6 +251,30 @@
 #       Lemmy é a orçada em minutos (600s), não os
 #       180s genéricos.
 #
+# A mutação da ph7 do #131 (manual, sobre o
+# runner/rodada.sh e o drivers/lemmy/driver.sh):
+# 6/6 mortos — o passo 2 sem a forma do Lemmy (a
+# cascata volta: 15 falhas, os passos 4/8/9 viram
+# dependentes); o passo 3 assinando a bia em vez
+# da comunidade (9: a confirmação
+# PASSO3_SEGUINDO_COMUNIDADE morre e cascateia);
+# a liberação da falha do passo 5 sem casar nunca
+# (3: os passos 8 e 9 herdam a falha e o placar
+# muda); o passo 7 sem o veredito por declaração
+# (3: ele vira "falha — depende de: passo 5" e o
+# placar vai a 7/3/1); o curtidas do driver
+# resolvendo pelo par outra vez (1, na suíte do
+# driver: a verificação do curtidas P3); e o teto
+# do Lemmy de volta ao envelope leve (2: a
+# fronteira da pré-checagem não morde mais).
+# Controle verde: 341 verificações, 0 falhas.
+# (A campanha rodou em duas metades: um restart
+# do runtime matou a primeira no meio do quarto
+# mutante e apagou o log em /tmp; as contagens da
+# primeira metade foram lidas do log antes da
+# perda, e a segunda metade rodou com o log em
+# /home.)
+#
 # E a correção da contagem da tabela (ticket #50): a
 # suíte copiava a tabela de verdade e afirmava o
 # TOTAL de linhas de dados — que era 1 enquanto a

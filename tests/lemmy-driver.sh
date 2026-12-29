@@ -30,7 +30,10 @@
 #     post que ESTE lado publicou — a suíte planta
 #     o voto da alice no P3 da bia e lê a contagem
 #     dele pelo corpus; com a resolução pelo par, a
-#     chamada morre ERR_DRIVER_ALVO.
+#     chamada morre ERR_DRIVER_ALVO. (Mutação da
+#     ph7 do #131: o curtidas resolvendo pelo par
+#     outra vez morre nesta verificação — 1 falha,
+#     a desta seção.)
 #   - a MÍDIA: o upload é o POST
 #     /api/v3/image/upload (multipart) e o post
 #     nasce com a url da imagem e o ALT_TEXT do
