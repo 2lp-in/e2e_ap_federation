@@ -36,6 +36,19 @@
 #     (REGISTRO_TRAVADO) morre
 #     ERR_PROVISIONAMENTO_REGISTRO. Corrigir sem
 #     ler de volta é presumir.
+#   - a CHAMADA DO SITE NA FORMA MEDIDA (o ticket
+#     #136): a edição é o PUT /api/v3/site com o
+#     objeto COMPLETO do EditSite projetado do
+#     site lido — o stub grava o corpo recebido
+#     (editsite-corpo) e a suíte afirma os 44
+#     campos do formulário presentes, o name lido
+#     (o do bloco setup), as duas chaves aplicadas
+#     e valores lidos carregados no corpo (não
+#     constantes); e a forma antiga (o POST com o
+#     corpo parcial de duas chaves) é exercitada
+#     contra o stub e morre no 400 medido ao
+#     vivo: missing field `name`, porque a rota
+#     do POST é o CreateSite, não a edição.
 #   - a COMUNIDADE RESTRITA morre nomeada: com o
 #     knob COMUNIDADE_RESTRITA, ela nasce
 #     posting_restricted_to_mods=true e a leitura
@@ -420,6 +433,55 @@ if grep -q '^federation_enabled=true$' "$HARNESS/site" \
   ok "o mundo ao fim: federação ligada, registro aberto, comunidade aberta, a bia existe"
 else
   falha "o mundo ao fim da corrida feliz diverge"
+fi
+
+# o corpo do EditSite que o stub recebeu: o objeto
+# COMPLETO do formulário (os 44 campos da struct
+# da tag), projetado do site lido — o name é o do
+# bloco setup, as duas chaves do R1 vão aplicadas
+# por cima e os valores lidos viajam no corpo
+# (a guarda do #136: corpo parcial é a forma que
+# a rodada viva mediu morrendo)
+CAMPOS_EDITSITE="name sidebar description icon banner enable_downvotes enable_nsfw community_creation_admin_only require_email_verification application_question private_instance default_theme default_post_listing_type default_sort_type legal_information application_email_admins hide_modlog_mod_names discussion_languages slur_filter_regex actor_name_max_length rate_limit_message rate_limit_message_per_second rate_limit_post rate_limit_post_per_second rate_limit_register rate_limit_register_per_second rate_limit_image rate_limit_image_per_second rate_limit_comment rate_limit_comment_per_second rate_limit_search rate_limit_search_per_second federation_enabled federation_debug captcha_enabled captcha_difficulty allowed_instances blocked_instances blocked_urls taglines registration_mode reports_email_admins content_warning default_post_listing_mode"
+CORPO_EDIT=$HARNESS/editsite-corpo
+NOME_SETUP=$(sed -n 's/.*site_name:[[:space:]]*"\([^"]*\)".*/\1/p' \
+  "$MOLDE" | head -n 1)
+FALTAM=""
+if [ -f "$CORPO_EDIT" ]; then
+  for c in $CAMPOS_EDITSITE; do
+    jq -e --arg c "$c" 'has($c)' "$CORPO_EDIT" >/dev/null 2>&1 \
+      || FALTAM="$FALTAM $c"
+  done
+fi
+if [ -f "$CORPO_EDIT" ] && [ -z "$FALTAM" ] \
+  && [ "$(jq -r '.name' "$CORPO_EDIT")" = "$NOME_SETUP" ] \
+  && [ "$(jq -r '.federation_enabled' "$CORPO_EDIT")" = "true" ] \
+  && [ "$(jq -r '.registration_mode' "$CORPO_EDIT")" = "Open" ] \
+  && [ "$(jq -r '.actor_name_max_length' "$CORPO_EDIT")" = "20" ] \
+  && [ "$(jq -r '.captcha_difficulty' "$CORPO_EDIT")" = "medium" ] \
+  && [ "$(jq -r '.rate_limit_message' "$CORPO_EDIT")" = "999" ] \
+  && [ "$(jq -r '.default_theme' "$CORPO_EDIT")" = "browser" ]; then
+  ok "o EditSite carregou o objeto completo projetado do site lido (44 campos, o name do setup, as duas chaves e os valores lidos)"
+else
+  falha "o corpo do EditSite diverge (faltam:${FALTAM:-nenhum}): $(cat "$CORPO_EDIT" 2>/dev/null)"
+fi
+
+# a forma antiga: o POST com o corpo parcial de
+# duas chaves, exercitado direto contra o stub —
+# morre no 400 medido ao vivo, porque a rota do
+# POST é o CreateSite e o name é obrigatório nela
+RESP=$(env E2E_GTS_STUB_REDE="$REDE" \
+  E2E_LEMMY_STUB_DIR="$HARNESS" \
+  bash "$STUB_CURL" -sS -X POST \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $(cat "$HARNESS/tokens/token-lemmy-raiz")" \
+  --data '{"federation_enabled":true,"registration_mode":"Open"}' \
+  -w '|HTTP:%{http_code}' 'https://tested.local/api/v3/site')
+if printf '%s' "$RESP" | grep -q '|HTTP:400$' \
+  && printf '%s' "$RESP" | grep -q 'missing field `name`'; then
+  ok "a forma antiga (POST parcial) morre no 400 medido: missing field \`name\` (a rota do POST é o CreateSite)"
+else
+  falha "a forma antiga não morreu como o medido: $RESP"
 fi
 
 # a colheita: a raiz deste harness consta da loja

@@ -22,7 +22,7 @@
 #   forma corrigida da fonte): federation_enabled
 #   false e registration_mode RequireApplication,
 #   como ESTADO DO SITE (o arquivo site deste mundo)
-#   — o POST /api/v3/site (EditSite, só admin) as
+#   — o PUT /api/v3/site (EditSite, só admin) as
 #   corrige, e o GET as lê de volta. Com o knob
 #   E2E_LEMMY_STUB_SITE_TRAVADA=1, o EditSite
 #   responde sucesso SEM aplicar nada; com
@@ -30,6 +30,21 @@
 #   MENOS o registration_mode — as derivas que as
 #   leituras de volta do provisionamento existem
 #   pra pegar.
+#
+#   A TABELA DE ROTAS do site, como a tag a tem e a
+#   tentativa 1 da rodada viva a mediu (ticket
+#   #136): POST /api/v3/site é o CreateSite — o
+#   primeiro campo do formulário é name,
+#   obrigatório; sem ele, a desserialização recusa
+#   com HTTP 400 na forma exata medida
+#   ({"error":"unknown","message":"Json deserialize
+#   error: missing field `name` at line 1 column
+#   N"}); com ele, o site deste mundo já nasceu
+#   site_setup: site_already_exists. A edição é o
+#   PUT. (Até o #136 este stub tratava o POST como
+#   EditSite e aceitava o payload parcial: era a
+#   presunção do desenho do filho A, que a rodada
+#   viva desfez.)
 #
 #   Register com o modo aberto devolve o JWT na
 #   resposta; com RequireApplication, devolve
@@ -826,11 +841,43 @@ case "$METODO $CAMINHO" in
     responde 200 "$(site_json)"
     ;;
   "POST /api/v3/site")
+    # o POST desta rota é o CreateSite (a tabela de
+    # rotas da tag, medida na tentativa 1 — #136):
+    # a desserialização roda antes do handler, e o
+    # primeiro campo do formulário é name,
+    # obrigatório — sem ele, o 400 na forma exata
+    # medida (a coluna é o fim do corpo); com ele, o
+    # site deste mundo já nasceu site_setup, e
+    # criar de novo é site_already_exists
+    if [ "$(corpo_campo 'if has("name") then "sim" else "" end')" \
+      != "sim" ]; then
+      msg="Json deserialize error: missing field \`name\` at line 1 column ${#DADOS}"
+      responde 400 "$(jq -cn --arg m "$msg" \
+        '{error: "unknown", message: $m}')"
+    fi
     exige_quem
     eh_admin "$QUEM" \
       || erro_json 401 couldnt_find_person \
         "couldnt_find_person"
+    erro_json 400 site_already_exists \
+      "site_already_exists"
+    ;;
+  "PUT /api/v3/site")
+    # o PUT é o EditSite: só admin; aplica os
+    # campos PRESENTES do formulário (campo ausente
+    # é None = sem mudança) e grava o corpo recebido
+    # no mundo (editsite-corpo) — é dele que a suíte
+    # afirma o objeto completo do #136
+    exige_quem
+    eh_admin "$QUEM" \
+      || erro_json 401 couldnt_find_person \
+        "couldnt_find_person"
+    printf '%s' "$DADOS" >"$DIR/editsite-corpo"
     if [ "${E2E_LEMMY_STUB_SITE_TRAVADO:-}" != "1" ]; then
+      nome=$(corpo_campo '.name // ""')
+      if [ -n "$nome" ]; then
+        printf '%s\n' "$nome" >"$DIR/site-nome"
+      fi
       fed=$(corpo_campo 'if .federation_enabled == null then "" else (.federation_enabled | tostring) end')
       if [ -n "$fed" ]; then
         site_grava federation_enabled "$fed"
