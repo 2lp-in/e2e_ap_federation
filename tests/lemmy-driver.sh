@@ -387,7 +387,11 @@ if [ "$(printf '%s' "$CONTAGEM_API" | jq -r '.score')" = "0" ] \
 else
   falha "o mundo plantado: counts vieram $CONTAGEM_API"
 fi
-N=$(drv_l curtidas P1) && RC=0 || RC=$?
+# a contagem deste post (o da alice) se lê pela
+# REFERÊNCIA: na forma corpus, o curtidas é do
+# post PRÓPRIO (a SPEC-001, § Referências de post
+# — a seção do P3, acima, prova a forma corpus)
+N=$(drv_l curtidas "$REF_COMUNIDADE") && RC=0 || RC=$?
 if [ "$RC" -eq 0 ] && [ "$N" = "1" ]; then
   ok "curtidas: lê os upvotes (1), não o score (0)"
 else
@@ -395,7 +399,7 @@ else
 fi
 # curtir de novo é sucesso e não duplica
 if drv_l curtir P1 >/dev/null 2>&1 \
-  && [ "$(drv_l curtidas P1)" = "1" ]; then
+  && [ "$(drv_l curtidas "$REF_COMUNIDADE")" = "1" ]; then
   ok "curtir o já curtido: sucesso, sem duplicar"
 else
   falha "curtir repetido: duplicou ou falhou"

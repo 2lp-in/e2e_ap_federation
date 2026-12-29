@@ -2595,16 +2595,18 @@ if [ -f "$PACOTE/passos.jsonl" ]; then
   confere "gts×lemmy: passo 3 passa (a forma adaptada: a alice assina a comunidade)" \
     "$(veredito "$PACOTE" 3)" "passa"
   confere "gts×lemmy: a confirmação do passo 3 é a assinatura da comunidade" \
-    "$(jq -r 'select(.passo == 3) | .confirmacao' "$PACOTE/passos.jsonl")" \
+    "$(jq -r 'select(.passo == 3) | .sonda' "$PACOTE/passos.jsonl")" \
     "PASSO3_SEGUINDO_COMUNIDADE"
   confere "gts×lemmy: passo 5 falha (a divergência declarada)" \
     "$(veredito "$PACOTE" 5)" "falha"
   NOTA5_20=$(jq -r 'select(.passo == 5) | .evidencia' "$PACOTE/passos.jsonl")
   case $NOTA5_20 in
     *PASSO5_RECEBEU*)
-      ok "gts×lemmy: o passo 5 falha na confirmação do recebimento do P2 (não na contagem — a correção do curtidas do driver)" ;;
+      ok "gts×lemmy: o passo 5 falha na confirmação do recebimento do P2 (não na contagem — a correção do curtidas do driver)"
+      ;;
     *)
-      falha "gts×lemmy: o passo 5 falhou fora do ponto declarado: $NOTA5_20" ;;
+      falha "gts×lemmy: o passo 5 falhou fora do ponto declarado: $NOTA5_20"
+      ;;
   esac
   confere "gts×lemmy: passo 6 falha por dependência do 5" \
     "$(veredito "$PACOTE" 6)" "falha"
@@ -2757,7 +2759,7 @@ for CHAVE21 in DB_SENHA ADMIN_SENHA PICTRS_CHAVE; do
     ok "lemmy real: o pacote não contém o segredo $CHAVE21"
   fi
 done
-if grep -q "sed -n 's/^E2E_LEMMY_TOKEN=//p'" "$PACOTE/drivers/drv-b" 2>/dev/null; then
+if grep -q "sed -n 's/^E2E_LEMMY_TOKEN=//p'" "$PACOTE/bin/drv-b" 2>/dev/null; then
   ok "lemmy real: o wrapper drv-b resolve o token do lemmy na invocação"
 else
   falha "lemmy real: o wrapper drv-b não resolve o token do lemmy"
@@ -2846,25 +2848,66 @@ if grep -q 'ERR_BANCADA_SEM_JANELA' "$T22/runner.err"; then
 else
   falha "tetos do lemmy: stderr sem o erro nomeado: $(cat "$T22/runner.err")"
 fi
-# a sonda positiva tem mundo próprio: rodada de
-# driver falso sobre mundo vivido não é sonda limpa
-mkdir -p "$T22/rede2"
+# a sonda positiva NÃO é de driver falso: a rede
+# falsa entrega por follow de AUTOR e não modela
+# a distribuição pela comunidade — nesta linha o
+# passo 3 adaptado assina a comunidade, e o P1 da
+# bia nunca "chegaria" à alice no mundo falso (a
+# rodada de mentira mediu exatamente isso na
+# primeira corrida desta configuração: o passo 4
+# morria por desenho do falso, não do teto). A
+# sonda positiva é o mundo da configuração 20
+# (drivers reais sobre os stubs): com a RAM no
+# exato, a rodada NÃO morre na pré-checagem — ela
+# roda inteira e sai 1, com as falhas declaradas
+# da linha, e o pacote fecha.
+mkdir -p "$T22/rede2/contas" "$T22/rede2/tokens" \
+  "$T22/estado-a" "$T22/estado-b"
+printf 'alice\n' >"$T22/rede2/contas/alice"
+printf 'username=alice\ndomain=probe.local\nlocked=false\n' \
+  >"$T22/rede2/contas/alice@probe.local"
+printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+  >"$T22/rede2/contas/bia@tested.local"
+printf 'username=bancada\ndomain=tested.local\nlocked=false\ngrupo=1\n' \
+  >"$T22/rede2/contas/bancada@tested.local"
+printf 'alice@probe.local\n' >"$T22/rede2/tokens/token-alice"
+printf 'bia@tested.local\n' >"$T22/rede2/tokens/token-bia"
+printf '1\n' >"$T22/rede2/contador"
+printf 'id=1\nname=bancada\ntitle=Bancada\nposting_restricted_to_mods=false\n' \
+  >"$T22/rede2/comunidade"
+printf 'federation_enabled=true\nregistration_mode=Open\ncaptcha_enabled=false\nrequire_email_verification=false\n' \
+  >"$T22/rede2/site"
+printf 'E2E_LEMMY_VERSAO=0.19.22\nE2E_LEMMY_TOKEN=token-bia\n' \
+  >"$T22/h-lemmy/.env"
 cat >"$T22/bin/drv-a2" <<EOF
 #!/usr/bin/env bash
-export E2E_FALSO_REDE=$T22/rede2
-exec $DRV_FALSO "\$@"
+export E2E_GTS_URL=https://probe.local
+export E2E_GTS_TOKEN=token-alice
+export E2E_GTS_ESTADO=$T22/estado-a
+export E2E_GTS_CURL=$STUB_GTS
+export E2E_GTS_STUB_REDE=$T22/rede2
+exec $DRV_GTS "\$@"
 EOF
 cat >"$T22/bin/drv-b2" <<EOF
 #!/usr/bin/env bash
-export E2E_FALSO_REDE=$T22/rede2
-exec $DRV_FALSO "\$@"
+export E2E_LEMMY_URL=https://tested.local
+export E2E_LEMMY_TOKEN=token-bia
+export E2E_LEMMY_ESTADO=$T22/estado-b
+export E2E_LEMMY_CURL=$STUB_LEM
+export E2E_GTS_STUB_REDE=$T22/rede2
+exec $DRV_LEM "\$@"
 EOF
 chmod +x "$T22/bin/drv-a2" "$T22/bin/drv-b2"
 OUT=$(E2E_SUT=lemmy E2E_TESTE_MEM_LIVRE_MB=4096 \
   E2E_DRV_A="$T22/bin/drv-a2" E2E_DRV_B="$T22/bin/drv-b2" \
   roda_runner "$T22" rodada-teto-lem-2) && RC=0 || RC=$?
-confere "tetos do lemmy: livre = teto + reserva roda a rodada inteira" \
-  "$RC" "0"
+confere "tetos do lemmy: livre = teto + reserva roda a rodada inteira (sai 1, as falhas declaradas — não a morte da pré-checagem)" \
+  "$RC" "1"
+if [ -f "$T22/saida/rodada-rodada-teto-lem-2/passos.jsonl" ]; then
+  ok "tetos do lemmy: a sonda positiva gerou o pacote (a pré-checagem passou)"
+else
+  falha "tetos do lemmy: a sonda positiva não gerou pacote: $OUT / $(cat "$T22/runner.err")"
+fi
 
 # (3) a janela de boot orçada em minutos
 BOOT22=$(grep -o 'E2E_TIMEOUT_BOOT:-[0-9]*' \
