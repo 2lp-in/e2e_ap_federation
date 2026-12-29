@@ -496,6 +496,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Lemmy (#136, da
+  tentativa 1 — as duas linhas abortaram no
+  provisionamento, antes do passo 0): o Lemmy
+  subia e concluía o boot, mas a correção das
+  duas chaves do R1 morria com HTTP 400
+  `missing field \`name\`` — o provisionamento
+  chamava `POST /api/v3/site` com o corpo
+  parcial de duas chaves, e o POST desta rota é
+  o **CreateSite** (a tabela de rotas da tag
+  0.19.22): a desserialização exige o objeto
+  completo, a começar pelo `name` obrigatório —
+  e, com `name`, a criação cairia em
+  `site_already_exists`, porque o site nasce do
+  bloco `setup` da config. O defeito era de
+  método e de corpo. A correção: o
+  provisionamento projeta os **44 campos** da
+  struct EditSite a partir do `GET
+  /api/v3/site` corrente (os campos do site, do
+  `local_site`, do `local_site_rate_limit` e o
+  `discussion_languages`; os que a leitura não
+  expõe na forma do formulário —
+  `allowed_instances`, `blocked_instances`,
+  `blocked_urls`, `taglines` — presentes como
+  `null`, que no formulário é "sem mudança"),
+  aplica `federation_enabled=true` e
+  `registration_mode="Open"` por cima e chama o
+  **PUT** com o JWT do admin; as leituras de
+  volta que afirmam as chaves seguem
+  inalteradas. O stub do Lemmy reproduz a
+  superfície medida (o POST sem `name` recusa
+  com o corpo exato do 400 medido; com `name`,
+  `site_already_exists`; o PUT é o EditSite e
+  grava o corpo) e a suíte afirma o objeto
+  completo — o stub aceitava o payload parcial
+  como EditSite: era a presunção do desenho do
+  filho A no lugar da superfície medida, a
+  classe conhecida desta bancada. Varredura da
+  mesma classe no harness do Lemmy (login,
+  CreateCommunity, register, resolve_object e
+  as chamadas do driver): a chamada do site era
+  a única instância. Provas: a suíte do
+  provisionamento verde com a guarda nova nos
+  dois sentidos, a regressão completa das 25
+  suítes verde (o runner com 373 verificações e
+  0 falhas) e mutação 3/3 nos pontos (a chamada
+  de volta ao POST parcial, um campo fora da
+  projeção, o stub sem a recusa).
 - Correção pós-rodada viva do Misskey (#122, da
   tentativa 5 — a rodada RODOU, 10/1/0): a
   federação de conteúdo inteira verde ao vivo,
