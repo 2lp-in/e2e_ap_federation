@@ -105,12 +105,14 @@
 #                       da rodada inaugural),
 #                       archelon (ticket #50),
 #                       mastodon (ticket #69),
-#                       pixelfed (ticket #83) ou
-#                       misskey (ticket #113); outro
+#                       pixelfed (ticket #83),
+#                       misskey (ticket #113) ou
+#                       lemmy (ticket #131); outro
 #                       valor é ERR_BANCADA_CONFIG
 #   E2E_GTS_DIRETORIO / E2E_TRAMA_DIRETORIO /
 #   E2E_ARCHELON_DIRETORIO / E2E_MASTODON_DIRETORIO /
-#   E2E_PIXELFED_DIRETORIO / E2E_MISSKEY_DIRETORIO
+#   E2E_PIXELFED_DIRETORIO / E2E_MISSKEY_DIRETORIO /
+#   E2E_LEMMY_DIRETORIO
 #                       os harnesses (padrão: os do repo)
 #   E2E_DRV_A / E2E_DRV_B
 #                       os drivers prontos (padrão: o
@@ -138,8 +140,10 @@
 #                       teto, 3072 MiB — ticket #83; e o
 #                       Misskey, cuja soma dos três
 #                       serviços, 2816 MiB, cabe nele —
-#                       ticket #113) e a RAM livre
-#                       medida
+#                       ticket #113; e o Lemmy, cuja
+#                       soma dos três serviços, 1792
+#                       MiB, cabe nele — ticket #131) e
+#                       a RAM livre medida
 #                       (o padrão lê o /proc/meminfo;
 #                       o override é dos testes)
 #   E2E_TIMEOUT_PROPAGACAO / _CONTAGEM / _NEGATIVO /
@@ -167,11 +171,11 @@ GTS_DIR=${E2E_GTS_DIRETORIO:-$RAIZ/servidores/gotosocial}
 TRAMA_DIR=${E2E_TRAMA_DIRETORIO:-$RAIZ/servidores/trama}
 CORPUS_DIR=${E2E_CORPUS_DIR:-$RAIZ/corpus}
 
-# o SUT selecionado (tickets #50, #69, #83 e
-# #113): tudo que é do SUT — diretório, nome
-# padrão, driver, segredos, log, teto do conjunto
-# — deriva daqui; o resto do executor é o mesmo
-# pros cinco. Sem
+# o SUT selecionado (tickets #50, #69, #83,
+# #113 e #131): tudo que é do SUT — diretório,
+# nome padrão, driver, segredos, log, teto do
+# conjunto — deriva daqui; o resto do executor é
+# o mesmo pros seis. Sem
 # E2E_SUT, o SUT é o Trama e o caminho é o da
 # rodada inaugural, sem desvio.
 SUT=${E2E_SUT:-trama}
@@ -218,8 +222,19 @@ case $SUT in
     # pré-checagem afirma pra esta configuração
     TETO_PADRAO_MB=3072
     ;;
+  lemmy)
+    SUT_DIR=${E2E_LEMMY_DIRETORIO:-$RAIZ/servidores/lemmy}
+    SUT_NOME_PADRAO=Lemmy
+    # a classe pesada, como o Mastodon, o Pixelfed
+    # e o Misskey: a pilha do Lemmy não cabe no
+    # envelope dos SUTs leves (a soma dos três
+    # serviços do produto é 1792 MiB —
+    # docs/lemmy.md); o teto é o que a
+    # pré-checagem afirma pra esta configuração
+    TETO_PADRAO_MB=3072
+    ;;
   *)
-    printf 'ERR_BANCADA_CONFIG: E2E_SUT desconhecido: %s (esperado trama, archelon, mastodon, pixelfed ou misskey)\n' \
+    printf 'ERR_BANCADA_CONFIG: E2E_SUT desconhecido: %s (esperado trama, archelon, mastodon, pixelfed, misskey ou lemmy)\n' \
       "$SUT" >&2
     exit 2
     ;;
@@ -233,6 +248,13 @@ export E2E_ESPERA_INTERVALO=${E2E_ESPERA_INTERVALO:-2}
 
 HANDLE_A=alice@probe.local
 HANDLE_B=bia@tested.local
+
+# o handle da comunidade fixa do SUT, na linha do
+# Lemmy (ticket #131): é nela que o vínculo
+# adaptado do passo 3 nasce — o nome é a
+# configuração do harness (E2E_LEMMY_COMUNIDADE, a
+# mesma do driver), o domínio é o do SUT
+HANDLE_COMUNIDADE=${E2E_LEMMY_COMUNIDADE:-bancada}@${HANDLE_B#*@}
 
 # shellcheck source=../lib/esperar.sh
 . "$RAIZ/lib/esperar.sh"
@@ -375,6 +397,26 @@ provisiona() {
         || erro ERR_BANCADA_PROVISIONAMENTO \
           "o provisionamento do Misskey falhou (log no pacote)"
       ;;
+    lemmy)
+      # a fiação conjunta tem a forma deste SUT: a
+      # entrega da confiança ao par acontece DENTRO
+      # deste provisionamento, antes da afirmação
+      # de federação dele (a entrega_confianca_ao_par
+      # do filho A, molde do #106 — a raiz deste
+      # harness anexada à loja do GoToSocial, que é
+      # o E2E_BANCADA_CA_EXTRA, com o restart e a
+      # espera do boot pagos por quem reinicia); a
+      # colheita do runner, abaixo, encontra a raiz
+      # já no bundle e é no-op pra este SUT, como
+      # pro Pixelfed e pro Misskey
+      E2E_LEMMY_DIRETORIO=$SUT_DIR \
+        E2E_LEMMY_DRIVER=$RAIZ/drivers/lemmy/driver.sh \
+        E2E_BANCADA_CA_EXTRA=$GTS_DIR/.bancada/ca-raiz.crt \
+        bash "$SUT_DIR/provisionar.sh" \
+        >>"$PACOTE/logs/provisionamento.log" 2>&1 \
+        || erro ERR_BANCADA_PROVISIONAMENTO \
+          "o provisionamento do Lemmy falhou (log no pacote)"
+      ;;
   esac
   # e o test server valida o SUT: a CA do SUT entra
   # no arquivo de confiança do daemon do GoToSocial,
@@ -474,6 +516,16 @@ export E2E_MISSKEY_CURL=$SUT_DIR/.bancada/curl-bancada.sh
 exec $RAIZ/drivers/misskey/driver.sh "\$@"
 EOF
       ;;
+    lemmy)
+      cat >"$PACOTE/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_LEMMY_URL=https://tested.local
+export E2E_LEMMY_TOKEN=\$(sed -n 's/^E2E_LEMMY_TOKEN=//p' "$SUT_DIR/.env" | tail -n 1)
+export E2E_LEMMY_ESTADO=$PACOTE/estado-b
+export E2E_LEMMY_CURL=$SUT_DIR/.bancada/curl-bancada.sh
+exec $RAIZ/drivers/lemmy/driver.sh "\$@"
+EOF
+      ;;
   esac
   chmod +x "$PACOTE/bin/drv-a" "$PACOTE/bin/drv-b"
   DRV_A=$PACOTE/bin/drv-a
@@ -525,7 +577,12 @@ pacote_ofensores() {
   # o provisionamento gera no .env (a senha do
   # Postgres e o setupPassword — as senhas das
   # contas nunca pousam em arquivo:
-  # docs/misskey.md)
+  # docs/misskey.md); o Lemmy, o token da bia e os
+  # segredos da instância que o provisionamento
+  # gera no .env (a senha do Postgres, a senha do
+  # admin do bloco setup e a chave do pictrs — a
+  # senha da bia nunca pousa em arquivo:
+  # docs/lemmy.md)
   local chaves_sut
   case $SUT in
     trama) chaves_sut="E2E_TRAMA_TOKEN E2E_TRAMA_SENHA_BIA" ;;
@@ -533,6 +590,7 @@ pacote_ofensores() {
     mastodon) chaves_sut="E2E_MASTODON_TOKEN E2E_MASTODON_SECRET_KEY_BASE E2E_MASTODON_OTP_SECRET E2E_MASTODON_VAPID_PRIVATE_KEY E2E_MASTODON_DB_SENHA E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY E2E_MASTODON_ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" ;;
     pixelfed) chaves_sut="E2E_PIXELFED_TOKEN E2E_PIXELFED_APP_KEY E2E_PIXELFED_DB_SENHA E2E_PIXELFED_DB_SENHA_ROOT" ;;
     misskey) chaves_sut="E2E_MISSKEY_TOKEN E2E_MISSKEY_TOKEN_RAIZ E2E_MISSKEY_DB_SENHA E2E_MISSKEY_SETUP_PASSWORD" ;;
+    lemmy) chaves_sut="E2E_LEMMY_TOKEN E2E_LEMMY_DB_SENHA E2E_LEMMY_ADMIN_SENHA E2E_LEMMY_PICTRS_CHAVE" ;;
   esac
   for chave in $chaves_sut; do
     valor=$(le_env "$SUT_DIR/.env" "$chave")
@@ -781,6 +839,20 @@ passo1() {
 }
 
 passo2() {
+  if [ "$SUT" = "lemmy" ] && ! declara b seguir; then
+    # a forma desta linha (docs/lemmy.md, seção
+    # «Executor»): o veredito sai da declaração — a
+    # usuária do Lemmy não assina Person — e NÃO
+    # arma o bloqueio de suporte da máquina
+    # genérica: o vínculo desta linha não nasce
+    # aqui, nasce no passo 3, na forma adaptada (a
+    # alice assina a comunidade), e é dele que os
+    # passos seguintes dependem
+    registra 2 "SUT segue o test server" "" 0 \
+      "não suportado" \
+      "operação seguir não declarada pelo lado b (passo 2) — a bia não assina Person; o vínculo desta linha nasce no passo 3, na forma adaptada (a alice assina a comunidade)"
+    return
+  fi
   portao 2 "SUT segue o test server" b:seguir a:seguidoras || return
   acao 2 b drv_b seguir "$HANDLE_A" || return
   confirma 2 PASSO2_SEGUIDORAS "$T_PROP" \
@@ -790,6 +862,32 @@ passo2() {
 }
 
 passo3() {
+  if [ "$SUT" = "lemmy" ]; then
+    # a forma adaptada (a adaptação-mãe do mapa do
+    # #126): quem assina é a alice, e o alvo é a
+    # COMUNIDADE — é dela que o conteúdo da bia
+    # distribui. A confirmação é o Accept
+    # observável no lado do test server: a
+    # comunidade consta do seguindo da alice (a
+    # lista só carrega follows aceitos, e a
+    # comunidade aceita automaticamente, por
+    # desenho do produto). A contagem de
+    # assinantes no lado do SUT não é superfície
+    # do contrato (seguidoras fala da Person):
+    # o mesmo fato se confirma pelo lado do par,
+    # e a distribuição em si se prova no passo 4
+    portao 3 "test server assina a comunidade do SUT" \
+      a:seguir || return
+    acao 3 a drv_a seguir "$HANDLE_COMUNIDADE" || return
+    confirma 3 PASSO3_SEGUINDO_COMUNIDADE "$T_PROP" \
+      "sonda_contem drv_a seguindo $HANDLE_COMUNIDADE" \
+      || return
+    registra 3 "test server assina a comunidade do SUT" \
+      "PASSO3_SEGUINDO_COMUNIDADE" "$ESPERA_ULTIMA" \
+      "passa" \
+      "a alice assina a comunidade $HANDLE_COMUNIDADE: o Accept consta do seguindo dela"
+    return
+  fi
   portao 3 "test server segue o SUT de volta" a:seguir b:seguidoras || return
   acao 3 a drv_a seguir "$HANDLE_B" || return
   confirma 3 PASSO3_SEGUIDORAS "$T_PROP" \
@@ -836,6 +934,31 @@ passo6() {
 }
 
 passo7() {
+  if [ "$SUT" = "lemmy" ] && ! declara b reposts; then
+    # o veredito deste passo, nesta linha, é da
+    # DECLARAÇÃO, não da cascata (docs/lemmy.md):
+    # repostar/reposts não têm superfície em
+    # nenhum estado da rodada — a usuária não
+    # anuncia e não há contagem de anúncios; o
+    # Announce é ato da comunidade. Com o bloqueio
+    # armado nos passos 3/4 (a rodada morta no
+    # vínculo ou no conteúdo), o dependente herda
+    # nomeado; armado no passo 5, o passo continua
+    # não suportado (ele também dependeria do 6,
+    # e a nota o diz)
+    case ${BLOQUEIO:+$BLOQUEIO_CAUSA} in
+      "" | "passo 5"*) ;;
+      *)
+        veredito_bloqueado 7 \
+          "test server reposta a reply do SUT"
+        return
+        ;;
+    esac
+    registra 7 "test server reposta a reply do SUT" \
+      "" 0 "não suportado" \
+      "operação reposts não declarada pelo lado b (passo 7) — a usuária do Lemmy não anuncia e não há contagem de anúncios: o Announce é ato da comunidade (o passo também dependeria do 6 nesta linha)"
+    return
+  fi
   portao 7 "test server reposta a reply do SUT" \
     a:repostar b:reposts || return
   acao 7 a drv_a repostar "$REF_B_R" || return
@@ -846,7 +969,28 @@ passo7() {
     "o Announce conta 1 na reply da bia"
 }
 
+# libera_falha_p5_lemmy: na linha do Lemmy, a
+# falha do passo 5 (o P2 avulso que o produto não
+# ingere) só tem um dependente — o passo 6, que já
+# a herdou quando esta função roda. Os passos 8 e
+# 9 dependem do vínculo (passo 3) e do P1 (passo
+# 4), não do P2: com a causa armada no passo 5, ela
+# se libera; armada nos passos 3/4, ela fica e os
+# dependentes herdam nomeado. Fora da linha do
+# Lemmy, é no-op.
+libera_falha_p5_lemmy() {
+  [ "$SUT" = "lemmy" ] || return 0
+  [ "$BLOQUEIO" = "falha" ] || return 0
+  case $BLOQUEIO_CAUSA in
+    "passo 5"*)
+      BLOQUEIO=""
+      BLOQUEIO_CAUSA=""
+      ;;
+  esac
+}
+
 passo8() {
+  libera_falha_p5_lemmy
   portao 8 "SUT deleta o P1" b:deletar "a:sumiu?" "b:sumiu?" || return
   acao 8 b drv_b deletar P1 || return
   confirma 8 PASSO8_SUMIU_PAR "$T_PROP" 'drv_a "sumiu?" P1' || return
@@ -858,6 +1002,7 @@ passo8() {
 }
 
 passo9() {
+  libera_falha_p5_lemmy
   portao 9 "test server bloqueia o SUT; SUT posta P3" \
     a:bloquear b:postar "a:recebeu?" || return
   acao 9 a drv_a bloquear "$HANDLE_B" || return
@@ -1227,6 +1372,13 @@ versao_sut() {
       v=$(le_env "$SUT_DIR/.env" E2E_MISSKEY_VERSAO)
       [ -n "$v" ] || v=$(le_env "$SUT_DIR/env.example" E2E_MISSKEY_VERSAO)
       [ -n "$v" ] || v=${E2E_MISSKEY_VERSAO:-?}
+      printf '%s' "$v"
+      ;;
+    lemmy)
+      local v
+      v=$(le_env "$SUT_DIR/.env" E2E_LEMMY_VERSAO)
+      [ -n "$v" ] || v=$(le_env "$SUT_DIR/env.example" E2E_LEMMY_VERSAO)
+      [ -n "$v" ] || v=${E2E_LEMMY_VERSAO:-?}
       printf '%s' "$v"
       ;;
   esac

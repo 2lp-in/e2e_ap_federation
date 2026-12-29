@@ -15,9 +15,10 @@ compose oficial e registro das imagens — conferida de novo na
 abertura deste ciclo, com duas correções ao mapa registradas
 em «Conferido na fonte da tag» abaixo).
 
-A integração com o runner e o cenário específico do Lemmy
-são o filho B (#131), e a rodada viva é a pendência seguinte
-aos dois filhos. A decisão de régua da Lumen está registrada
+A integração com o runner é o filho B (#131, entregue: a
+seção «Executor» abaixo), o cenário específico do Lemmy é o
+filho C (#132), e a rodada viva é a pendência seguinte aos
+dois filhos. A decisão de régua da Lumen está registrada
 no #126: a coreografia **padrão** roda como ela é — e trava
 nomeado onde o desenho do produto não a modela —, e o cenário
 **específico** deste SUT (a trilha T-LEMMY do filho B, na
@@ -546,17 +547,187 @@ Os do mapa do #126, na forma que este filho os consome:
   viva, e falha nela volta como desenho nomeado, nunca como
   verificação relaxada.
 
+## Executor (`runner/rodada.sh`, ticket #131)
+
+A rodada GoToSocial × Lemmy é a **linha padrão** da
+coreografia, com o SUT selecionado pelo ambiente — a
+forma integrada é:
+
+```sh
+E2E_SUT=lemmy E2E_RUN_ID=<id-da-rodada> \
+  runner/rodada.sh
+```
+
+- `E2E_SUT=lemmy` escolhe o SUT; sem a variável, o
+  padrão é `trama` e o comportamento é **idêntico** ao
+  da rodada inaugural — a seleção não muda nada dos
+  caminhos do Trama, do archelon, do Mastodon, do
+  Pixelfed e do Misskey (as configurações antigas da
+  suíte do runner provam). Valor desconhecido morre
+  nomeado (`ERR_BANCADA_CONFIG`) nas pré-checagens,
+  antes de subir qualquer contêiner.
+- O que a seleção troca, e só isso: o diretório do
+  harness do SUT (`E2E_LEMMY_DIRETORIO`), o
+  provisionamento chamado (o deste harness, com a
+  âncora `E2E_LEMMY_DRIVER` e a CA do GoToSocial como
+  extra do bundle), o wrapper `drv-b` do pacote
+  (prefixo `E2E_LEMMY_*`, token resolvido do `.env`
+  do harness na invocação — a tranca do #37), as
+  chaves da varredura de segredo do pacote (o token
+  da bia e os segredos da instância que o
+  provisionamento gera no `.env` — a senha do
+  Postgres, a senha do admin do bloco `setup` e a
+  chave do pictrs; a senha da bia nunca pousa em
+  arquivo, então não há o que varrer dela), o nome
+  do log do SUT no pacote (`lemmy.log`), a ordem da
+  derrubada (o SUT antes do GoToSocial, a régua do
+  #41) e o nome/versão do SUT em `rodada.json` e na
+  linha da tabela (padrão: `Lemmy` e a linha pinada
+  lida do `.env`/`env.example` do harness — a
+  0.19.22; `E2E_SUT_NOME`/`E2E_SUT_VERSAO` continuam
+  vencendo quando passados).
+- **Os tetos da classe pesada entram no orçamento
+  do runner pra esta configuração**: o teto do
+  conjunto que a pré-checagem afirma
+  (`ERR_BANCADA_SEM_JANELA` abaixo de teto + 1 GiB
+  de reserva) é **3072 MiB** com o Lemmy selecionado
+  — não os 1024 MiB dos SUTs leves. A soma dos três
+  serviços do produto (1792 MiB / 1,75 CPU, a tabela
+  da seção «Tetos e janela») cabe nesse teto e não
+  cabe no envelope antigo, e a suíte do runner o
+  afirma como dado: a soma lida do compose
+  versionado, o teto que o runner aplica a esta
+  configuração e a janela de boot do
+  provisionamento (600s, em minutos — não os 180s
+  da lib) são verificações nomeadas, não folga
+  silenciosa. `E2E_TETO_CONJUNTO_MB` continua
+  vencendo quando passado.
+- A fiação conjunta tem a forma deste SUT: a
+  entrega da confiança ao par acontece **dentro** do
+  provisionamento do Lemmy, antes da afirmação de
+  federação (a `entrega_confianca_ao_par` do filho
+  A, molde do #106: a raiz deste harness anexada à
+  loja do GoToSocial, com o restart e a espera do
+  boot do par pagos por quem reinicia) — a colheita
+  do runner, que roda depois, encontra a raiz já no
+  bundle e é no-op pra este SUT, como pro Pixelfed e
+  pro Misskey.
+
+### A linha padrão com a adaptação-mãe
+
+A coreografia **não se dobra** pra este SUT (a
+decisão registrada no #126): a linha padrão roda
+como ela é, e o Lemmy trava nomeado onde o produto
+não modela — as falhas declaradas são a medida da
+divergência. A única adaptação é a **mãe**, a do
+mapa: o conteúdo mora na comunidade, então a bia
+posta nela e a alice a assina. O que muda de forma,
+passo a passo:
+
+- **Passo 2 — não suportado nomeado, sem cascata.**
+  O veredito sai da declaração (`seguir` não
+  declarado pelo lado b: a usuária do Lemmy não
+  assina `Person`) e **não arma o bloqueio** que,
+  na máquina genérica, marcaria os passos 3, 4 e 8
+  como dependentes dele. Nesta linha o vínculo não
+  nasce aqui — nasce no passo 3, na forma adaptada;
+  bloquear os dependentes do 2 leria como defeito
+  um vínculo que existe, só não é de pessoa.
+- **Passo 3 — adaptado: a alice assina a
+  comunidade.** A ação é `seguir` sobre o handle da
+  comunidade fixa (`bancada@tested.local` — o nome é
+  a configuração do harness, `E2E_LEMMY_COMUNIDADE`,
+  a mesma do driver; o domínio é o do SUT). A
+  confirmação é o Accept observável **no lado do
+  test server**: a comunidade consta do `seguindo`
+  da alice (a lista do GtS só carrega follows
+  aceitos, e a comunidade aceita automaticamente,
+  por desenho do produto). A contagem de assinantes
+  no lado do SUT não é superfície do contrato —
+  `seguidoras` fala da `Person` — então o mesmo fato
+  se confirma pelo lado do par, e a distribuição em
+  si se prova no passo 4.
+- **Passos 4, 8 e 10 — a forma padrão.** O P1 da
+  bia nasce na comunidade e chega à alice pelo
+  `Announce` dela; a deleção (`Delete` do post) e a
+  derrubada não mudam de forma.
+- **Passo 5 — falha declarada, na segunda metade.**
+  A primeira metade tem que passar: a alice curte o
+  P1 da bia e a contagem de votos dele lê 1 no SUT
+  — é ela que separa «o produto não ingere post de
+  `Person`» de «nada federou». A segunda metade é a
+  divergência medida: o P2 da alice, post avulso de
+  `Person`, **não é ingerido** pelo produto (o
+  `recebeu?` do driver só observa as listagens da
+  comunidade), então o passo fecha em falha nomeada
+  na confirmação do recebimento — por desenho, não
+  por defeito.
+- **Passo 6 — falha por dependência do 5**, na
+  forma padrão da máquina de vereditos.
+- **Passo 7 — não suportado por declaração, não
+  por cascata.** `repostar`/`reposts` não têm
+  superfície em **nenhum** estado da rodada: a
+  usuária não anuncia e não há contagem de
+  anúncios — o `Announce` é ato da comunidade. O
+  veredito de capacidade se registra da declaração,
+  independente da falha do passo 5 (o passo também
+  dependeria do 6, e a nota o diz). Só com o
+  bloqueio armado nos passos 3/4 — a rodada morta
+  no vínculo ou no conteúdo — o dependente herda
+  nomeado, na forma padrão.
+- **Passos 8 e 9 — dependem do vínculo (3) e do P1
+  (4), não do P2.** A falha armada no passo 5 se
+  libera pra eles (o único dependente dela é o
+  passo 6, que já a herdou); armada nos passos 3/4,
+  ela fica e os dependentes herdam nomeado.
+- **Passo 9 — a medição aberta (R3).** No mundo
+  offline o passo passa pelo corte de observação do
+  driver (o molde do bloqueio em todos os drivers:
+  depois do `Block`, os posts da bia deixam de ser
+  observáveis pela alice). A rodada viva é quem
+  mede qual identidade o GtS de verdade honra
+  quando o anúncio do P3 sai do ator comunidade,
+  que não é o bloqueado — o palpite registrado no
+  mapa é a falha.
+
+**As réguas declaradas**: a da rodada viva é
+**6 passam / 2 falham / 2 não suportados / 1 a
+medir** (passam 0, 1, 3, 4, 8, 10; falham 5 e 6;
+não suportados 2 e 7; o 9 a medir). O veredito
+honesto esperado da configuração offline (drivers
+reais sobre os stubs) é **7 passam / 2 falham / 2
+não suportados** — o 9 passa pelo corte de
+observação, que é a resposta do mundo do stub; a
+rodada viva confirma ou refuta. Quem decide é a
+suíte (`tests/runner.sh`, configurações do Lemmy).
+A coreografia própria do Lemmy — a trilha de grupo,
+desenhada pra passar inteira — é o filho C (#132),
+fora deste ciclo.
+
+### A correção de integração no driver
+
+A integração achou um defeito do filho A, provado
+contra o mundo dos stubs: as operações de contagem
+do contrato leem a contagem sobre o post que
+**este** lado publicou (o molde «próprio» dos
+drivers do GtS e do Misskey), mas o `curtidas` do
+driver do Lemmy resolvia pelo corpus o post **do
+par** — na linha padrão, a primeira confirmação do
+passo 5 morreria `ERR_DRIVER_ALVO` sobre o P1 da
+própria bia. Este filho corrige o driver: o
+`curtidas` resolve o item próprio (do estado local
+do driver, ou das listagens da comunidade com a
+autoria da própria usuária). A prova é da suíte do
+runner (o passo 5 falha na confirmação do
+recebimento do P2, não na contagem) e da suíte do
+driver (a contagem sobre o post próprio).
+
 ## Pendências (fora deste ticket)
 
-- **Filho B (#131)**: a integração com o runner
-  (`E2E_SUT=lemmy`) e o **cenário específico T-LEMMY** — a
-  coreografia sobre a superfície deste SUT (a alice assina a
-  comunidade; a bia posta na sala; as confirmações leem a
-  contagem de seguidores da comunidade e as listagens dela),
-  desenhada pra passar inteira, ao lado da linha padrão que
-  trava nomeado onde o produto não modela. A régua provável
-  da linha padrão está no mapa: 6 passam / 2 falham / 2 não
-  suportados / 1 a medir.
+- **Filho C (#132)**: a coreografia própria do
+  Lemmy — a trilha de grupo do desenho do #10 (a
+  comunidade como distribuidora), desenhada pra
+  passar inteira, ao lado desta linha padrão.
 - **A rodada viva** GtS × Lemmy 0.19.22, em veículo próprio
   no tulipa-infra, depois dos dois filhos: é nela que o R2,
   o R3 e o R9 se medem, e que os tetos do R6 saem da

@@ -24,6 +24,16 @@
 #     nunca o score (up − down). A suíte planta um
 #     downvote de terceiro no mesmo post: o score
 #     vai a 0 e a contagem do driver continua 1.
+#   - a CONTAGEM É DO POST PRÓPRIO (SPEC-001, §
+#     Referências de post; correção do filho B,
+#     #131): em `curtidas`, o corpus_id resolve o
+#     post que ESTE lado publicou — a suíte planta
+#     o voto da alice no P3 da bia e lê a contagem
+#     dele pelo corpus; com a resolução pelo par, a
+#     chamada morre ERR_DRIVER_ALVO. (Mutação da
+#     ph7 do #131: o curtidas resolvendo pelo par
+#     outra vez morre nesta verificação — 1 falha,
+#     a desta seção.)
 #   - a MÍDIA: o upload é o POST
 #     /api/v3/image/upload (multipart) e o post
 #     nasce com a url da imagem e o ALT_TEXT do
@@ -269,6 +279,32 @@ else
 fi
 
 # ================================================================
+# A contagem é do post PRÓPRIO (SPEC-001, §
+# Referências de post; a correção do filho B,
+# ticket #131)
+# ================================================================
+# Em `deletar`, `curtidas` e `reposts`, o corpus_id
+# resolve o post PRÓPRIO; em `curtir`, `repostar` e
+# `responder`, o do par. A alice vota no post P3 da
+# bia pela API crua, e a contagem que o driver lê
+# pelo corpus tem que ser a desse post: com a
+# resolução pelo par, a chamada morre
+# ERR_DRIVER_ALVO (a alice não tem post com o
+# corpus P3) e a contagem do próprio some — é o
+# defeito que a integração do filho B mediu: na
+# linha padrão, a primeira confirmação do passo 5
+# (a contagem de votos do P1 da própria bia) morria
+# antes de medir qualquer federação.
+api token-alice POST /api/v3/post/like \
+  "{\"post_id\": $ID_P3, \"score\": 1}" >/dev/null
+N=$(drv_l curtidas P3) && RC=0 || RC=$?
+if [ "$RC" -eq 0 ] && [ "$N" = "1" ]; then
+  ok "curtidas P3: a contagem é a do post próprio (o voto da alice nele)"
+else
+  falha "curtidas P3: rc=$RC, veio '$N' — a resolução não é a do post próprio da SPEC-001"
+fi
+
+# ================================================================
 # O P4: sem CW, nomeado por item
 # ================================================================
 
@@ -354,7 +390,11 @@ if [ "$(printf '%s' "$CONTAGEM_API" | jq -r '.score')" = "0" ] \
 else
   falha "o mundo plantado: counts vieram $CONTAGEM_API"
 fi
-N=$(drv_l curtidas P1) && RC=0 || RC=$?
+# a contagem deste post (o da alice) se lê pela
+# REFERÊNCIA: na forma corpus, o curtidas é do
+# post PRÓPRIO (a SPEC-001, § Referências de post
+# — a seção do P3, acima, prova a forma corpus)
+N=$(drv_l curtidas "$REF_COMUNIDADE") && RC=0 || RC=$?
 if [ "$RC" -eq 0 ] && [ "$N" = "1" ]; then
   ok "curtidas: lê os upvotes (1), não o score (0)"
 else
@@ -362,7 +402,7 @@ else
 fi
 # curtir de novo é sucesso e não duplica
 if drv_l curtir P1 >/dev/null 2>&1 \
-  && [ "$(drv_l curtidas P1)" = "1" ]; then
+  && [ "$(drv_l curtidas "$REF_COMUNIDADE")" = "1" ]; then
   ok "curtir o já curtido: sucesso, sem duplicar"
 else
   falha "curtir repetido: duplicou ou falhou"

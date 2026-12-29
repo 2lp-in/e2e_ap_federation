@@ -199,6 +199,82 @@
 #       Misskey é a orçada em minutos (600s), não os
 #       180s genéricos.
 #
+# E as configurações do Lemmy (ticket #131, filho B
+# do #126), o sexto SUT selecionável — a LINHA
+# PADRÃO com a adaptação-mãe do mapa (a decisão do
+# #126: a coreografia não se dobra; a coreografia
+# própria do Lemmy é o filho C, #132):
+#   20. gotosocial × lemmy sem provisionamento —
+#       os drivers reais sobre os stubs: o Lemmy
+#       declara 8 das 13 operações e o conteúdo mora
+#       na comunidade, então o veredito honesto é o
+#       da régua declarada adaptada ao mundo do
+#       stub: os passos 0, 1, 3 (adaptado: a alice
+#       assina a COMUNIDADE), 4, 8, 9 e 10 passam —
+#       o 9 pelo corte de observação do driver, que
+#       é a resposta do mundo do stub à medição
+#       aberta do R3 —, os passos 5 e 6 falham por
+#       desenho (o post avulso de Person não é
+#       ingerido; o 5 na confirmação do recebimento
+#       do P2, NÃO na contagem de votos do P1 — a
+#       afirmação que prova a correção do curtidas
+#       do driver, que resolvia o post do par em vez
+#       do próprio) e os passos 2 e 7 são "não
+#       suportado" nomeados (seguir Person e
+#       repostar não são modelados; o 7 por
+#       declaração, não por cascata do 5); placar
+#       7/2/2, rodada COM FALHAS (as declaradas); e
+#       o rodada.json nomeia o SUT pelos padrões do
+#       runner (Lemmy + a linha pinada do harness,
+#       0.19.22), sem E2E_SUT_NOME/VERSAO.
+#   21. provisionamento real conjunto com o lemmy —
+#       os dois provisionamentos sobre os stubs: a
+#       rodada completa a coreografia com os passos
+#       declarados falhando (sai 1, como a
+#       configuração 20), o token da bia e os
+#       segredos da instância que o provisionamento
+#       gerar fora do pacote (a varredura os cobre:
+#       a senha do Postgres, a senha do admin do
+#       bloco setup e a chave do pictrs), a CA do
+#       lemmy anexada à loja do GtS com restart,
+#       lemmy.log no pacote e a derrubada lemmy
+#       antes de GtS.
+#   22. os tetos da classe pesada no orçamento do
+#       runner: a soma dos três serviços do Lemmy
+#       lida do compose versionado (1792 MiB / 1,75
+#       CPU) cabe no teto que o runner afirma pra
+#       esta configuração (3072 MiB — a pré-checagem
+#       morre ERR_BANCADA_SEM_JANELA um MiB abaixo
+#       de teto + reserva e passa no exato) e NÃO
+#       cabe no envelope de 1024 MiB dos SUTs leves;
+#       e a janela de boot do provisionamento do
+#       Lemmy é a orçada em minutos (600s), não os
+#       180s genéricos.
+#
+# A mutação da ph7 do #131 (manual, sobre o
+# runner/rodada.sh e o drivers/lemmy/driver.sh):
+# 6/6 mortos — o passo 2 sem a forma do Lemmy (a
+# cascata volta: 15 falhas, os passos 4/8/9 viram
+# dependentes); o passo 3 assinando a bia em vez
+# da comunidade (9: a confirmação
+# PASSO3_SEGUINDO_COMUNIDADE morre e cascateia);
+# a liberação da falha do passo 5 sem casar nunca
+# (3: os passos 8 e 9 herdam a falha e o placar
+# muda); o passo 7 sem o veredito por declaração
+# (3: ele vira "falha — depende de: passo 5" e o
+# placar vai a 7/3/1); o curtidas do driver
+# resolvendo pelo par outra vez (1, na suíte do
+# driver: a verificação do curtidas P3); e o teto
+# do Lemmy de volta ao envelope leve (2: a
+# fronteira da pré-checagem não morde mais).
+# Controle verde: 341 verificações, 0 falhas.
+# (A campanha rodou em duas metades: um restart
+# do runtime matou a primeira no meio do quarto
+# mutante e apagou o log em /tmp; as contagens da
+# primeira metade foram lidas do log antes da
+# perda, e a segunda metade rodou com o log em
+# /home.)
+#
 # E a correção da contagem da tabela (ticket #50): a
 # suíte copiava a tabela de verdade e afirmava o
 # TOTAL de linhas de dados — que era 1 enquanto a
@@ -239,6 +315,7 @@ STUB_ARCH=$RAIZ/tests/stubs/archelon-curl.sh
 STUB_MAST=$RAIZ/tests/stubs/mastodon-curl.sh
 STUB_PIX=$RAIZ/tests/stubs/pixelfed-curl.sh
 STUB_MIS=$RAIZ/tests/stubs/misskey-curl.sh
+STUB_LEM=$RAIZ/tests/stubs/lemmy-curl.sh
 DRV_FALSO=$RAIZ/drivers/falso/driver.sh
 DRV_GTS=$RAIZ/drivers/gotosocial/driver.sh
 DRV_TRAMA=$RAIZ/drivers/trama/driver.sh
@@ -246,6 +323,7 @@ DRV_ARCH=$RAIZ/drivers/archelon/driver.sh
 DRV_MAST=$RAIZ/drivers/mastodon/driver.sh
 DRV_PIX=$RAIZ/drivers/pixelfed/driver.sh
 DRV_MIS=$RAIZ/drivers/misskey/driver.sh
+DRV_LEM=$RAIZ/drivers/lemmy/driver.sh
 RODADA=$RAIZ/runner/rodada.sh
 
 TOTAL=0
@@ -296,7 +374,8 @@ mundo() {
   local tmp=$1
   mkdir -p "$tmp/bin" "$tmp/rede" "$tmp/saida" \
     "$tmp/h-gts" "$tmp/h-trama" "$tmp/h-archelon" \
-    "$tmp/h-mastodon" "$tmp/h-pixelfed" "$tmp/h-misskey"
+    "$tmp/h-mastodon" "$tmp/h-pixelfed" "$tmp/h-misskey" \
+    "$tmp/h-lemmy"
   cp "$STUB_DOCKER" "$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
   cp -r "$RAIZ/servidores/gotosocial/." "$tmp/h-gts/"
@@ -305,9 +384,11 @@ mundo() {
   cp -r "$RAIZ/servidores/mastodon/." "$tmp/h-mastodon/"
   cp -r "$RAIZ/servidores/pixelfed/." "$tmp/h-pixelfed/"
   cp -r "$RAIZ/servidores/misskey/." "$tmp/h-misskey/"
+  cp -r "$RAIZ/servidores/lemmy/." "$tmp/h-lemmy/"
   rm -f "$tmp/h-gts/.env" "$tmp/h-trama/.env" \
     "$tmp/h-archelon/.env" "$tmp/h-mastodon/.env" \
-    "$tmp/h-pixelfed/.env" "$tmp/h-misskey/.env"
+    "$tmp/h-pixelfed/.env" "$tmp/h-misskey/.env" \
+    "$tmp/h-lemmy/.env"
   cp "$RAIZ/docs/INTEROPERABILIDADE.md" "$tmp/tabela.md"
   # a sonda de egress: alcançar fora da rede FALHA
   cat >"$tmp/bin/egress" <<'EOF'
@@ -334,6 +415,7 @@ roda_runner() {
     E2E_MASTODON_DIRETORIO="$tmp/h-mastodon" \
     E2E_PIXELFED_DIRETORIO="$tmp/h-pixelfed" \
     E2E_MISSKEY_DIRETORIO="$tmp/h-misskey" \
+    E2E_LEMMY_DIRETORIO="$tmp/h-lemmy" \
     E2E_MEM_LIVRE_MB="${E2E_TESTE_MEM_LIVRE_MB:-999999}" \
     E2E_ESPERA_INTERVALO=0.2 \
     E2E_TIMEOUT_PROPAGACAO=15 E2E_TIMEOUT_CONTAGEM=10 \
@@ -362,24 +444,29 @@ roda_runner_real() {
     E2E_MASTODON_DIRETORIO="$tmp/h-mastodon" \
     E2E_PIXELFED_DIRETORIO="$tmp/h-pixelfed" \
     E2E_MISSKEY_DIRETORIO="$tmp/h-misskey" \
+    E2E_LEMMY_DIRETORIO="$tmp/h-lemmy" \
     E2E_GTS_DRIVER="$DRV_GTS" \
     E2E_TRAMA_DRIVER="$DRV_TRAMA" \
     E2E_ARCHELON_DRIVER="$DRV_ARCH" \
     E2E_MASTODON_DRIVER="$DRV_MAST" \
     E2E_PIXELFED_DRIVER="$DRV_PIX" \
     E2E_MISSKEY_DRIVER="$DRV_MIS" \
+    E2E_LEMMY_DRIVER="$DRV_LEM" \
     E2E_GTS_STUB_REDE="$tmp/rede" \
     E2E_TRAMA_STUB_REDE="$tmp/rede" \
     E2E_ARCHELON_STUB_REDE="$tmp/rede" \
     E2E_MASTODON_STUB_REDE="$tmp/rede" \
     E2E_PIXELFED_STUB_REDE="$tmp/rede" \
     E2E_MISSKEY_STUB_REDE="$tmp/rede" \
+    E2E_LEMMY_STUB_REDE="$tmp/rede" \
     E2E_GTS_STUB_CURL="$STUB_GTS" \
     E2E_TRAMA_STUB_CURL="$STUB_TRAMA" \
     E2E_ARCHELON_STUB_CURL="$STUB_ARCH" \
     E2E_MASTODON_STUB_CURL="$STUB_MAST" \
     E2E_PIXELFED_STUB_CURL="$STUB_PIX" \
     E2E_MISSKEY_STUB_CURL="$STUB_MIS" \
+    E2E_LEMMY_STUB_CURL="$STUB_LEM" \
+    E2E_LEMMY_STUB_DIR="$tmp/h-lemmy" \
     E2E_TRAMA_STUB_DIR="$tmp/h-trama" \
     E2E_ARCHELON_STUB_DIR="$tmp/h-archelon" \
     E2E_MASTODON_STUB_DIR="$tmp/h-mastodon" \
@@ -2427,6 +2514,437 @@ else
   falha "janela do misskey: orçamento de boot de ${BOOT19:-0}s não é o da classe pesada"
 fi
 rm -rf "$T19"
+
+# ================================================================
+# Configuração 20: gotosocial × lemmy SEM
+# provisionamento (ticket #131) — a linha padrão
+# com a adaptação-mãe
+# ================================================================
+# Os drivers REAIS dos dois lados sobre os stubs,
+# a rede compartilhada dos dois mundos (o mundo do
+# stub do Lemmy é o formato da rede falsa, como o
+# dos outros). O veredito honesto NÃO é o placar
+# cheio dos SUTs de 13 operações: é a régua
+# declarada da linha padrão (docs/lemmy.md, seção
+# «Executor») adaptada ao mundo do stub — passam
+# 0, 1, 3 (adaptado), 4, 8, 9 e 10; falham 5 e 6
+# por desenho; 2 e 7 são "não suportado" nomeados.
+# O 9 passa pelo corte de observação do driver (a
+# resposta do mundo do stub à medição aberta do
+# R3; a rodada viva é quem mede o GtS de verdade).
+# E o rodada.json nomeia o SUT pelos PADRÕES do
+# runner (sem E2E_SUT_NOME/E2E_SUT_VERSAO no
+# ambiente): Lemmy, e a linha pinada lida do
+# harness.
+
+T20=$(mktemp -d)
+mundo "$T20"
+ANTES20=$(linhas_tabela "$T20/tabela.md")
+mkdir -p "$T20/rede/contas" "$T20/rede/tokens" "$T20/estado-a" "$T20/estado-b"
+# o mundo do stub do GoToSocial: a alice existe e
+# tem token (o molde da configuração 2)
+printf 'alice\n' >"$T20/rede/contas/alice"
+# e o mundo do stub do Lemmy: as contas pelo handle
+# completo, nascendo abertas (o molde de
+# tests/lemmy.sh) — incluindo a conta do ator Group:
+# é o que a criação da comunidade grava na rede
+# compartilhada (o stub a registra em
+# community/create); sem ela, o seguir da alice não
+# tem alvo
+printf 'username=alice\ndomain=probe.local\nlocked=false\n' \
+  >"$T20/rede/contas/alice@probe.local"
+printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+  >"$T20/rede/contas/bia@tested.local"
+printf 'username=bancada\ndomain=tested.local\nlocked=false\ngrupo=1\n' \
+  >"$T20/rede/contas/bancada@tested.local"
+TOK_A20=$(printf 'token-%s' alice)
+TOK_B20=$(printf 'token-%s' bia)
+printf 'alice@probe.local\n' >"$T20/rede/tokens/$TOK_A20"
+printf 'bia@tested.local\n' >"$T20/rede/tokens/$TOK_B20"
+printf '1\n' >"$T20/rede/contador"
+# o site e a comunidade fixa, como o
+# provisionamento os deixaria (o mundo do stub do
+# Lemmy mora na rede compartilhada)
+printf 'id=1\nname=bancada\ntitle=Bancada\nposting_restricted_to_mods=false\n' \
+  >"$T20/rede/comunidade"
+printf 'federation_enabled=true\nregistration_mode=Open\ncaptcha_enabled=false\nrequire_email_verification=false\n' \
+  >"$T20/rede/site"
+# o .env do harness do lemmy, como o
+# provisionamento o deixaria: a linha pinada e o
+# token da bia (a varredura do pacote o lê daqui)
+printf 'E2E_LEMMY_VERSAO=0.19.22\nE2E_LEMMY_TOKEN=%s\n' \
+  "$TOK_B20" >"$T20/h-lemmy/.env"
+cat >"$T20/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_GTS_URL=https://probe.local
+export E2E_GTS_TOKEN=$TOK_A20
+export E2E_GTS_ESTADO=$T20/estado-a
+export E2E_GTS_CURL=$STUB_GTS
+export E2E_GTS_STUB_REDE=$T20/rede
+exec $DRV_GTS "\$@"
+EOF
+cat >"$T20/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_LEMMY_URL=https://tested.local
+export E2E_LEMMY_TOKEN=$TOK_B20
+export E2E_LEMMY_ESTADO=$T20/estado-b
+export E2E_LEMMY_CURL=$STUB_LEM
+export E2E_GTS_STUB_REDE=$T20/rede
+exec $DRV_LEM "\$@"
+EOF
+chmod +x "$T20/bin/drv-a" "$T20/bin/drv-b"
+
+OUT=$(E2E_SUT=lemmy \
+  E2E_DRV_A="$T20/bin/drv-a" E2E_DRV_B="$T20/bin/drv-b" \
+  roda_runner "$T20" rodada-lemmy-1) && RC=0 || RC=$?
+PACOTE=$T20/saida/rodada-rodada-lemmy-1
+
+confere "gts×lemmy: o runner sai 1 (as falhas declaradas da linha padrão)" \
+  "$RC" "1"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "gts×lemmy: o pacote existe com passos.jsonl"
+  confere "gts×lemmy: 11 passos registrados" \
+    "$(wc -l <"$PACOTE/passos.jsonl" | tr -d ' ')" "11"
+  for p in 0 1 4 8 9 10; do
+    confere "gts×lemmy: passo $p passa" \
+      "$(veredito "$PACOTE" "$p")" "passa"
+  done
+  confere "gts×lemmy: passo 2 é não suportado (seguir Person não é modelado)" \
+    "$(veredito "$PACOTE" 2)" "não suportado"
+  NOTA2_20=$(jq -r 'select(.passo == 2) | .evidencia' "$PACOTE/passos.jsonl")
+  case $NOTA2_20 in
+    *seguir*) ok "gts×lemmy: a nota do passo 2 nomeia a operação" ;;
+    *) falha "gts×lemmy: nota do passo 2: $NOTA2_20" ;;
+  esac
+  confere "gts×lemmy: passo 3 passa (a forma adaptada: a alice assina a comunidade)" \
+    "$(veredito "$PACOTE" 3)" "passa"
+  confere "gts×lemmy: a confirmação do passo 3 é a assinatura da comunidade" \
+    "$(jq -r 'select(.passo == 3) | .sonda' "$PACOTE/passos.jsonl")" \
+    "PASSO3_SEGUINDO_COMUNIDADE"
+  confere "gts×lemmy: passo 5 falha (a divergência declarada)" \
+    "$(veredito "$PACOTE" 5)" "falha"
+  NOTA5_20=$(jq -r 'select(.passo == 5) | .evidencia' "$PACOTE/passos.jsonl")
+  case $NOTA5_20 in
+    *PASSO5_RECEBEU*)
+      ok "gts×lemmy: o passo 5 falha na confirmação do recebimento do P2 (não na contagem — a correção do curtidas do driver)"
+      ;;
+    *)
+      falha "gts×lemmy: o passo 5 falhou fora do ponto declarado: $NOTA5_20"
+      ;;
+  esac
+  confere "gts×lemmy: passo 6 falha por dependência do 5" \
+    "$(veredito "$PACOTE" 6)" "falha"
+  confere "gts×lemmy: o passo 6 herda a causa nomeada do 5" \
+    "$(jq -r 'select(.passo == 6) | .evidencia' "$PACOTE/passos.jsonl")" \
+    "depende de: passo 5 (confirmação PASSO5_RECEBEU)"
+  confere "gts×lemmy: passo 7 é não suportado por declaração (não por cascata do 5)" \
+    "$(veredito "$PACOTE" 7)" "não suportado"
+  NOTA7_20=$(jq -r 'select(.passo == 7) | .evidencia' "$PACOTE/passos.jsonl")
+  case $NOTA7_20 in
+    *reposts*) ok "gts×lemmy: a nota do passo 7 nomeia a operação" ;;
+    *) falha "gts×lemmy: nota do passo 7: $NOTA7_20" ;;
+  esac
+  confere "gts×lemmy: placar do rodada.json é 7/2/2 (a régua offline declarada)" \
+    "$(jq -r '"\(.passos.passa)/\(.passos.falha)/\(.passos.nao_suportado)"' "$PACOTE/rodada.json")" \
+    "7/2/2"
+  confere "gts×lemmy: o rodada.json nomeia o SUT pelo padrão (Lemmy)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Lemmy"
+  confere "gts×lemmy: a versão do SUT é a linha pinada do harness" \
+    "$(jq -r .sut.versao "$PACOTE/rodada.json")" "0.19.22"
+  confere "gts×lemmy: sem subida, nenhum down é invocado" \
+    "$(ordem_down "$T20/rede/docker.log")" ""
+else
+  falha "gts×lemmy: pacote não foi gerado: $OUT / $(cat "$T20/runner.err")"
+fi
+confere "gts×lemmy: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T20/tabela.md")" "$((ANTES20 + 1))"
+if grep '^| 20' "$T20/tabela.md" | grep -q 'Lemmy 0.19.22'; then
+  ok "gts×lemmy: a linha da tabela nomeia o SUT e a linha pinada"
+else
+  falha "gts×lemmy: linha da tabela: $(grep '^| 20' "$T20/tabela.md" | tail -n 1)"
+fi
+rm -rf "$T20"
+
+# ================================================================
+# Configuração 21: provisionamento REAL conjunto
+# com o lemmy (ticket #131) — o pacote sem segredo,
+# a fiação conjunta e a derrubada, com o SUT novo
+# ================================================================
+# A configuração 18 com o SUT trocado: os dois
+# provisionamentos rodam sobre os stubs (o do
+# Lemmy com o one-off prepara do pictrs e a entrega
+# da confiança ao par dentro dele, molde do #106) e
+# a rodada completa a coreografia — com os passos
+# 5 e 6 falhando DE DECLARADOS, como na
+# configuração 20: a rodada sai 1 e o pacote fecha
+# mesmo assim. As afirmações: o token da bia que o
+# provisionamento receber NÃO está no pacote — nem
+# os segredos da instância que ele gerar no host (a
+# senha do Postgres, a senha do admin do bloco
+# setup e a chave do pictrs; a varredura cobre as
+# chaves de segredo do SUT), a CA do lemmy é anexada
+# à loja do GtS com o restart conjunto, os logs do
+# pacote são gotosocial.log + lemmy.log com
+# conteúdo, coletados antes da derrubada, e a ordem
+# da derrubada é lemmy antes de GtS.
+
+T21=$(mktemp -d)
+mundo "$T21"
+ANTES21=$(linhas_tabela "$T21/tabela.md")
+mkdir -p "$T21/host-tmp"
+touch "$T21/rede/rede-bancada"
+printf 'E2E_GTS_SENHA_ALICE=canario-131-senha-alice\nE2E_GTS_TOKEN=\n' \
+  >"$T21/h-gts/.env"
+# o .env do harness do lemmy com a linha pinada e
+# os três digests, e o token vazio: quem o preenche
+# é o provisionamento, na resposta do register (o
+# JWT vem na criação da conta)
+{
+  printf 'E2E_LEMMY_VERSAO=0.19.22\n'
+  printf 'E2E_LEMMY_DIGEST=313babf09eff312200e5e21db77a80e090adacb9a34cbb478b53fff558f95716\n'
+  printf 'E2E_LEMMY_DIGEST_POSTGRES=830a3a68b44ea68ed62cf4410a1dfee3f52e24367e57ca5cfe089a0dcfe5e3bf\n'
+  printf 'E2E_LEMMY_DIGEST_PICTRS=6c64d7d282b67931716861b92bce48392791b57b571f5b7bbe132a10b4f0c39e\n'
+  printf 'E2E_LEMMY_TOKEN=\n'
+} >"$T21/h-lemmy/.env"
+
+OUT=$(E2E_SUT=lemmy roda_runner_real "$T21" rodada-lemmy-real-1) \
+  && RC=0 || RC=$?
+PACOTE=$T21/saida/rodada-rodada-lemmy-real-1
+
+confere "lemmy real: a rodada com provisionamento conjunto sai 1 (as falhas declaradas)" \
+  "$RC" "1"
+if [ -f "$PACOTE/passos.jsonl" ]; then
+  ok "lemmy real: o pacote existe com passos.jsonl"
+  confere "lemmy real: passo 1 passa (provisionamento + P1)" \
+    "$(veredito "$PACOTE" 1)" "passa"
+  confere "lemmy real: passo 5 falha (a divergência declarada, também com provisionamento)" \
+    "$(veredito "$PACOTE" 5)" "falha"
+  confere "lemmy real: passo 10 passa (derrubada)" \
+    "$(veredito "$PACOTE" 10)" "passa"
+  NDOWNS21=$(grep -c 'seq down$' "$T21/rede/docker.log" || true)
+  confere "lemmy real: a derrubada rodou uma vez só (down -v ×2)" \
+    "$NDOWNS21" "2"
+  confere "lemmy real: a ordem da derrubada é lemmy antes de GtS" \
+    "$(ordem_down "$T21/rede/docker.log")" "h-lemmy h-gts "
+  if grep -q 'raiz-de-ca-de-mentira-da-bancada-h-lemmy' \
+    "$T21/h-gts/.bancada/ca-raiz.crt"; then
+    ok "lemmy real: a CA do lemmy foi anexada à loja do GtS"
+  else
+    falha "lemmy real: a CA do lemmy não está na loja do GtS"
+  fi
+  NRESTART21=$(grep -c 'seq restart gotosocial' "$T21/rede/docker.log" || true)
+  confere "lemmy real: o restart conjunto é o segundo restart do GtS" \
+    "$NRESTART21" "2"
+  LINHA_LOG21=$(grep -n 'seq logs projeto=' "$T21/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  LINHA_DOWN21=$(grep -n 'seq down projeto=' "$T21/rede/docker.log" \
+    | head -n 1 | cut -d: -f1)
+  if [ -n "$LINHA_LOG21" ] && [ -n "$LINHA_DOWN21" ] \
+    && [ "$LINHA_LOG21" -lt "$LINHA_DOWN21" ]; then
+    ok "lemmy real: os logs são coletados antes da derrubada"
+  else
+    falha "lemmy real: ordem logs×down (logs na linha ${LINHA_LOG21:-nenhuma}, down na ${LINHA_DOWN21:-nenhuma})"
+  fi
+  if grep -q 'stub: log falso do projeto' "$PACOTE/logs/gotosocial.log" \
+    && grep -q 'stub: log falso do projeto' "$PACOTE/logs/lemmy.log"; then
+    ok "lemmy real: os logs do pacote são gotosocial.log + lemmy.log, com conteúdo"
+  else
+    falha "lemmy real: logs do pacote (gts: $(ls "$PACOTE/logs" 2>/dev/null | tr '\n' ' '))"
+  fi
+  confere "lemmy real: o rodada.json nomeia o SUT pelo padrão (Lemmy)" \
+    "$(jq -r .sut.software "$PACOTE/rodada.json")" "Lemmy"
+  confere "lemmy real: a versão do SUT é a linha pinada" \
+    "$(jq -r .sut.versao "$PACOTE/rodada.json")" "0.19.22"
+else
+  falha "lemmy real: pacote não foi gerado: $OUT / $(cat "$T21/runner.err")"
+fi
+TOK_B21=$(sed -n 's/^E2E_LEMMY_TOKEN=//p' "$T21/h-lemmy/.env" | tail -n 1)
+if [ -n "$TOK_B21" ]; then
+  ok "lemmy real: o provisionamento gerou o token do lemmy"
+else
+  falha "lemmy real: o token não foi gerado no .env do harness"
+fi
+if [ -n "$TOK_B21" ] && grep -rqF "$TOK_B21" "$PACOTE" 2>/dev/null; then
+  falha "lemmy real: o pacote contém o token do lemmy (a varredura não o cobre)"
+else
+  ok "lemmy real: o pacote não contém o token do lemmy"
+fi
+for CHAVE21 in DB_SENHA ADMIN_SENHA PICTRS_CHAVE; do
+  SEGREDO21=$(sed -n "s/^E2E_LEMMY_${CHAVE21}=//p" \
+    "$T21/h-lemmy/.env" | tail -n 1)
+  if [ -n "$SEGREDO21" ]; then
+    ok "lemmy real: o provisionamento gerou o segredo $CHAVE21"
+  else
+    falha "lemmy real: o segredo $CHAVE21 não foi gerado no .env do harness"
+  fi
+  if [ -n "$SEGREDO21" ] && grep -rqF "$SEGREDO21" "$PACOTE" 2>/dev/null; then
+    falha "lemmy real: o pacote contém o segredo $CHAVE21 (a varredura não o cobre)"
+  else
+    ok "lemmy real: o pacote não contém o segredo $CHAVE21"
+  fi
+done
+if grep -q "sed -n 's/^E2E_LEMMY_TOKEN=//p'" "$PACOTE/bin/drv-b" 2>/dev/null; then
+  ok "lemmy real: o wrapper drv-b resolve o token do lemmy na invocação"
+else
+  falha "lemmy real: o wrapper drv-b não resolve o token do lemmy"
+fi
+confere "lemmy real: a tabela ganhou exatamente uma linha" \
+  "$(linhas_tabela "$T21/tabela.md")" "$((ANTES21 + 1))"
+rm -rf "$T21"
+
+# ================================================================
+# Configuração 22: os tetos da classe pesada e a
+# janela no orçamento do runner (ticket #131)
+# ================================================================
+# O Lemmy é classe pesada, como o Mastodon, o
+# Pixelfed e o Misskey: a soma dos três serviços do
+# produto (1792 MiB) pede o teto de 3072 MiB da
+# rodada, não o envelope dos SUTs leves. Aqui o
+# orçamento é afirmado como DADO, em três leituras:
+# (1) a soma dos três serviços, lida do compose
+# versionado, é a declarada pelo filho A (1792 MiB
+# / 1,75 CPU) — cabe no teto de 3072 MiB e NÃO cabe
+# nos 1024 MiB dos leves; (2) o runner APLICA o teto
+# pesado a esta configuração: com a RAM livre um
+# MiB abaixo de teto + reserva (3072 + 1024), a
+# pré-checagem morre ERR_BANCADA_SEM_JANELA; no
+# exato, a rodada passa pela pré-checagem e roda;
+# (3) a janela de boot do provisionamento do Lemmy
+# é a orçada em minutos (600s padrão), não os 180s
+# genéricos da lib.
+
+T22=$(mktemp -d)
+mundo "$T22"
+mkdir -p "$T22/rede"
+cat >"$T22/bin/drv-a" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T22/rede
+exec $DRV_FALSO "\$@"
+EOF
+cat >"$T22/bin/drv-b" <<EOF
+#!/usr/bin/env bash
+export E2E_FALSO_REDE=$T22/rede
+exec $DRV_FALSO "\$@"
+EOF
+chmod +x "$T22/bin/drv-a" "$T22/bin/drv-b"
+
+# (1) a soma lida do compose versionado (a técnica
+# da suíte do provisionamento)
+awk '
+  /^  [a-z][a-z-]*:$/ { svc = $1; sub(/:$/, "", svc) }
+  /mem_limit:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    if (v ~ /g$/) { n = substr(v, 1, length(v) - 1) * 1024 }
+    else if (v ~ /m$/) { n = substr(v, 1, length(v) - 1) }
+    else { n = v }
+    mem[svc] = n
+  }
+  /cpus:/ {
+    v = $2; sub(/"$/, "", v); sub(/^"/, "", v)
+    cpu[svc] = v
+  }
+  END {
+    m3 = mem["lemmy"] + mem["db"] + mem["pictrs"]
+    c3 = cpu["lemmy"] + cpu["db"] + cpu["pictrs"]
+    printf "%d %.2f\n", m3, c3
+  }' "$RAIZ/servidores/lemmy/compose.yaml" >"$T22/tetos.txt"
+read -r MEM22 CPU22 <"$T22/tetos.txt"
+confere "tetos do lemmy: os três serviços somam 1792 MiB" \
+  "$MEM22" "1792"
+confere "tetos do lemmy: os três serviços somam 1.75 CPU" \
+  "$CPU22" "1.75"
+if [ "$MEM22" -le 3072 ] && [ "$MEM22" -gt 1024 ]; then
+  ok "tetos do lemmy: a soma cabe no teto pesado (3072) e não no envelope dos leves (1024)"
+else
+  falha "tetos do lemmy: a soma de ${MEM22} MiB não discrimina os dois tetos"
+fi
+
+# (2) o runner aplica o teto pesado a esta
+# configuração: um MiB abaixo de teto + reserva, a
+# pré-checagem morre nomeada; no exato, passa
+OUT=$(E2E_SUT=lemmy E2E_TESTE_MEM_LIVRE_MB=4095 \
+  E2E_DRV_A="$T22/bin/drv-a" E2E_DRV_B="$T22/bin/drv-b" \
+  roda_runner "$T22" rodada-teto-lem-1) && RC=0 || RC=$?
+confere "tetos do lemmy: livre = teto + reserva − 1 morre na pré-checagem" \
+  "$RC" "2"
+if grep -q 'ERR_BANCADA_SEM_JANELA' "$T22/runner.err"; then
+  ok "tetos do lemmy: a morte é nomeada ERR_BANCADA_SEM_JANELA"
+else
+  falha "tetos do lemmy: stderr sem o erro nomeado: $(cat "$T22/runner.err")"
+fi
+# a sonda positiva NÃO é de driver falso: a rede
+# falsa entrega por follow de AUTOR e não modela
+# a distribuição pela comunidade — nesta linha o
+# passo 3 adaptado assina a comunidade, e o P1 da
+# bia nunca "chegaria" à alice no mundo falso (a
+# rodada de mentira mediu exatamente isso na
+# primeira corrida desta configuração: o passo 4
+# morria por desenho do falso, não do teto). A
+# sonda positiva é o mundo da configuração 20
+# (drivers reais sobre os stubs): com a RAM no
+# exato, a rodada NÃO morre na pré-checagem — ela
+# roda inteira e sai 1, com as falhas declaradas
+# da linha, e o pacote fecha.
+mkdir -p "$T22/rede2/contas" "$T22/rede2/tokens" \
+  "$T22/estado-a" "$T22/estado-b"
+printf 'alice\n' >"$T22/rede2/contas/alice"
+printf 'username=alice\ndomain=probe.local\nlocked=false\n' \
+  >"$T22/rede2/contas/alice@probe.local"
+printf 'username=bia\ndomain=tested.local\nlocked=false\n' \
+  >"$T22/rede2/contas/bia@tested.local"
+printf 'username=bancada\ndomain=tested.local\nlocked=false\ngrupo=1\n' \
+  >"$T22/rede2/contas/bancada@tested.local"
+printf 'alice@probe.local\n' >"$T22/rede2/tokens/token-alice"
+printf 'bia@tested.local\n' >"$T22/rede2/tokens/token-bia"
+printf '1\n' >"$T22/rede2/contador"
+printf 'id=1\nname=bancada\ntitle=Bancada\nposting_restricted_to_mods=false\n' \
+  >"$T22/rede2/comunidade"
+printf 'federation_enabled=true\nregistration_mode=Open\ncaptcha_enabled=false\nrequire_email_verification=false\n' \
+  >"$T22/rede2/site"
+printf 'E2E_LEMMY_VERSAO=0.19.22\nE2E_LEMMY_TOKEN=token-bia\n' \
+  >"$T22/h-lemmy/.env"
+cat >"$T22/bin/drv-a2" <<EOF
+#!/usr/bin/env bash
+export E2E_GTS_URL=https://probe.local
+export E2E_GTS_TOKEN=token-alice
+export E2E_GTS_ESTADO=$T22/estado-a
+export E2E_GTS_CURL=$STUB_GTS
+export E2E_GTS_STUB_REDE=$T22/rede2
+exec $DRV_GTS "\$@"
+EOF
+cat >"$T22/bin/drv-b2" <<EOF
+#!/usr/bin/env bash
+export E2E_LEMMY_URL=https://tested.local
+export E2E_LEMMY_TOKEN=token-bia
+export E2E_LEMMY_ESTADO=$T22/estado-b
+export E2E_LEMMY_CURL=$STUB_LEM
+export E2E_GTS_STUB_REDE=$T22/rede2
+exec $DRV_LEM "\$@"
+EOF
+chmod +x "$T22/bin/drv-a2" "$T22/bin/drv-b2"
+OUT=$(E2E_SUT=lemmy E2E_TESTE_MEM_LIVRE_MB=4096 \
+  E2E_DRV_A="$T22/bin/drv-a2" E2E_DRV_B="$T22/bin/drv-b2" \
+  roda_runner "$T22" rodada-teto-lem-2) && RC=0 || RC=$?
+confere "tetos do lemmy: livre = teto + reserva roda a rodada inteira (sai 1, as falhas declaradas — não a morte da pré-checagem)" \
+  "$RC" "1"
+if [ -f "$T22/saida/rodada-rodada-teto-lem-2/passos.jsonl" ]; then
+  ok "tetos do lemmy: a sonda positiva gerou o pacote (a pré-checagem passou)"
+else
+  falha "tetos do lemmy: a sonda positiva não gerou pacote: $OUT / $(cat "$T22/runner.err")"
+fi
+
+# (3) a janela de boot orçada em minutos
+BOOT22=$(grep -o 'E2E_TIMEOUT_BOOT:-[0-9]*' \
+  "$RAIZ/servidores/lemmy/provisionar.sh" \
+  | head -n 1 | cut -d- -f2)
+confere "janela do lemmy: o boot é orçado em 600s" \
+  "$BOOT22" "600"
+if [ "${BOOT22:-0}" -gt 180 ]; then
+  ok "janela do lemmy: o orçamento de boot é em minutos, não os 180s genéricos"
+else
+  falha "janela do lemmy: orçamento de boot de ${BOOT22:-0}s não é o da classe pesada"
+fi
+rm -rf "$T22"
 
 printf '%s\n' '---'
 printf 'verificações: %d, falhas: %d\n' "$TOTAL" "$FALHAS"

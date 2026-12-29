@@ -549,6 +549,43 @@ resolve_corpus_par() {
   erro ERR_DRIVER_ALVO "nenhum post ou comentário de $PAR com o corpus $1 foi observado nas listagens da comunidade $COMUNIDADE_NOME"
 }
 
+resolve_corpus_proprio() {
+  # resolve_corpus_proprio <corpus>: o item
+  # PRÓPRIO com aquele corpus — do estado, ou das
+  # listagens da comunidade (posts, depois
+  # comentários) com a autoria da própria usuária.
+  # É a resolução das contagens do contrato
+  # (curtidas/reposts, SPEC-001 § Referências de
+  # post: em deletar, curtidas e reposts, o
+  # corpus_id é o post próprio; em curtir,
+  # repostar e responder, o do par) — o molde
+  # "proprio" dos drivers do GtS e do Misskey. A
+  # correção é do filho B (#131): o curtidas
+  # resolvia pelo par, e a primeira confirmação do
+  # passo 5 da linha padrão (a contagem de votos
+  # do P1 da própria bia) morria ERR_DRIVER_ALVO.
+  # Sem observação nenhuma, ERR_DRIVER_ALVO
+  # nomeado.
+  local linha view
+  linha=$(estado_por_corpus "$USUARIA" "$1")
+  if [ -n "$linha" ]; then
+    alvo_do_estado "$linha"
+    return 0
+  fi
+  corpus_partes "$1"
+  local esperado
+  esperado=$(printf '%s' "$CORPUS_CORPO" | normaliza_texto)
+  if view=$(busca_listagem_posts "$USUARIA" "$esperado"); then
+    alvo_da_view_post "$view" "$1"
+    return 0
+  fi
+  if view=$(busca_listagem_comentarios "$USUARIA" "$esperado"); then
+    alvo_da_view_comentario "$view" "$1"
+    return 0
+  fi
+  erro ERR_DRIVER_ALVO "nenhum post ou comentário próprio com o corpus $1 foi observado nas listagens da comunidade $COMUNIDADE_NOME"
+}
+
 resolve_alvo() {
   # resolve_alvo <alvo>: corpus (o item do par, o
   # uso do contrato) ou referência (do estado, ou
@@ -677,7 +714,14 @@ op_curtir() {
 
 op_curtidas() {
   exige_config
-  resolve_alvo "$1"
+  # a contagem é do item PRÓPRIO na forma corpus
+  # (a SPEC-001, § Referências de post); na forma
+  # referência, o alvo é o da referência
+  if corpus_formado "$1"; then
+    resolve_corpus_proprio "$1"
+  else
+    resolve_alvo "$1"
+  fi
   if [ "$ALVO_TIPO" = "comentario" ]; then
     http GET "/api/v3/comment?id=$ALVO_ID"
   else
