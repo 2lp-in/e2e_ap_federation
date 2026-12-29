@@ -172,6 +172,24 @@
 # suítes verde (o runner com 373 verificações e
 # 0 falhas).
 #
+# A mutação da ph7 do #139 (manual, sobre o
+# provisionar.sh, o driver e o stub do lemmy):
+# 3/3 mortos — o resolve_ref do driver de volta
+# ao POST (1 falha no lemmy-driver: a fronteira
+# morre ERR_DRIVER_ALVO com HTTP 405 em vez do
+# couldnt_find_object do produto); a afirmação
+# da federação de volta ao POST (2 falhas nesta
+# suíte: a corrida feliz e a idempotente morrem
+# ERR_PROVISIONAMENTO_FEDERACAO no 405 medido —
+# a assinatura do vermelho da ph4 e da
+# tentativa 3 ao vivo); e o stub sem o
+# resolve_object na camada de 405 ao método
+# errado (1 falha em cada suíte: a guarda
+# direta do POST no resolve_object deixa de
+# morrer no 405 medido). Controle verde: esta
+# suíte verde, o driver verde e a regressão
+# completa das 25 suítes verde.
+#
 # Uso: tests/provisionar-lemmy.sh (exit 0 = ok).
 set -u
 
