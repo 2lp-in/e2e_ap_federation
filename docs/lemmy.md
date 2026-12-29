@@ -331,7 +331,7 @@ presumido:
    senha do `.env` devolve o JWT do admin (por corrida, não
    persistido). Login recusado é morte nomeada: o admin não
    nasceu do setup.
-8. **As duas chaves do R1 — corrigidas e LIDAS DE VOLTA**
+8. **As chaves do R1 — corrigidas e LIDAS DE VOLTA**
    (a guarda central deste harness, na forma corrigida da
    fonte): o site nasce com `federation_enabled == false` e
    `registration_mode == RequireApplication` — esquecer
@@ -349,7 +349,18 @@ presumido:
    correção da chamada do site»: o EditSite é o
    `PUT /api/v3/site` com o objeto completo do formulário
    projetado do site lido — o `POST` desta rota é o
-   CreateSite. Correção do ticket #136.)
+   CreateSite. Correção do ticket #136.) **A terceira
+   chave** (correção do ticket #141, § «A correção da
+   assinatura do fetch»): `federation_signed_fetch` também
+   nasce `false` — e sem ela o fetch de resolução sai
+   **sem assinatura** e morre no Authorized Fetch da
+   contraparte (HTTP 401 medido na tentativa 4). Ela não
+   é campo do EditSite nem chave de config nesta versão:
+   o provisionamento a grava no estado persistido do
+   site, no banco da própria composição, **reinicia o
+   backend** (a config de federação nasce na partida) e
+   a **lê de volta** pelo mesmo `GET /api/v3/site` —
+   fora de `true`, `ERR_PROVISIONAMENTO_FEDERACAO`.
 9. **A comunidade fixa da rodada**: `bancada@tested.local`,
    criada pelo admin (`POST /api/v3/community`) se a leitura
    por nome a não achar, e **lida de volta**: ela tem que
@@ -510,14 +521,20 @@ desenho do produto, não de quebra.
 
 Os do mapa do #126, na forma que este filho os consome:
 
-- **R1 — Duas chaves nascem contra a bancada** (forma
+- **R1 — Três chaves nascem contra a bancada** (forma
   corrigida na fonte, § «Conferido na fonte»):
-  `federation_enabled == false` e
-  `registration_mode == RequireApplication`, os dois como
+  `federation_enabled == false`,
+  `registration_mode == RequireApplication` e
+  `federation_signed_fetch == false`, as três como
   **estado do site**. A guarda é a do § Provisionamento:
-  correção pelo `EditSite` + **leitura de volta** das duas —
-  mais a verificação de e-mail e o captcha, os outros muros
-  do registro sem UI, afirmados na mesma leitura.
+  correção pelo `EditSite` + **leitura de volta** das duas
+  primeiras — mais a verificação de e-mail e o captcha, os
+  outros muros do registro sem UI, afirmados na mesma
+  leitura — e a terceira pelo estado persistido +
+  restart + a mesma leitura de volta (o § «A correção da
+  assinatura do fetch», ticket #141: sem ela, o fetch de
+  resolução sai sem assinatura e a afirmação morre no 401
+  da contraparte).
 - **R2 — O par GtS × `Group`/`Page` nunca foi medido** (o
   risco que carrega a rodada viva, do filho B): seguir um
   ator `Group` e guardar o Accept, ingerir
@@ -1156,6 +1173,277 @@ ciclo usou `--force` uma única vez, no commit da ph5,
 sob autorização nomeada da Lumen (2026-12-29), pela
 causa do cccp#267 — o registro da ph4 inclui o stub
 como suíte e ele sozinho falha por construção.
+
+## A correção da assinatura do fetch (ticket #141)
+
+A tentativa 4 da rodada viva (veículo tulipa-infra#707,
+laudo 32272; diagnóstico no #126, comentário 32273)
+atravessou o 405 do #139 — o `resolve_object` como GET
+funciona — e abortou **no passo seguinte da mesma
+afirmação**, nas duas linhas: o Lemmy busca o ator da
+alice (`https://probe.local/users/alice`) e o
+GoToSocial responde **HTTP 401** —
+`AuthenticateFederatedRequest: http request wasn't
+signed or http signature was invalid`. A evidência de
+que o fetch chegou **sem assinatura verificável** é
+dos pacotes: no log do GtS a requisição morre em
+2,1 ms e **o GtS nunca buscou a chave pública no
+Lemmy** — a rejeição é anterior a qualquer
+verificação. O Lemmy tenta parsear o corpo do 401
+como objeto, falha, e a resolução responde
+`couldnt_find_object`: o provisionamento morre
+`ERR_PROVISIONAMENTO_FEDERACAO`. O GtS da bancada
+exige fetch assinado (o Authorized Fetch ligado na
+contraparte fixa), e Mastodon, Misskey e Pixelfed
+atravessaram esta mesma afirmação assinando. A
+pergunta que abriu o ciclo é a do ticket: o fetcher
+deste produto assina? A fonte da tag responde — e a
+resposta decide o desfecho.
+
+### A fonte: o fetcher assina, com a chave da instância, quando a instância liga
+
+- **A crate pinada é `activitypub_federation`
+  0.5.12** (o `Cargo.lock` da tag). Em
+  `src/fetch/mod.rs`, `fetch_object_http_with_accept`
+  — a função por onde passam a desreferência de
+  `ObjectId` (o caminho do `resolve_object` com URL)
+  e o WebFinger (`src/fetch/webfinger.rs` chama a
+  mesma função) — monta o GET e o assina com
+  `sign_request` **se e somente se**
+  `config.signed_fetch_actor` está presente; sem
+  ele, o fetch sai **sem assinatura**. O builder da
+  config (`src/config.rs`) documenta o método:
+  "Sets an actor to use to sign all federated fetch
+  requests".
+- **O Lemmy liga a chave na partida, com o ator do
+  site** (`src/lib.rs`): montada a
+  `FederationConfig`, `if local_site.
+  federation_signed_fetch { federation_config_
+  builder.signed_fetch_actor(&site) }` — o signatário
+  é o **ator do site** (o `ApubSite`, a instância
+  como ator `Application`, `https://tested.local/`),
+  e o `keyId` é o `main_key_id` do ator
+  (`src/http_signatures.rs` da crate:
+  `https://tested.local/#main-key`), com
+  `http_signature_compat(true)` no mesmo builder —
+  a forma de assinatura compatível com Mastodon.
+- **A chave é o `LocalSite.federation_signed_fetch`**
+  (`crates/db_schema/src/source/local_site.rs`), e
+  o comentário do próprio schema a documenta:
+  "Whether to sign outgoing Activitypub fetches
+  with private key of local instance. Some
+  Fediverse instances and platforms require this."
+  É feature do produto, feita exatamente pras
+  plataformas que exigem fetch assinado — o GtS é
+  uma delas.
+- **Ela nasce `false`**: a migração
+  `2023-11-02-120140_apub-signed-fetch` a cria
+  `NOT NULL DEFAULT FALSE`, e a criação do site
+  (`src/code_migrations.rs`) não a liga — o
+  `LocalSiteInsertForm` da criação carrega só
+  `site_id` e `site_setup`. Na mesma criação nasce
+  o par de chaves do ator do site
+  (`generate_actor_keypair`): **a chave de
+  assinatura existe por construção**; o que falta é
+  a instância ligar a chave.
+- **Nenhuma superfície de API ou de config a liga
+  nesta versão** — medido por varredura exaustiva
+  de `signed_fetch` na árvore da tag: fora o
+  schema, o `LocalSite` e o consumo na partida, o
+  nome não aparece. O `EditSite`
+  (`crates/api_common/src/site.rs`, os 44 campos do
+  #136) **não tem o campo**; o `CreateSite` também
+  não; o handler da edição
+  (`crates/api_crud/src/site/update.rs`) monta o
+  `LocalSiteUpdateForm` campo a campo e o que falta
+  cai no `..Default::default()` (sem mudança); os
+  structs de settings não têm a chave. Mandar
+  `federation_signed_fetch` no corpo do EditSite
+  seria **ignorado em silêncio** pela
+  desserialização — a presunção nova que este
+  ciclo recusa (é a família dos #136/#139: campo
+  que não é do formulário não corrige nada). A
+  **leitura** existe: o `GET /api/v3/site` expõe
+  `site_view.local_site.federation_signed_fetch` —
+  a leitura de volta que afirma a correção mora na
+  API, como a das outras duas chaves.
+- **A config de federação é montada uma vez, na
+  partida** (o builder roda antes de o servidor
+  servir): ligar a chave pede **restart do
+  backend** pra valer. E o restart não derruba os
+  JWTs: o segredo de assinatura deles é uma linha
+  da tabela `secret` do próprio banco
+  (`Secret::init` lê-ou-cria na partida;
+  `crates/db_schema/src/source/secret.rs`) — o JWT
+  do admin, colhido antes do restart, segue válido
+  depois dele, pela fonte.
+
+### O desfecho: há caminho assinado suportado (o 1 do ticket)
+
+O fetcher **assina** neste caminho quando a
+instância liga a chave que o produto fez pra isso.
+A superfície de acionamento em 0.19.22 é o **estado
+persistido do site** — a mesma natureza das duas
+chaves do R1 (estado do site, não config), com o
+canal mais fundo porque a API desta versão não o
+expõe. Declarar divergência de interop (o desfecho
+2) seria **medição falsa**: Lemmy × GtS com fetch
+autorizado é capacidade documentada e publicada do
+produto, não parede. O conserto é de
+provisionamento, e a divergência real que fica
+nomeada é outra: **a chave não tem setter de API
+nem de config em 0.19.22** — quem opera esta versão
+a liga no estado persistido, e é isso que o
+provisionamento passa a fazer, com a leitura de
+volta pela API afirmando o efeito.
+
+### O conserto: a terceira chave do R1
+
+A guarda do R1 ganha a terceira chave, na mesma
+seção do provisionamento, depois das duas do
+EditSite:
+
+1. **Lê** `federation_signed_fetch` pelo
+   `GET /api/v3/site` (a `site_local` de sempre).
+2. **Fora de `true`**: grava o estado do produto
+   no banco **da própria composição** —
+   `compose exec -T -e PGPASSWORD=<a senha do
+   banco> db psql -U lemmy -d lemmy -tAc "UPDATE
+   local_site SET federation_signed_fetch =
+   true"` — e **reinicia o backend**
+   (`compose restart lemmy`), esperando o boot de
+   novo pela espera nomeada `LEMMY_BOOT`. A senha é
+   o segredo que o próprio harness gera e guarda
+   no `.env` (o `E2E_LEMMY_DB_SENHA`): vai como
+   ambiente do `exec`, nunca impressa nem no
+   comando — a chamada não presume `pg_hba` local
+   nenhum, usa a credencial que a composição já
+   tem. Gravar sem reiniciar é a meia-correção que
+   a partida desmente: a config já nasceu sem a
+   chave, e o fetch seguiria sem assinatura com o
+   estado dizendo `true`.
+3. **Lê de volta** pelo `GET /api/v3/site`: fora
+   de `true` é `ERR_PROVISIONAMENTO_FEDERACAO`,
+   como as irmãs. **Idempotente**: já `true` na
+   leitura, não há escrita nem restart — a partida
+   que vale é a que leu o estado persistido, e
+   toda partida desta composição o lê (a invariante
+   do desenho: `true` no estado ⇒ o backend no ar
+   nasceu com ele, ou foi reiniciado por este
+   passo na corrida que o gravou).
+
+**Por que a escrita no banco não é o "improviso
+por fora da API" que este harness proíbe** (o
+cabeçalho do provisionamento veda SQL pra
+**recuperação de conta/token**): a vedação é
+contra **inventar** estado que o produto não
+modela pra contornar o produto — fabricar uma
+sessão, ressuscitar um token. Aqui a escrita
+aciona **o interruptor que o produto modela,
+documenta e consome**, na persistência do próprio
+produto, sobre a composição que é do harness (o
+banco nasce da imagem oficial, com a senha que o
+harness gera): nenhum comportamento é fabricado —
+quem assina é o produto, com a chave dele, pelo
+caminho dele; o provisionamento só entrega o
+estado que a instância operaria, e a afirmação do
+efeito é pela superfície pública de leitura do
+produto. A distinção fica escrita porque é ela que
+separa este conserto do atalho proibido.
+
+### O stub alinhado à superfície medida
+
+- **`site_json` para de fixar
+  `federation_signed_fetch: true`**: o valor vem do
+  estado do site (`site_campo
+  federation_signed_fetch false`) — o site deste
+  mundo **nasce com a chave desligada**, como o
+  produto (hoje o stub a responde sempre `true`:
+  presunção embutida, da família que esta bancada
+  paga — com ela, nem a leitura de volta teria o
+  que afirmar).
+- **O EditSite não aplica o campo**: o PUT segue
+  aplicando os campos do formulário; um corpo
+  carregando `federation_signed_fetch` o deixa
+  intocado — a guarda direta contra o stub pina os
+  dois lados (o campo no corpo não vira a chave; a
+  chave lida é a do estado).
+- **O canal da virada é modelado no stub do
+  docker**: o `exec` no serviço `db` da composição
+  do Lemmy roda o `psql` do UPDATE — aplica a
+  chave no arquivo de estado do mundo do stub,
+  registra a sequência no `docker.log` e responde
+  `UPDATE 1`; com o knob
+  `E2E_LEMMY_STUB_ASSINACAO_TRAVADA=1`, responde
+  sucesso **sem aplicar** (a deriva que a leitura
+  de volta existe pra pegar, na filosofia do
+  `SITE_TRAVADO`).
+- **A leitura da partida é modelada**: no `up` da
+  composição do Lemmy e no `restart lemmy`, o stub
+  do docker grava no mundo o valor com que o
+  backend nasceu (`site-boot`) — é ele, não o
+  estado cru, que governa o comportamento do
+  fetch, como no produto a config nasce na
+  partida.
+- **A consequência medida entra no modelo**: no
+  `resolve_object` do stub do Lemmy, resolver um
+  **ator remoto** (o ramo do ator, o caminho da
+  afirmação) exige o fetch assinado vigente na
+  partida — sem ele, a resolução morre
+  `couldnt_find_object`, a forma exata da
+  tentativa 4 (o 401 da contraparte vira este
+  erro nomeado no produto); com ele, resolve como
+  hoje. Os mundos pré-provisionados (a suíte do
+  driver e a configuração sem provisionamento do
+  runner) plantam o estado provisionado: a chave
+  no estado **e** no registro da partida.
+- **As guardas da suíte** (provisionamento): a
+  ordem no `docker.log` (o `exec` do UPDATE antes
+  do `restart lemmy`, o restart antes da
+  afirmação); o mundo ao fim com a chave `true` no
+  estado e na partida; a deriva do knob morrendo
+  `ERR_PROVISIONAMENTO_FEDERACAO` na leitura de
+  volta; a idempotência (a segunda corrida não
+  grava nem reinicia de novo); e as guardas
+  diretas do stub acima.
+
+### Recusados neste ciclo
+
+- **O desfecho 2 do ticket** (declarar divergência
+  de interop e re-escopar a afirmação pra entrega
+  de atividades): recusado pela fonte — a
+  divergência seria falsa; o caminho assinado
+  existe e é feature do produto. O que o desfecho
+  2 tem de verdade fica registrado: **sem** ligar
+  a chave, o fetch de resolução deste produto sai
+  sem assinatura — é o comportamento por padrão,
+  não uma parede de interop.
+- **`federation_signed_fetch` no corpo do
+  EditSite**: a struct não tem o campo; seria
+  ignorado em silêncio. Presunção nova, recusada
+  — e o stub passa a nem aplicá-lo, pra forma
+  errada morrer na suíte se um dia for tentada.
+- **Desligar o Authorized Fetch no GtS**: a
+  contraparte é fixa (a coluna 1 da bancada); os
+  outros SUTs atravessam assinando. Não se dobra
+  a contraparte pra caber no SUT.
+- **Remendar o binário ou a imagem pinada**: a
+  bancada mede o produto publicado; o conserto é
+  estado do produto, não código no produto.
+
+**Entrega (#141)**: o conserto acima no
+provisionamento e nos stubs, provado pelas suítes
+com as guardas nomeadas e pela mutação no ponto (o
+registro mora nos cabeçalhos das suítes). A prova
+ao vivo é a rodada do #126 redespachada no veículo
+#707: é nela que a afirmação da federação atravessa
+com o fetch assinado pelo ator do site (o `keyId`
+dele no log do GtS), junto do R2 e do R3 — e o que
+depender de fetch de objeto além do ator (a
+ingestão de `Page` remota, que sai pelo mesmo
+fetcher e portanto pela mesma chave) se mede lá,
+não aqui: este ciclo modela a superfície medida, a
+do ator.
 
 ## Pendências (fora deste ticket)
 
