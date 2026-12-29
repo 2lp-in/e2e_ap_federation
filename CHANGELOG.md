@@ -37,6 +37,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   varredura da implementação.
 
 ### Added
+- A coreografia do Lemmy no executor (#132,
+  filho C do #126): `E2E_COREOGRAFIA` seleciona
+  o roteiro da rodada — `padrao` (a omissão, a
+  linha da SPEC-001) ou `grupo`, a trilha de
+  grupo do desenho do #10 instanciada pro Lemmy
+  (a comunidade como distribuidora), só com
+  `E2E_SUT=lemmy`; valor desconhecido ou grupo
+  com outro SUT morre `ERR_BANCADA_CONFIG`
+  antes de qualquer passo. Na trilha, a alice
+  assina a comunidade, o P1 da bia chega pelo
+  `Announce`, o voto conta nos `upvotes`, o fio
+  de comentários atravessa nos dois sentidos, a
+  foto chega, o bloqueio local da bia corta a
+  observação dela e a deleção some dos dois
+  lados — a régua declarada é **passar em
+  todas** (11/0/0), contra a divergência medida
+  da linha padrão. O pacote registra a escolha
+  (o campo `coreografia` do `rodada.json`) e a
+  nota da linha da tabela nomeia a trilha. O P4
+  fica fora, nomeado (o driver o recusa por
+  item), e o ban de moderação federado fica
+  nomeado como superfície futura — o desenho
+  completo mora em `docs/lemmy.md`. A prova
+  offline mediu e corrigiu quatro fidelidades
+  da rede falsa: a comunidade do comentário é a
+  do post pai e o item de fora ganha id local
+  numérico (stub do Lemmy); a resposta grava a
+  referência canônica do alvo e a busca com
+  resolução resolve pela referência gravada,
+  qualquer a forma (stub do GoToSocial). Provas:
+  `tests/runner.sh` 373 verificações, 0 falhas
+  (a configuração 23 fecha a trilha em 11/0/0
+  sem regressão nas anteriores), as outras 24
+  suítes verdes e mutação manual 5/5 nos pontos
+  críticos.
 - Lemmy no executor: a integração com o
   runner (#131, filho B do #126) —
   `E2E_SUT=lemmy` seleciona o sexto SUT no
