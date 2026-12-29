@@ -496,6 +496,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Lemmy (#139, da
+  tentativa 3 — o fix do EditSite atravessou e
+  as duas linhas abortaram um passo depois, no
+  `resolve_object`): a afirmação da federação
+  chamava `POST /api/v3/resolve_object` e o
+  Lemmy 0.19.22 respondeu **HTTP 405** — na
+  tabela de rotas da tag (`src/api_routes_http.rs`)
+  o recurso é registrado **só como GET**, com o
+  `ResolveObject {q}` lido da query; POST sobre
+  recurso só-GET é 405 no actix, a assinatura
+  medida ao vivo. A presunção (POST porque a
+  chamada carrega corpo) morava em **três
+  cópias**: a afirmação no provisionamento e
+  duas no driver (`resolve_ref` e
+  `sonda_recebeu_ref`). A correção: as três
+  viram `GET /api/v3/resolve_object?q=` com o
+  `q` codificado via `@uri`, o padrão dos
+  drivers da casa. O stub do Lemmy reproduz a
+  superfície medida — handler GET do
+  `resolve_object` lendo o `q` da query e a
+  **camada geral de 405 ao método errado em
+  caminho modelado** (corpo vazio, a forma do
+  actix) — e as suítes pinam a superfície nos
+  dois sentidos. **Varredura de método**
+  completa (harness + driver contra a tabela
+  de rotas da tag; 21 chamadas): o
+  `resolve_object` era a única instância. A
+  lição registrada no desenho: a varredura do
+  #136 julgou esta chamada **pelo corpo**
+  contra a struct — e a presunção de método
+  nunca foi confrontada com a tabela de rotas;
+  corpo confere-se contra a struct, **método
+  confere-se contra a tabela de rotas**.
+  Provas: as suítes do Lemmy verdes com as
+  guardas novas (provisionamento 36/0, driver
+  33/0), a regressão completa das 25 suítes
+  verde e a mutação manual 3/3 mortos
+  (registro no cabeçalho de
+  `tests/provisionar-lemmy.sh`).
 - Correção pós-rodada viva do Lemmy (#136, da
   tentativa 1 — as duas linhas abortaram no
   provisionamento, antes do passo 0): o Lemmy
