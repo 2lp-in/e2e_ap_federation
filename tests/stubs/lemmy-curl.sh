@@ -89,9 +89,11 @@
 # WebFinger, os atores (Person da bia e Group da
 # comunidade, com publicKey) e a outbox.
 #
-# Qualquer outra chamada é erro nomeado no stderr:
-# o stub não finge o que o driver e o
-# provisionamento não usam.
+# Chamada em caminho modelado com o método errado
+# responde 405 (a forma do actix: a rota existe, o
+# método não — ticket #139); qualquer outra chamada
+# é erro nomeado no stderr: o stub não finge o que
+# o driver e o provisionamento não usam.
 
 set -u
 
@@ -1300,8 +1302,17 @@ case "$METODO $CAMINHO" in
     ;;
 
   # ---- a resolução de objetos: a fronteira medida -----------------
-  "POST /api/v3/resolve_object")
-    q=$(corpo_campo '.q // ""')
+  "GET /api/v3/resolve_object")
+    # a tabela de rotas da tag registra esta rota
+    # SÓ como GET, com o ResolveObject {q} lido da
+    # query (medido na fonte e ao vivo: o POST é
+    # 405 — tentativa 3, ticket #139); o q chega
+    # codificado (@uri) e é decodificado aqui, na
+    # forma das stubs irmãs
+    q=$(param q)
+    q=${q//\%3A/:}
+    q=${q//\%2F//}
+    q=${q//\%40/@}
     alvo=""
     case $q in
       https://*"/u/"*)
@@ -1480,6 +1491,26 @@ case "$METODO $CAMINHO" in
     ;;
 
   *)
+    # caminho MODELADO com o método errado: a rota
+    # existe na tabela e o método não — o actix
+    # responde 405 de corpo vazio, antes de qualquer
+    # handler (medido ao vivo na tentativa 3: o POST
+    # no resolve_object — ticket #139). Sem esta
+    # camada, a presunção de método passava pela
+    # suíte e morria só ao vivo.
+    case $CAMINHO in
+      / | /api/v3/site | /api/v3/user | \
+        /api/v3/user/register | /api/v3/user/login | \
+        /api/v3/user/block | /api/v3/community | \
+        /api/v3/post | /api/v3/post/list | \
+        /api/v3/post/like | /api/v3/post/delete | \
+        /api/v3/comment | /api/v3/comment/list | \
+        /api/v3/comment/like | /api/v3/comment/delete | \
+        /api/v3/resolve_object | /api/v3/image/upload | \
+        /.well-known/webfinger | /u/* | /c/*)
+        responde 405 ''
+        ;;
+    esac
     printf 'stub lemmy-curl: chamada não modelada: %s %s\n' \
       "$METODO" "$CAMINHO" >&2
     exit 2

@@ -49,6 +49,22 @@
 #     contra o stub e morre no 400 medido ao
 #     vivo: missing field `name`, porque a rota
 #     do POST é o CreateSite, não a edição.
+#   - o MÉTODO DO RESOLVE_OBJECT (o ticket #139):
+#     a tabela de rotas da tag registra a rota só
+#     como GET, com o {q} lido da query — o POST
+#     que a afirmação da federação fazia respondeu
+#     HTTP 405 ao vivo (tentativa 3). A suíte pina
+#     a superfície nos dois sentidos, direto
+#     contra o stub: o POST no resolve_object
+#     morre no 405 medido; o GET com o q
+#     codificado resolve a alice; e o POST num
+#     outro caminho modelado só-GET (a lista de
+#     posts) também morre no 405 — a resposta é
+#     da classe (caminho modelado, método
+#     errado), não desta rota. (Mutação da ph7
+#     do #139: a afirmação de volta ao POST
+#     morre na corrida feliz, com a morte
+#     nomeada pendurada no 405.)
 #   - a COMUNIDADE RESTRITA morre nomeada: com o
 #     knob COMUNIDADE_RESTRITA, ela nasce
 #     posting_restricted_to_mods=true e a leitura
@@ -155,6 +171,24 @@
 # suíte verde e a regressão completa das 25
 # suítes verde (o runner com 373 verificações e
 # 0 falhas).
+#
+# A mutação da ph7 do #139 (manual, sobre o
+# provisionar.sh, o driver e o stub do lemmy):
+# 3/3 mortos — o resolve_ref do driver de volta
+# ao POST (1 falha no lemmy-driver: a fronteira
+# morre ERR_DRIVER_ALVO com HTTP 405 em vez do
+# couldnt_find_object do produto); a afirmação
+# da federação de volta ao POST (2 falhas nesta
+# suíte: a corrida feliz e a idempotente morrem
+# ERR_PROVISIONAMENTO_FEDERACAO no 405 medido —
+# a assinatura do vermelho da ph4 e da
+# tentativa 3 ao vivo); e o stub sem o
+# resolve_object na camada de 405 ao método
+# errado (1 falha em cada suíte: a guarda
+# direta do POST no resolve_object deixa de
+# morrer no 405 medido). Controle verde: esta
+# suíte verde, o driver verde e a regressão
+# completa das 25 suítes verde.
 #
 # Uso: tests/provisionar-lemmy.sh (exit 0 = ok).
 set -u
@@ -500,6 +534,51 @@ if printf '%s' "$RESP" | grep -q '|HTTP:400$' \
   ok "a forma antiga (POST parcial) morre no 400 medido: missing field \`name\` (a rota do POST é o CreateSite)"
 else
   falha "a forma antiga não morreu como o medido: $RESP"
+fi
+
+# o método do resolve_object (o ticket #139): a
+# tabela de rotas da tag registra a rota só como
+# GET, com o {q} lido da query — exercitado
+# direto contra o stub, nos dois sentidos
+RESP=$(env E2E_GTS_STUB_REDE="$REDE" \
+  E2E_LEMMY_STUB_DIR="$HARNESS" \
+  bash "$STUB_CURL" -sS -X POST \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $(cat "$HARNESS/tokens/token-lemmy-raiz")" \
+  --data '{"q":"https://probe.local/users/alice"}' \
+  -w '|HTTP:%{http_code}' \
+  'https://tested.local/api/v3/resolve_object')
+if printf '%s' "$RESP" | grep -q '|HTTP:405$'; then
+  ok "o POST no resolve_object morre no 405 medido ao vivo (a rota é só GET na tabela da tag)"
+else
+  falha "o POST no resolve_object não morreu no 405 medido: $RESP"
+fi
+RESP=$(env E2E_GTS_STUB_REDE="$REDE" \
+  E2E_LEMMY_STUB_DIR="$HARNESS" \
+  bash "$STUB_CURL" -sS -X GET \
+  -H "Authorization: Bearer $(cat "$HARNESS/tokens/token-lemmy-raiz")" \
+  -w '|HTTP:%{http_code}' \
+  'https://tested.local/api/v3/resolve_object?q=https%3A%2F%2Fprobe.local%2Fusers%2Falice')
+if printf '%s' "$RESP" | grep -q '|HTTP:200$' \
+  && printf '%s' "$RESP" | grep -q '"person"'; then
+  ok "o GET no resolve_object, com o q codificado na query, resolve a alice (a forma da tabela de rotas)"
+else
+  falha "o GET no resolve_object não resolveu a alice: $RESP"
+fi
+# e o 405 é da CLASSE, não desta rota: caminho
+# modelado só-GET com o método errado
+RESP=$(env E2E_GTS_STUB_REDE="$REDE" \
+  E2E_LEMMY_STUB_DIR="$HARNESS" \
+  bash "$STUB_CURL" -sS -X POST \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $(cat "$HARNESS/tokens/token-lemmy-raiz")" \
+  --data '{}' \
+  -w '|HTTP:%{http_code}' \
+  'https://tested.local/api/v3/post/list')
+if printf '%s' "$RESP" | grep -q '|HTTP:405$'; then
+  ok "o método errado noutro caminho modelado (POST na lista de posts) também morre no 405: a guarda é da classe"
+else
+  falha "o POST na lista de posts não morreu no 405: $RESP"
 fi
 
 # a colheita: a raiz deste harness consta da loja

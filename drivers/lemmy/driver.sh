@@ -505,13 +505,16 @@ busca_listagem_comentarios() {
 resolve_ref() {
   # resolve_ref <referência>: resolve a referência
   # pelo resolve_object (a superfície de resolução
-  # do produto) e preenche os ALVO_* — registrando
+  # do produto: o GET com o q codificado na query —
+  # a rota é só GET na tabela de rotas da tag; o
+  # POST respondeu HTTP 405 ao vivo, ticket #139)
+  # e preenche os ALVO_* — registrando
   # no estado. A fronteira medida mora aqui: o que
   # o produto não ingere (o post avulso de Person
   # sem comunidade) volta couldnt_find_object, e o
   # driver o carrega no ERR_DRIVER_ALVO.
-  http POST /api/v3/resolve_object \
-    "$(jq -cn --arg q "$1" '{q: $q}')"
+  http GET "/api/v3/resolve_object?q=$(jq -rn \
+    --arg q "$1" '$q | @uri')"
   if [ "$HTTP_COD" != "200" ]; then
     erro ERR_DRIVER_ALVO "a referência $1 não resolveu nesta instância (HTTP $HTTP_COD${HTTP_ERRO:+, erro do produto: $HTTP_ERRO})"
   fi
@@ -856,8 +859,8 @@ op_recebeu() {
   local ref_alvo=$1
   sonda_recebeu_ref() {
     bloqueado_por_nos "$PAR" && return 1
-    http POST /api/v3/resolve_object \
-      "$(jq -cn --arg q "$ref_alvo" '{q: $q}')" || return 1
+    http GET "/api/v3/resolve_object?q=$(jq -rn \
+      --arg q "$ref_alvo" '$q | @uri')" || return 1
     [ "$HTTP_COD" = "200" ] || return 1
     if [ "$(jq_r '.post | type')" = "object" ]; then
       alvo_da_view_post "$(jq_r '.post')" ""

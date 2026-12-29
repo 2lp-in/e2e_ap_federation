@@ -1099,8 +1099,11 @@ entrega_confianca_ao_par() {
 # federar; SUT sozinho não federa com ninguém, e a
 # afirmação não roda. A afirmação se faz pela
 # superfície comum: a RESOLUÇÃO da alice pelo
-# caminho do driver (o POST /api/v3/resolve_object
-# com a URL do ator dela, com o JWT da bia), que
+# caminho do driver (o GET /api/v3/resolve_object
+# com a URL do ator dela no q da query, com o JWT
+# da bia — a rota é só GET na tabela de rotas da
+# tag; o POST que esta chamada fazia respondeu
+# HTTP 405 ao vivo, tentativa 3, ticket #139), que
 # exercita a federação de saída de ponta a ponta
 # (DNS, TLS com a CA da bancada, a busca do ator e
 # a resposta). Falha — inclusive o erro nomeado do
@@ -1116,9 +1119,9 @@ afirma_federacao() {
   # federação de saída exercitada; fora dele, o
   # observado é impresso ANTES da morte (é ele que
   # o pacote da rodada carrega).
-  api POST /api/v3/resolve_object "$(jq -cn \
-    '{q: "https://probe.local/users/alice"}')" \
-    "$TOKEN" || true
+  api GET "/api/v3/resolve_object?q=$(jq -rn \
+    --arg q 'https://probe.local/users/alice' \
+    '$q | @uri')" "" "$TOKEN" || true
   if [ "$API_COD" != "200" ]; then
     printf 'resolve_object de alice@probe.local: HTTP %s, corpo: %s\n' \
       "$API_COD" "$(trecho "$API_CORPO")" >&2
