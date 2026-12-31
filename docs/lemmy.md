@@ -1445,6 +1445,29 @@ fetcher e portanto pela mesma chave) se mede lá,
 não aqui: este ciclo modela a superfície medida, a
 do ator.
 
+**Validação do ciclo (#141)**: suítes do Lemmy
+verdes por execução direta (provisionamento,
+driver, `lemmy.sh` nas 3 rodadas e o runner);
+mutação manual **3/3 mortos** — a gravação
+gravando `false` (a terceira chave nomeada:
+estado ausente, partida `false`), o restart
+virado no-op (5 falhas: estado `true`, partida
+`false` — a meia-correção que o desenho nomeia)
+e a afirmação da leitura de volta vacuizada
+(1 falha, cirúrgica: o caso da assinatura
+travada sai rc=0 em vez de morrer nomeado) —
+com a regressão completa das **25 suítes
+verde** como controle; auditoria local 33/35,
+só as falhas conhecidas do ambiente.
+Registro de guarda: o ciclo usou `--force`
+uma única vez, no commit da ph5, sob
+autorização nomeada da Lumen (2026-12-31),
+pela causa do cccp#267 — o registro da ph4
+inclui os stubs (`docker` e `lemmy-curl`)
+como suítes e eles sozinhos falham por
+construção; as duas suítes reais do registro
+estavam verdes.
+
 ## Pendências (fora deste ticket)
 
 - **Filho C (#132)**: entregue neste ciclo — o
