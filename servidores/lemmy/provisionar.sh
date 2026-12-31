@@ -15,16 +15,22 @@
 # (o backend, o Postgres e o pictrs), afirma o boot
 # pelo GET /api/v3/site, entra com o admin pelo
 # LOGIN (a conta nasce do bloco setup da config na
-# primeira subida), CORRIGE as duas chaves do R1
-# pelo EditSite e as LÊ DE VOLTA pelo /api/v3/site
-# (a federação e o registro são ESTADO DO SITE nesta
-# versão — a correção que a fonte da tag impôs ao
-# mapa: não há chave de federação na config, e o
-# bloco setup não tem open_registration), cria a
-# comunidade fixa da rodada e a lê de volta, cria a
-# conta da bia pelo register público (o JWT vem na
-# resposta), verifica as superfícies públicas dos
-# DOIS atores (a bia Person e a comunidade Group) e
+# primeira subida), CORRIGE as chaves do R1 e as
+# LÊ DE VOLTA pelo /api/v3/site (a federação e o
+# registro são ESTADO DO SITE nesta versão — a
+# correção que a fonte da tag impôs ao mapa: não há
+# chave de federação na config, e o bloco setup não
+# tem open_registration): as duas primeiras pelo
+# EditSite; a TERCEIRA (o federation_signed_fetch,
+# o fetch de resolução assinado — ticket #141) pelo
+# estado persistido no banco da própria composição
+# + o restart do backend, porque ela não é campo
+# do EditSite nem chave de config nesta versão.
+# Cria a comunidade fixa da rodada e a lê de volta,
+# cria a conta da bia pelo register público (o JWT
+# vem na resposta), verifica as superfícies
+# públicas dos DOIS atores (a bia Person e a
+# comunidade Group) e
 # — no contexto conjunto, com a CA do par presente —
 # ENTREGA a própria raiz à loja de confiança do par
 # (a colheita conjunta do ticket #106) e AFIRMA a
@@ -65,6 +71,13 @@
 # (tinker, SQL): a saída é derrubar os volumes e
 # provisionar do zero, como em qualquer rodada nova
 # (a fragilidade nomeada de docs/lemmy.md).
+# A vedação é sobre RECUPERAÇÃO (inventar estado
+# que o produto não modela pra contorná-lo); ela
+# não alcança a terceira chave do R1 (ticket
+# #141), cuja gravação no banco aciona o
+# interruptor que o produto modela, documenta e
+# consome — a distinção está no passo dela, mais
+# abaixo, e no desenho.
 #
 # Configuração (do .env DESTE diretório — ver
 # env.example; nunca valor em arquivo versionado):
@@ -631,7 +644,11 @@ printf 'admin dentro pelo login (a conta do bloco setup da config)\n'
 # ----------------------------------------------------------------
 # A guarda central do R1 — as duas chaves corrigidas
 # e LIDAS DE VOLTA (na forma que a fonte da tag
-# impôs ao mapa): o site nasce com
+# impôs ao mapa): a TERCEIRA chave (o fetch
+# assinado, ticket #141) também nasce contra a
+# bancada e tem o passo próprio logo depois desta
+# leitura de volta — ela não é campo do EditSite.
+# O site nasce com
 # federation_enabled == false e
 # registration_mode == RequireApplication, os dois
 # como ESTADO DO SITE (o LocalSite), não como
@@ -762,6 +779,69 @@ if [ "$MODO_REGISTRO" != "Open" ] \
   erro ERR_PROVISIONAMENTO_REGISTRO "o registro sem UI não está aberto (o /api/v3/site diz registration_mode='${MODO_REGISTRO:-ausente}', require_email_verification='${EMAIL_VERIF:-ausente}', captcha_enabled='${CAPTCHA:-ausente}'): a bia nasceria presa em aprovação, verificação ou captcha que a coreografia não atravessa"
 fi
 printf 'federação ligada e registro aberto, lidos de volta pelo /api/v3/site (a guarda do R1)\n'
+
+# ----------------------------------------------------------------
+# A TERCEIRA CHAVE DO R1 — o fetch assinado
+# (federation_signed_fetch), na forma que a fonte
+# da tag impôs (ticket #141; o desenho e as
+# citações em docs/lemmy.md, § «A correção da
+# assinatura do fetch»): o fetcher da crate pinada
+# assina os fetches de resolução (a desreferência
+# e o WebFinger) quando a config carrega o ator de
+# assinatura, e o Lemmy o liga NA PARTIDA, com o
+# ator do site, quando o estado do site o diz. A
+# chave nasce false (a migração
+# apub-signed-fetch) e NÃO tem setter de API nem
+# de config nesta versão: o EditSite nem tem o
+# campo — mandá-lo no corpo seria ignorado em
+# silêncio pela desserialização. O canal é o
+# estado persistido do site, no banco DA PRÓPRIA
+# composição: a gravação pelo psql (a senha é a
+# que o harness gera e guarda no .env; vai como
+# ambiente do exec, nunca impressa nem no
+# comando), o RESTART do backend (a config de
+# federação é montada na partida — gravar sem
+# reiniciar é a meia-correção: o estado diz true
+# e o fetch segue sem assinatura) e a LEITURA DE
+# VOLTA pelo GET /api/v3/site, a mesma das irmãs.
+# O JWT do admin sobrevive ao restart: o segredo
+# dele é uma linha da tabela secret do próprio
+# banco (a fonte, de novo). Fora de true na
+# leitura, a morte é ERR_PROVISIONAMENTO_FEDERACAO
+# nomeada. E a distinção que separa este passo do
+# improviso vedado no cabeçalho: lá a vedação é
+# RECUPERAR conta/token por fora da API
+# (inventar estado que o produto não modela);
+# aqui a escrita aciona o interruptor que o
+# produto modela, documenta e consome, na
+# persistência dele, sobre a composição que é do
+# harness — quem assina é o produto, com a chave
+# dele, pelo caminho dele. Já true na primeira
+# leitura, nada se grava nem se reinicia: a
+# partida que vale é a que leu o estado
+# persistido, e toda partida desta composição o
+# lê (a idempotência da chave).
+# ----------------------------------------------------------------
+
+ASSINACAO=$(site_local federation_signed_fetch)
+if [ "$ASSINACAO" != "true" ]; then
+  compose exec -T -e PGPASSWORD="$DB_SENHA" db \
+    psql -U lemmy -d lemmy -tAc \
+    "UPDATE local_site SET federation_signed_fetch = true" \
+    >/dev/null \
+    || erro ERR_PROVISIONAMENTO_FEDERACAO "a gravação do federation_signed_fetch no banco da composição falhou (o exec do psql): a terceira chave do R1 não foi gravada"
+  compose restart lemmy >/dev/null \
+    || erro ERR_PROVISIONAMENTO_FEDERACAO "o restart do backend depois da gravação da terceira chave falhou: a partida que lê a chave não aconteceu"
+  esperar LEMMY_BOOT sonda_boot "$ESPERA_TIMEOUT_BOOT" \
+    >/dev/null \
+    || erro ERR_PROVISIONAMENTO_FEDERACAO "o backend não voltou do restart da terceira chave em ${ESPERA_TIMEOUT_BOOT}s: a partida que lê a chave não se afirmou"
+  printf 'terceira chave gravada no estado do site e o backend reiniciado (a partida que a lê)\n'
+fi
+ASSINACAO=$(site_local federation_signed_fetch)
+if [ "$ASSINACAO" != "true" ]; then
+  erro ERR_PROVISIONAMENTO_FEDERACAO "o fetch assinado não leu de volta true (o /api/v3/site diz federation_signed_fetch='${ASSINACAO:-ausente}'): sem ele, a resolução sai sem assinatura e morre no Authorized Fetch da contraparte (o HTTP 401 da tentativa 4) — a guarda do R1 do mapa do #126, na forma do ticket #141"
+fi
+printf 'fetch assinado ligado e lido de volta (federation_signed_fetch=true — a terceira chave do R1)\n'
 
 # ----------------------------------------------------------------
 # A comunidade fixa da rodada: bancada@tested.local,
