@@ -496,6 +496,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operação seguir não declarada pelo lado b).
 
 ### Fixed
+- Correção pós-rodada viva do Lemmy (#141, da
+  tentativa 4 — o 405 morreu, a configuração e
+  a resolução atravessaram, e as duas linhas
+  abortaram na afirmação da federação): o
+  Lemmy buscou `https://probe.local/users/alice`
+  e o GoToSocial respondeu **HTTP 401** —
+  `AuthenticateFederatedRequest: http request
+  wasn't signed or http signature was
+  invalid`. O diagnóstico dos pacotes: a
+  requisição morreu em 2,1 ms e o GtS **nunca
+  buscou a chave pública** no Lemmy — o fetch
+  chegou sem assinatura verificável. A fonte
+  decidiu o desfecho 1 (há caminho assinado
+  suportado): na crate pinada
+  `activitypub_federation 0.5.12`, o fetcher
+  assina os fetches de resolução **se e
+  somente se** a config carrega o ator de
+  assinatura, e o Lemmy 0.19.22 o liga **na
+  partida**, com o ator do site, quando
+  `LocalSite.federation_signed_fetch` é true.
+  A chave **nasce false** (migração
+  `apub-signed-fetch`) e **não tem setter de
+  API nem de config** nesta versão — o
+  EditSite nem tem o campo. A correção: o
+  provisionamento ganhou o passo da
+  **terceira chave do R1** — lê a chave pelo
+  `/api/v3/site`; fora de true, grava true no
+  estado persistido do site pelo psql da
+  própria composição, **reinicia o backend**
+  (a config de federação é montada na
+  partida) e **relê de volta**, morrendo
+  `ERR_PROVISIONAMENTO_FEDERACAO` nomeada
+  fora de true; já true, nada se grava nem
+  se reinicia (a idempotência). A distinção
+  registrada: a vedação a SQL do harness é
+  sobre **recuperação** de conta/token; aqui
+  a escrita aciona o interruptor que o
+  produto modela, documenta e consome. Os
+  stubs reproduzem a superfície medida (o
+  `site_json` para de fixar a chave ligada —
+  a presunção embutida; o canal da virada e
+  a leitura da partida modelados; o portão
+  da resolução reproduz a tentativa 4
+  offline) e as suítes pinam os dois
+  sentidos, incluindo o caso da gravação
+  que não cola. Provas: as 25 suítes verdes
+  e a mutação manual 3/3 mortos (registro no
+  cabeçalho de `tests/provisionar-lemmy.sh`).
 - Correção pós-rodada viva do Lemmy (#139, da
   tentativa 3 — o fix do EditSite atravessou e
   as duas linhas abortaram um passo depois, no
