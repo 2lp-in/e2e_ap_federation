@@ -227,6 +227,24 @@
 # suíte verde, o driver verde e a regressão
 # completa das 25 suítes verde.
 #
+# A mutação da ph7 do #141 (manual, sobre o
+# bloco da terceira chave no provisionar.sh):
+# 3/3 mortos — a gravação gravando false no
+# UPDATE do local_site (a suíte vermelha com a
+# terceira chave nomeada: estado ausente e
+# partida false, a ordem exec/restart zerada
+# e a resolução morta no couldnt_find_object);
+# o restart do backend virado no-op (5 falhas:
+# a divergência nomeada na forma da
+# meia-correção do desenho — estado true,
+# partida false — e a resolução sem assinatura
+# vigente morta); e a afirmação da leitura de
+# volta vacuizada (1 falha, cirúrgica: o caso
+# da assinatura travada sai rc=0 em vez de
+# morrer ERR_PROVISIONAMENTO_FEDERACAO na
+# leitura). Controle verde: esta suíte verde
+# na árvore restaurada.
+#
 # Uso: tests/provisionar-lemmy.sh (exit 0 = ok).
 set -u
 
